@@ -286,9 +286,9 @@ test("enqueueReadyTracks appends already-ready tracks with zero network calls, d
   }
 });
 
-test("findActiveLineIndex in KaraokeLyrics never stalls on a non-monotonic outlier timestamp", async () => {
+async function loadKaraokeLyrics() {
   const reactUrl = import.meta.resolve("react");
-  const { findActiveLineIndex } = await import(
+  return import(
     await compileSource(
       "src/components/karaoke/KaraokeLyrics.tsx",
       {
@@ -300,6 +300,44 @@ test("findActiveLineIndex in KaraokeLyrics never stalls on a non-monotonic outli
       "karaoke-lyrics-sync",
     )
   );
+}
+
+test("the karaoke lead-in keeps the end of the sung word and the next short line", async () => {
+  const { findActiveLineIndex } = await loadKaraokeLyrics();
+  const lines = [
+    { t: 1, words: [{ t: 1, end: 1.96 }, { t: 1.96, end: 2 }] },
+    { t: 2, words: [{ t: 2, end: 2.05 }] },
+    { t: 2.05, words: [{ t: 2.05, end: 3 }] },
+    { t: 4, words: [{ t: 4, end: 5 }] },
+  ];
+  assert.equal(findActiveLineIndex(lines, 0.9), -1);
+  assert.equal(findActiveLineIndex(lines, 0.94), 0);
+  assert.equal(findActiveLineIndex(lines, 1.96), 0);
+  assert.equal(findActiveLineIndex(lines, 1.999), 0);
+  assert.equal(findActiveLineIndex(lines, 2), 1);
+  assert.equal(findActiveLineIndex(lines, 2.049), 1);
+  assert.equal(findActiveLineIndex(lines, 2.05), 2);
+  assert.equal(findActiveLineIndex(lines, 3.95), 3);
+  assert.equal(findActiveLineIndex(lines, 1.99), 0);
+});
+
+test("karaoke previews the nearest line but does not wait past an actual new onset", async () => {
+  const { findActiveLineIndex } = await loadKaraokeLyrics();
+  const lines = [
+    { t: 1, words: [{ t: 1, end: 7 }] },
+    { t: 1.04, words: [{ t: 1.04, end: 2 }] },
+    { t: 3, text: "A" },
+    { t: 4, text: "B" },
+  ];
+  assert.equal(findActiveLineIndex(lines, 0.98), 0);
+  assert.equal(findActiveLineIndex(lines, 1.02), 0);
+  assert.equal(findActiveLineIndex(lines, 1.04), 1);
+  assert.equal(findActiveLineIndex(lines, 2.97), 2);
+  assert.equal(findActiveLineIndex(lines, 3.97), 3);
+});
+
+test("findActiveLineIndex in KaraokeLyrics never stalls on a non-monotonic outlier timestamp", async () => {
+  const { findActiveLineIndex } = await loadKaraokeLyrics();
 
   const lines = [
     { t: 5.0, text: "Erste Zeile", words: [{ t: 5.0, end: 8.0, text: "Erste" }] },

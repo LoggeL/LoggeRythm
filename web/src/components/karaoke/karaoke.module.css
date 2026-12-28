@@ -1762,7 +1762,9 @@
 }
 
 .studio[data-lyrics-only=true] .lineActive {
-  font-size: clamp(1.9rem, min(6.6cqw, 13cqh), 5.2rem);
+  /* The controls can leave only a few lines of space in a narrow stage. */
+  --lyric-min: clamp(1.1rem, min(8.5cqw, 11cqh), 1.9rem);
+  font-size: clamp(var(--lyric-min), min(6.6cqw, 13cqh), 5.2rem);
 }
 
 .studio[data-lyrics-only=true] .lineNext {
@@ -1801,6 +1803,15 @@
 @container lyric (max-height: 225px) {
   .lineNextFar {
     display: none;
+  }
+
+  .studio[data-lyrics-only=true] .linePast,
+  .studio[data-lyrics-only=true] .countInRow[data-visible=false] {
+    display: none;
+  }
+
+  .studio[data-lyrics-only=true] .lineNext {
+    font-size: clamp(0.9rem, 9.5cqh, 1.15rem);
   }
 }
 

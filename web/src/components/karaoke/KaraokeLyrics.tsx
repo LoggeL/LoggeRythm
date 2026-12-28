@@ -48,15 +48,24 @@ function lineEnd(line: LyricsLine, nextLine: LyricsLine | null): number {
 export function findActiveLineIndex(lines: readonly LyricsLine[], timeSec: number): number {
   let active = -1;
   let bestStart = -Infinity;
-  const threshold = timeSec + LEAD_IN_SEC;
+  let preview = -1;
+  let nextStart = timeSec + LEAD_IN_SEC;
   for (let i = 0; i < lines.length; i += 1) {
     const start = lineStart(lines[i]);
-    if (Number.isFinite(start) && start <= threshold && start >= bestStart) {
+    if (!Number.isFinite(start)) continue;
+    if (start <= timeSec && start >= bestStart) {
       bestStart = start;
       active = i;
+    } else if (start > timeSec && start <= nextStart) {
+      nextStart = start;
+      preview = i;
     }
   }
-  return active;
+  // Preview during a gap, never over the last sung word. An actual new onset
+  // still wins if the previous line's end overlaps it.
+  if (preview < 0) return active;
+  const lastWord = lines[active]?.words?.at(-1);
+  return lastWord && lastWord.end > timeSec ? active : preview;
 }
 
 /**
