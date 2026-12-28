@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Bricolage_Grotesque } from "next/font/google";
 import "./globals.css";
 import Providers from "./providers";
 import AppShell from "@/components/shell/AppShell";
+import PlayerTitle from "@/components/player/PlayerTitle";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -22,7 +23,6 @@ const displayFace = Bricolage_Grotesque({
 });
 
 export const metadata: Metadata = {
-  title: "LoggeRythm",
   description: "LoggeRythm – dein privater Musikstream.",
   appleWebApp: {
     capable: true,
@@ -48,6 +48,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${displayFace.variable} h-full antialiased`}
     >
       <body className="h-full">
+        <PlayerTitle />
         <Providers>
           <AppShell>{children}</AppShell>
         </Providers>

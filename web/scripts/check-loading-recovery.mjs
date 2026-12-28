@@ -28,6 +28,8 @@ const fixture = {
   "/api/me/likes": [],
   "/api/me/following/artists": [],
   "/api/playlists": [],
+  "/api/playlists/invitations": [],
+  "/api/playlist-folders": [],
   "/api/home/release-radar": [],
 };
 const diagnostic = "Deezer error: Public Deezer API request failed: HTTPSConnectionPool(host='api.deezer.com', port=443): Read timed out. (read timeout=8.0)";
@@ -262,10 +264,33 @@ async function checkPlayback(context) {
   assert.equal(await page.locator("[data-player-error]").count(), 0);
   console.log("PASS failed preload, uninterrupted playback, one queue hint and successful skip");
   await player.getByRole("button", { name: "Pause", exact: true }).click();
+  await checkPlayerTitle(page, next);
   await checkVocalUpgrade(context, page, player);
   await checkPageRecovery(page);
   await checkCatalogCooldown(page);
   await checkLyricScroll(page);
+}
+
+async function checkPlayerTitle(page, song) {
+  const expected = `${song.title} • ${song.artist}`;
+  assert.equal(await page.title(), expected);
+  const titles = await page.evaluateHandle(() => {
+    const changes = [];
+    const observer = new MutationObserver(() => changes.push(document.title));
+    observer.observe(document.head, { subtree: true, childList: true, characterData: true });
+    return { changes, observer };
+  });
+  await page.locator('a[href="/library"]').first().click();
+  await page.getByRole("heading", { name: "Bibliothek", level: 1 }).waitFor();
+  await page.goBack();
+  await page.waitForURL(url.href);
+  const seen = await titles.evaluate(({ changes, observer }) => {
+    observer.disconnect();
+    return [...new Set([...changes, document.title])];
+  });
+  assert.deepEqual(seen, [expected]);
+  assert.equal(await page.locator("head > title").count(), 1);
+  console.log("PASS current song stays in the tab title during navigation");
 }
 
 async function checkLyricScroll(page) {

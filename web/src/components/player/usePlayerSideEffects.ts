@@ -23,8 +23,6 @@ import { trackArtistLabel } from "@/lib/trackArtists";
 import { toast } from "@/store/toast";
 import { userMessage } from "@/lib/userMessage";
 
-const APP_TITLE = "LoggeRythm";
-
 function usePlayerSession() {
   const userId = usePlayerStore((state) => state.accountId);
   useEffect(() => {
@@ -40,17 +38,6 @@ function usePlayerSession() {
       document.removeEventListener("visibilitychange", saveWhenHidden);
     };
   }, [userId]);
-}
-
-/** Reflect the current song in the browser tab title. */
-function useTabTitle() {
-  const track = usePlayerStore(currentTrack);
-  useEffect(() => {
-    document.title = track ? `${track.title} • ${trackArtistLabel(track)}` : APP_TITLE;
-    return () => {
-      document.title = APP_TITLE;
-    };
-  }, [track]);
 }
 
 /**
@@ -542,7 +529,6 @@ export function usePlayerSideEffects(offlineOnly = false) {
   // AppShell remounts this engine on an identity change.
   const [recordPlay] = useState(() => createPlayRecorder(client));
   usePlayerSession();
-  useTabTitle();
   useAutoRadio(offlineOnly);
   useMediaSession();
   useSleepTimer();
