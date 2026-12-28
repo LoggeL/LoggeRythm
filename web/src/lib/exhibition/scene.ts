@@ -154,3 +154,34 @@ export function readFontFamilies(root: Element = document.documentElement): Font
     mono: read("--font-geist-mono"),
   };
 }
+
+/** Canvas needs the three bundled faces. next/font also lists a local
+ * Arial fallback. Firefox can reject the entire stack if Arial is absent
+ * even when all of the required web fonts have already loaded. */
+export async function loadExhibitionFonts(
+  families: FontFamilies,
+  fonts: Pick<FontFaceSet, "load" | "ready"> = document.fonts,
+): Promise<void> {
+  const primary = (stack: string) => stack.split(",", 1)[0].trim();
+  const display = primary(families.display);
+  const sans = primary(families.sans);
+  const mono = primary(families.mono);
+  const specs = [
+    `300 100px ${display}`,
+    `condensed 300 100px ${display}`,
+    `700 100px ${display}`,
+    `400 40px ${sans}`,
+    `500 40px ${sans}`,
+    `400 30px ${mono}`,
+    `500 30px ${mono}`,
+  ];
+  await Promise.all(specs.map(async (spec) => {
+    try {
+      const faces = await fonts.load(spec, "Hörjahr 0123456789");
+      if (!faces.length) throw new Error(`No matching face for ${spec}`);
+    } catch (cause) {
+      throw new Error("Eine Schrift für dein Hörjahr konnte nicht geladen werden.", { cause });
+    }
+  }));
+  await fonts.ready;
+}

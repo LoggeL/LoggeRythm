@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import type { WrappedExhibition, WrappedYears } from "@/lib/exhibition/contract";
 import { collectImageUrls, loadImageBank } from "@/lib/exhibition/images";
-import { readFontFamilies, type FontFamilies, type Scene } from "@/lib/exhibition/scene";
+import { loadExhibitionFonts, readFontFamilies, type Scene } from "@/lib/exhibition/scene";
 import { releaseScenePosters } from "./thumbnails";
 
 /** The browser's IANA time zone; the exhibition is computed in it. */
@@ -42,27 +42,6 @@ export function useWrappedExhibition(year: number, tz: string, enabled: boolean)
   });
 }
 
-/** Weights/stretches the painters use; each must be loaded before a canvas draws text. */
-function fontLoads(f: FontFamilies): string[] {
-  return [
-    `300 100px ${f.display}`,
-    `condensed 300 100px ${f.display}`,
-    `700 100px ${f.display}`,
-    `400 40px ${f.sans}`,
-    `500 40px ${f.sans}`,
-    `400 30px ${f.mono}`,
-    `500 30px ${f.mono}`,
-  ];
-}
-
-async function loadFonts(f: FontFamilies): Promise<void> {
-  const results = await Promise.all(fontLoads(f).map((spec) => document.fonts.load(spec, "Hörjahr 0123456789")));
-  results.forEach((faces, i) => {
-    if (faces.length === 0) throw new Error(`Hörjahr: Schrift „${fontLoads(f)[i]}“ konnte nicht geladen werden.`);
-  });
-  await document.fonts.ready;
-}
-
 interface SceneState {
   data: WrappedExhibition | null;
   attempt: number;
@@ -89,7 +68,7 @@ export function useExhibitionScene(data: WrappedExhibition | undefined, attempt:
     let built: Scene | null = null;
     (async () => {
       const fonts = readFontFamilies();
-      await loadFonts(fonts);
+      await loadExhibitionFonts(fonts);
       const images = await loadImageBank(collectImageUrls(data), controller.signal);
       return { data, images, fonts } satisfies Scene;
     })().then(

@@ -25,6 +25,31 @@ resolver.deregister();
 const fixtureText = await readFile(new URL("./fixtures/wrapped-exhibition.json", import.meta.url), "utf8");
 const fixture = () => JSON.parse(fixtureText);
 
+test("the exhibition loads every required font style without requiring local Arial", async () => {
+  const families = {
+    display: '"Bricolage Grotesque", "Bricolage Grotesque Fallback"',
+    sans: '"Geist", "Geist Fallback"',
+    mono: '"Geist Mono", "Geist Mono Fallback"',
+  };
+  const requested = [];
+  const missing = new DOMException("A network error occurred.", "NetworkError");
+  const load = async (spec) => {
+    requested.push(spec);
+    if (spec.includes("Fallback")) throw missing;
+    return [{ status: "loaded" }];
+  };
+  await scene.loadExhibitionFonts(families, { load, ready: Promise.resolve() });
+  assert.deepEqual(requested, [
+    '300 100px "Bricolage Grotesque"', 'condensed 300 100px "Bricolage Grotesque"',
+    '700 100px "Bricolage Grotesque"', '400 40px "Geist"', '500 40px "Geist"',
+    '400 30px "Geist Mono"', '500 30px "Geist Mono"',
+  ]);
+  assert.match(families.sans, /Fallback/, "keep the CSS stack for painting");
+  await assert.rejects(scene.loadExhibitionFonts(families, { load: async () => [] }), /Schrift.*Hörjahr/);
+  await assert.rejects(scene.loadExhibitionFonts(families, { load: async () => { throw missing; } }),
+    (error) => error.cause === missing && !error.message.includes("network"));
+});
+
 /** Assert `fn` throws an ExhibitionContractError whose message names `path`. */
 function rejectsAt(raw, path) {
   assert.throws(
