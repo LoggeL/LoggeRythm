@@ -18,7 +18,7 @@ function validLine(line: LyricsLine): boolean {
   if (!line || !Number.isFinite(line.t) || typeof line.text !== "string") return false;
   if (line.words == null) return true;
   return Array.isArray(line.words) && line.words.every((word) =>
-    word && Number.isFinite(word.t) && Number.isFinite(word.end) && typeof word.text === "string",
+    word && Number.isFinite(word.t) && Number.isFinite(word.end) && word.end >= word.t && typeof word.text === "string",
   );
 }
 
@@ -28,22 +28,26 @@ function assertLyrics(trackId: string, value: unknown): asserts value is LyricsR
     !lyrics ||
     lyrics.transcription !== undefined ||
     typeof lyrics.synced !== "boolean" ||
+    (lyrics.source != null && typeof lyrics.source !== "string") ||
     (lyrics.lines !== null && (!Array.isArray(lyrics.lines) || !lyrics.lines.every(validLine)))
   ) {
     throw new Error(`Offline-Songtext für Titel ${trackId} ist beschädigt.`);
   }
 }
 
-// A manifest only includes the primary lines. Downloading another playlist
-// containing the same song should not erase already computed word timings.
-async function keepWordTimes(cache: Cache, trackId: string, entry: LyricsResponse): Promise<boolean> {
+// A manifest can predate an upgrade and still arrive after the player has
+// saved its result. It can also omit timings for unchanged provider lines.
+async function keepSavedLyrics(cache: Cache, trackId: string, entry: LyricsResponse): Promise<boolean> {
   const lines = entry.lines;
-  if (entry.ai_generated || !entry.synced || entry.instrumental || entry.word_alignment ||
-      !lines?.length || lines.some((line) => line.words?.length)) return false;
+  const legacy = entry.ai_generated && /^(groq|karaoke-groq-)/.test(entry.source ?? "");
+  const untimed = !entry.ai_generated && entry.synced && !entry.instrumental && !entry.word_alignment
+    && lines?.length && !lines.some((line) => line.words?.length);
+  if (!legacy && !untimed) return false;
   const hit = await cache.match(lyricsCacheKey(trackId));
   if (!hit) return false;
   const saved = await decodeLyrics(trackId, hit);
-  return !saved.ai_generated && saved.source === entry.source && saved.synced &&
+  if (legacy) return !!(saved.lines?.length && saved.ai_generated && saved.source?.startsWith("karaoke-cohere2-"));
+  return !!lines && !saved.ai_generated && saved.source === entry.source && saved.synced &&
     saved.lines?.length === lines.length && saved.lines.some((line) => line.words?.length) &&
     saved.lines.every((line, i) => line.text === lines[i].text && line.t === lines[i].t);
 }
@@ -58,7 +62,7 @@ export async function cacheOfflineLyricsMap(
   let stored = 0;
   for (const [trackId, payload] of entries) {
     assertLyrics(trackId, payload);
-    if (await keepWordTimes(cache, trackId, payload)) {
+    if (await keepSavedLyrics(cache, trackId, payload)) {
       stored += 1;
       continue;
     }

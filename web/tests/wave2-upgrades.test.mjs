@@ -214,6 +214,19 @@ test("offlineLyrics caches, reads, deletes, and clears lyrics in Cache Storage a
 
     const lyric901 = await readOfflineLyrics("901");
     assert.equal(lyric901?.lines?.[0].words?.[0].text, "Hello");
+    const updated = { ...lyric901, source: "karaoke-cohere2-q8-v1-vocal", lines: [{ t: 1, text: "Neu" }] };
+    await cacheOfflineLyricsMap({ 901: updated });
+    for (const source of ["groq-word-v4", "karaoke-groq-vocal"]) {
+      await cacheOfflineLyricsMap({ 901: { ...lyric901, source } });
+      assert.deepEqual(await readOfflineLyrics("901"), updated, "a late manifest must not restore Groq");
+    }
+    const provider = { ...updated, source: "lrclib", ai_generated: false };
+    await cacheOfflineLyricsMap({ 901: provider });
+    assert.deepEqual(await readOfflineLyrics("901"), provider);
+    await assert.rejects(cacheOfflineLyricsMap({
+      901: { ...updated, lines: [{ t: 1, text: "Neu", words: [{ t: 1, end: 0.1, text: "Neu" }] }] },
+    }), /beschädigt/);
+    assert.deepEqual(await readOfflineLyrics("901"), provider);
     const lyric902 = await readOfflineLyrics("902");
     assert.equal(lyric902?.instrumental, true);
     assert.equal(await readOfflineLyrics("999"), null);

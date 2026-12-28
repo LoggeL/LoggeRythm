@@ -132,21 +132,26 @@ function decodeRow(key: string, raw: string): LyricsResponse {
   return { ...response, cached: true };
 }
 
-// A playlist manifest only has primary lines. Do not lose the times computed
-// while the player was open. Read inside the serialized write, without waiting
-// for our own pending write through readOfflineLyrics().
-async function retainTimings(
+// A download can finish after the player has already saved upgraded lyrics.
+// Compare inside the serialized write without waiting on our own pending
+// write through readOfflineLyrics().
+async function retainSavedLyrics(
   storage: OfflineLyricsStorage,
   key: string,
   incoming: LyricsResponse,
 ): Promise<LyricsResponse> {
   const lines = incoming.lines;
-  if (!incoming.synced || incoming.ai_generated || incoming.instrumental || incoming.word_alignment
-      || !lines?.length || lines.some((line) => line.words?.length)) return incoming;
+  const legacy = incoming.ai_generated && /^(groq|karaoke-groq-)/.test(incoming.source ?? '');
+  const untimed = !incoming.ai_generated && incoming.synced && !incoming.instrumental && !incoming.word_alignment
+    && lines?.length && !lines.some((line) => line.words?.length);
+  if (!legacy && !untimed) return incoming;
   const raw = await storage.getItem(key);
   if (raw === null) return incoming;
   const saved = decodeRow(key, raw);
-  return saved.synced && !saved.ai_generated && !saved.instrumental && saved.source === incoming.source
+  if (legacy) {
+    return saved.lines?.length && saved.ai_generated && saved.source?.startsWith('karaoke-cohere2-') ? saved : incoming;
+  }
+  return lines && saved.synced && !saved.ai_generated && !saved.instrumental && saved.source === incoming.source
     && saved.lines?.length === lines.length && saved.lines.some((line) => line.words?.length)
     && saved.lines.every((line, i) => line.t === lines[i]!.t && line.text === lines[i]!.text)
     ? saved : incoming;
@@ -175,7 +180,7 @@ async function writeLyrics(
     let payload = response;
     if (index[trackId]) {
       try {
-        payload = await retainTimings(storage, offlineLyricsTrackKey(scope, trackId), response);
+        payload = await retainSavedLyrics(storage, offlineLyricsTrackKey(scope, trackId), response);
       } catch (error) {
         failures.push({ trackId, error });
         continue;

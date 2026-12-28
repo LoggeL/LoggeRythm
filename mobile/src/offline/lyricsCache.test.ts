@@ -62,6 +62,23 @@ afterEach(() => {
 });
 
 describe('offline lyrics cache', () => {
+  it('keeps an upgraded transcript when an older playlist download finishes later', async () => {
+    const storage = androidStorage();
+    const old = { ...lyrics('Alt'), ai_generated: true, source: 'groq-word-v4' };
+    const fresh = { ...lyrics('Neu'), ai_generated: true, source: 'karaoke-cohere2-q8-v1-vocal' };
+    await saveOfflineLyricsBatch(SCOPE, { 1: old }, storage);
+    expect(await readOfflineLyrics(SCOPE, '1', storage)).toEqual({ ...old, cached: true });
+    await Promise.all([
+      saveOfflineLyrics(SCOPE, '1', fresh, storage),
+      saveOfflineLyricsBatch(SCOPE, { 1: old }, storage),
+      saveOfflineLyricsBatch(SCOPE, { 1: { ...old, source: 'karaoke-groq-vocal' } }, storage),
+    ]);
+    expect(await readOfflineLyrics(SCOPE, '1', storage)).toEqual({ ...fresh, cached: true });
+    const provider = lyrics('Vorlage');
+    await saveOfflineLyricsBatch(SCOPE, { 1: provider }, storage);
+    expect(await readOfflineLyrics(SCOPE, '1', storage)).toEqual({ ...provider, cached: true });
+  });
+
   it('keeps checked word times on a playlist refresh only for identical provider lines', async () => {
     const storage = androidStorage();
     const timed = {
