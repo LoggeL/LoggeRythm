@@ -40,6 +40,32 @@ class RecognitionSignalTests(unittest.TestCase):
         mono = audio.mean(axis=0)
         np.testing.assert_allclose(actual, mono[mdx._MARGIN : -mdx._MARGIN], atol=2e-6)
 
+    def test_analysis_planes_and_reconstruction_match_scipy_on_both_channels(self):
+        from scipy import fft, signal
+
+        rng = np.random.default_rng(9523)
+        # Interior windows are normally views into a much longer stereo file.
+        audio = rng.standard_normal((2, mdx._WINDOW + 48), dtype=np.float32)[:, 11:-37]
+        params = dict(nperseg=mdx._NFFT, noverlap=mdx._NFFT - mdx._HOP)
+        _, _, spec = signal.stft(audio, boundary="even", padded=False, **params)
+        freq = spec[:, : mdx._BINS] * mdx._BINS
+        planes = np.stack((freq.real, freq.imag), axis=1).reshape(mdx._SHAPE)
+        prediction = rng.standard_normal(mdx._SHAPE, dtype=np.float32)
+        lr, li, rr, ri = prediction[0]
+        mono = spec.mean(axis=0)
+        mono[: mdx._BINS] -= ((lr + rr) + 1j * (li + ri)) * (mdx._GAIN / mdx._NFFT)
+        _, waveform = signal.istft(mono, **params)
+        expected = waveform[mdx._MARGIN : mdx._WINDOW - mdx._MARGIN]
+
+        def predict(data):
+            self.assertTrue(data.flags.c_contiguous)
+            np.testing.assert_array_equal(data, planes)
+            return prediction
+
+        for threads in (1, 4):
+            with self.subTest(threads=threads), fft.set_workers(threads):
+                np.testing.assert_array_equal(mdx._window(audio, predict), expected)
+
     def test_channel_order_gain_and_overlap_do_not_shift_the_vocal(self):
         i = np.arange(mdx._WINDOW)
         # Bin-centred signals have no energy at the single omitted Nyquist bin.

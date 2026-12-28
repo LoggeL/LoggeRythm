@@ -14,10 +14,11 @@ import logging
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import cache
 from pathlib import Path
 
 import numpy as np
-from scipy import signal
+from scipy import fft, signal
 
 from . import ASR_SR
 from .separation import (
@@ -82,26 +83,52 @@ def _predictor(threads: int) -> _Predict:
     return predict
 
 
+@cache
+def _analysis_window() -> tuple[np.ndarray, np.ndarray]:
+    """The periodic Hann window and its overlap-add power on the kept samples."""
+    hann = signal.get_window("hann", _NFFT).astype(np.float32)
+    square = hann * hann
+    norm = np.zeros(_WINDOW + _NFFT, np.float32)
+    for start in range(0, _WINDOW + 1, _HOP):
+        norm[start : start + _NFFT] += square
+    hann.setflags(write=False)
+    norm.setflags(write=False)
+    return hann, norm[_BINS + _MARGIN : _BINS + _WINDOW - _MARGIN]
+
+
 def _window(stereo: np.ndarray, predict: _Predict) -> np.ndarray:
-    _, _, spec = signal.stft(
-        stereo,
-        nperseg=_NFFT,
-        noverlap=_NFFT - _HOP,
-        boundary="even",
-        padded=False,
+    hann, norm = _analysis_window()
+    # Match scipy.signal.stft(boundary="even", padded=False) without a
+    # complex stereo window, time axis or per-chunk window construction.
+    padded = np.pad(stereo, ((0, 0), (_BINS, _BINS)), mode="reflect")
+    frames = np.lib.stride_tricks.sliding_window_view(padded, _NFFT, axis=1)
+    spectrum = fft.rfft(frames[:, ::_HOP] * hann)
+    spectrum *= np.float32(1 / _BINS)
+
+    # Pack L.real, L.imag, R.real, R.imag directly into the model buffer.
+    # Keep both scale steps so BF16 inference receives the same input bits.
+    bins = spectrum[:, :, :_BINS].view(np.float32).reshape(2, _FRAMES, _BINS, 2)
+    data = np.empty(_SHAPE, np.float32)
+    np.multiply(
+        bins.transpose(0, 3, 2, 1), _BINS, out=data.reshape(2, 2, _BINS, _FRAMES)
     )
-    # scipy normalizes by the Hann window sum. MDX expects unscaled real
-    # and imaginary channels ordered L.real, L.imag, R.real, R.imag.
-    bins = spec[:, :_BINS] * _BINS
-    data = np.stack((bins.real, bins.imag), axis=1).reshape(_SHAPE)
-    instrumental = predict(np.ascontiguousarray(data, dtype=np.float32))
+    instrumental = predict(data)
     if instrumental.shape != _SHAPE or not np.isfinite(instrumental).all():
         raise KaraokeSeparationError("Invalid instrumental prediction")
     lr, li, rr, ri = instrumental[0]
-    mono = spec.mean(axis=0)
-    mono[:_BINS] -= ((lr + rr) + 1j * (li + ri)) * (_GAIN / _NFFT)
-    _, vocals = signal.istft(mono, nperseg=_NFFT, noverlap=_NFFT - _HOP)
-    return vocals[_MARGIN : _WINDOW - _MARGIN]
+    mono = spectrum[0]
+    mono += spectrum[1]
+    mono *= np.float32(0.5)
+    mono[:, :_BINS] -= (((lr + rr) + 1j * (li + ri)) * (_GAIN / _NFFT)).T
+
+    samples = fft.irfft(mono, n=_NFFT)
+    samples *= np.float32(_BINS)
+    samples *= hann
+    combined = np.zeros(_WINDOW + _NFFT, np.float32)
+    for i, block in enumerate(samples):
+        start = i * _HOP
+        combined[start : start + _NFFT] += block
+    return combined[_BINS + _MARGIN : _BINS + _WINDOW - _MARGIN] / norm
 
 
 def _extract(
@@ -198,7 +225,10 @@ def extract_for_recognition(
         else:
             predict = load_predictor(Path(graph))
     stereo = decode_stereo_f32(input_path, SEPARATION_SR)
-    estimate = _extract(stereo, predict, progress_cb, gpu=gpu)
+    # The FFT pool is local to this thread. Independent hybrid lanes
+    # retain SciPy's single-worker default so only their assigned cores run.
+    with fft.set_workers(min(4, threads)):
+        estimate = _extract(stereo, predict, progress_cb, gpu=gpu)
     del predict, gpu
     original = stereo.mean(axis=0)
     del stereo
