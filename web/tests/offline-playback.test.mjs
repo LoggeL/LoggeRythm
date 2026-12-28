@@ -23,7 +23,7 @@ const { useLyrics: collectLyricsOptions } = await import(await compileSource("sr
   "@/lib/offlineDownloads": moduleUrl("export async function refreshDownloadedLyrics() { throw new Error('Offline write'); }"),
   "@/store/toast": moduleUrl("export const toast = { error(message) { throw new Error(message); } };"),
   "@/store/player": moduleUrl("export const usePlayerStore = (select) => select({ duration: 60 });"),
-  "@/lib/lyricsQuality": moduleUrl("export const findLyricsSuspicion = () => null;"),
+  "@/lib/lyricsQuality": new URL("../src/lib/lyricsQuality.ts", import.meta.url).href,
   "@/lib/poster": moduleUrl("export const lineStartsAt = (line) => line.t;"),
   "@/lib/rateLimit": new URL("../src/lib/rateLimit.ts", import.meta.url).href,
 }));
@@ -104,6 +104,51 @@ test("a dropped connection keeps readable lyrics for this track only and stops p
   assert.equal(data.transcription, undefined);
   assert.equal(base.refetchInterval({ state: { data } }), false);
   assert.deepEqual(client.getQueryData(["lyrics", "42", "online"]), active);
+});
+
+test("airplane mode keeps automatic AI text and any existing word times without starting a job", async (t) => {
+  const client = new QueryClient();
+  t.after(() => {
+    client.clear();
+    delete globalThis.offlineQueries;
+  });
+  const ai = {
+    lines: [{ t: 1, text: "Gespeicherte Fassung" }],
+    synced: true, source: "groq-word-v4", ai_generated: true,
+    transcription: { state: "processing", stage: "transcribing" },
+  };
+  const provider = {
+    synced: true, source: "lrclib",
+    lines: [{ t: 1, text: "Heute" }, { t: 2, text: "Morgen" }],
+  };
+  const timed = {
+    ...provider, word_alignment: { aligned_lines: 1, text_lines: 2 },
+    lines: [{ ...provider.lines[0], words: [{ t: 1, end: 1.4, text: "Heute" }] }, provider.lines[1]],
+  };
+  const read = async (id, primary) => {
+    client.setQueryData(["lyrics", id, "online"], primary);
+    client.setQueryData(["lyrics", id, "ai"], ai);
+    client.setQueryData(["lyrics", id, "words"], timed);
+    globalThis.offlineQueries = [];
+    collectLyricsOptions("A", "B", id, 1);
+    const [base, aiQuery, wordsQuery] = globalThis.offlineQueries;
+    assert.equal(aiQuery.enabled, false);
+    assert.equal(wordsQuery.enabled, false);
+    const result = await client.fetchQuery(base);
+    assert.equal(result.transcription, undefined);
+    assert.equal(base.refetchInterval({ state: { data: result } }), false);
+    return result;
+  };
+  // A large gap or a timestamp beyond the duration (60 s) selected the AI text online.
+  for (const [id, times] of [["43", [1, 50]], ["44", [25, 65]]]) {
+    const lines = provider.lines.map((line, i) => ({ ...line, t: times[i] }));
+    assert.deepEqual((await read(id, { ...provider, lines })).lines, ai.lines);
+  }
+  assert.deepEqual((await read("45", provider)).lines, timed.lines);
+  // A stale 'words' response must not supersede a newer, already aligned primary.
+  const newer = { ...timed, lines: [{ t: 0, text: "Neue Fassung" }] };
+  assert.deepEqual((await read("46", newer)).lines, newer.lines);
+  assert.deepEqual((await read("47", { ...provider, synced: false })).lines, provider.lines);
 });
 
 test("opening the offline player does not remount-loop a failed session query", async (t) => {

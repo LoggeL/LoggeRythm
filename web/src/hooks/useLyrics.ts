@@ -113,6 +113,34 @@ export interface LyricsData {
  * accuracy) and compute the currently active line. In Offline Mode (when
  * unauthenticated or offline), reads cached lyrics from `sf-lyrics` Cache Storage.
  */
+// Use the same selection when going offline as when rendering a live query.
+// An automatic switch to AI is just as visible as a manual one.
+function selectSource(
+  primary: LyricsResponse | null | undefined,
+  catalogId: string | undefined,
+  override: LyricsVariant | null,
+  duration: number,
+) {
+  const canToggle = !!catalogId && !!primary?.lines?.length && !primary.ai_generated && !primary.instrumental;
+  const suspicion = canToggle && primary?.synced && primary.lines
+    ? findLyricsSuspicion(primary.lines, duration)
+    : null;
+  const wantAi = canToggle && (override ?? (suspicion ? "ai" : "normal")) === "ai";
+  const canUseWords = canToggle && primary?.synced === true && !primary.word_alignment;
+  return { canToggle, suspicion, wantAi, canUseWords };
+}
+
+function visibleText(
+  primary: LyricsResponse | null | undefined,
+  selection: ReturnType<typeof selectSource>,
+  ai: LyricsResponse | undefined,
+  timed: LyricsResponse | undefined,
+) {
+  if (selection.wantAi && ai?.lines?.length) return ai;
+  if (selection.canUseWords && timed?.lines?.length) return timed;
+  return primary;
+}
+
 export function useLyrics(
   artist: string,
   title: string,
@@ -162,9 +190,12 @@ export function useLyrics(
       if (me?.is_approved) {
         const id = String(trackId);
         const live = client.getQueryData<LyricsResponse>(["lyrics", id, "online"]);
-        const selected = overrideVariant === "ai" ? "ai" : "words";
-        const alternate = client.getQueryData<LyricsResponse>(["lyrics", id, selected]);
-        const text = !live?.ai_generated && !live?.instrumental && alternate?.lines?.length ? alternate : live;
+        const text = visibleText(
+          live,
+          selectSource(live, catalogId, overrideVariant, duration),
+          client.getQueryData<LyricsResponse>(["lyrics", id, "ai"]),
+          client.getQueryData<LyricsResponse>(["lyrics", id, "words"]),
+        );
         if (text?.lines?.length || text?.instrumental) return { ...text, transcription: undefined };
       }
       return readOfflineLyrics(String(trackId));
@@ -177,18 +208,8 @@ export function useLyrics(
   const { data } = primary;
 
   const instrumental = Boolean(data?.instrumental);
-  const normalLines = instrumental ? [] : (data?.lines ?? []);
-  const normalIsAi = !!data?.ai_generated;
-  const suspicion =
-    !offlineMode && !instrumental && !normalIsAi && normalLines.length > 0 && data?.synced !== false
-      ? findLyricsSuspicion(normalLines, duration)
-      : null;
-
-  // The toggle only exists when online, non-instrumental, and a distinct AI
-  // transcription can be fetched.
-  const canToggle = !offlineMode && !instrumental && !!catalogId && normalLines.length > 0 && !normalIsAi;
-  const wantAi =
-    canToggle && (overrideVariant ?? (suspicion ? "ai" : "normal")) === "ai";
+  const selection = selectSource(data, offlineMode ? undefined : catalogId, overrideVariant, duration);
+  const { canToggle, suspicion, wantAi } = selection;
 
   const aiQuery = useQuery({
     queryKey: ["lyrics", String(trackId), "ai"],
@@ -199,9 +220,7 @@ export function useLyrics(
 
   // Provider lyrics are timed line by line only. The server puts the word times
   // of a transcription under them, unless it already did.
-  const wantWords =
-    !offlineMode && !instrumental && !!catalogId && !normalIsAi && !wantAi &&
-    data?.synced === true && normalLines.length > 0 && !data.word_alignment;
+  const wantWords = selection.canUseWords && !wantAi;
   const wordsQuery = useQuery({
     queryKey: ["lyrics", String(trackId), "words"],
     queryFn: lookup("words"),
@@ -209,13 +228,9 @@ export function useLyrics(
     ...lyricsRetryPolicy,
   });
 
-  const aiLines = aiQuery.data?.lines ?? [];
-  const aiReady = wantAi && aiLines.length > 0;
-  const wordsReady = canToggle && !data?.word_alignment && !!wordsQuery.data?.lines?.length;
-  const providerPayload = wordsReady ? wordsQuery.data : data;
-  const activePayload = aiReady ? aiQuery.data : providerPayload;
-  const lines = aiReady ? aiLines : wordsReady ? (wordsQuery.data?.lines ?? []) : normalLines;
-  const variant: LyricsVariant = aiReady || normalIsAi ? "ai" : "normal";
+  const activePayload = visibleText(data, selection, aiQuery.data, wordsQuery.data);
+  const lines = instrumental ? [] : (activePayload?.lines ?? []);
+  const variant: LyricsVariant = activePayload?.ai_generated || (wantAi && aiQuery.data?.lines?.length) ? "ai" : "normal";
 
   const request = wantAi ? aiQuery : wantWords ? wordsQuery : primary;
   const job = request.data?.transcription;
