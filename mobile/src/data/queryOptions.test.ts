@@ -739,6 +739,31 @@ describe('music query options', () => {
     }
   });
 
+  it('reads a downloaded text without a request while offline and rechecks it immediately online', async () => {
+    offlineLyricsMocks.scope = 'https://music.example.test::user:7';
+    const cached = { lines: [{ t: 1, text: 'Saved' }], synced: true, source: 'groq', ai_generated: true, cached: true };
+    offlineLyricsMocks.readOfflineLyrics.mockReset().mockResolvedValue(cached);
+    const getLyrics = vi.fn().mockResolvedValue({ ...cached, source: 'karaoke-cohere2-q8-v1-vocal' });
+    const queries = createMusicQueryOptions({ getLyrics } as unknown as MusicRepository);
+    const client = new QueryClient();
+    try {
+      const local = queries.lyrics('A', 'B', '42', 'default', undefined, true);
+      expect(await client.fetchQuery(local)).toMatchObject(cached);
+      expect(getLyrics).not.toHaveBeenCalled();
+      expect(offlineLyricsMocks.readOfflineLyrics).toHaveBeenCalledOnce();
+      expect(await client.fetchQuery(queries.lyrics('A', 'B', '42', 'default'))).toMatchObject({
+        source: 'karaoke-cohere2-q8-v1-vocal',
+      });
+      expect(getLyrics).toHaveBeenCalledOnce();
+      offlineLyricsMocks.readOfflineLyrics.mockResolvedValue(null);
+      await expect(client.fetchQuery(queries.lyrics('A', 'B', '43', 'default', undefined, true))).rejects.toThrow();
+      expect(getLyrics).toHaveBeenCalledOnce();
+    } finally {
+      client.clear();
+      offlineLyricsMocks.scope = null;
+    }
+  });
+
   it('falls back to offline lyrics only on transport failures, never on 401/403 or abort', async () => {
     const cached = { lines: [{ t: 1, text: 'Cached' }], synced: true, source: 'lrclib', ai_generated: false, cached: true };
     offlineLyricsMocks.scope = 'https://music.example.test::user:7';
@@ -756,6 +781,11 @@ describe('music query options', () => {
       await expect(option.queryFn!(queryContext(new AbortController().signal))).rejects.toBe(authError);
       expect(offlineLyricsMocks.readOfflineLyrics).not.toHaveBeenCalled();
 
+      const invalid = new Error('Invalid lyrics shape');
+      getLyrics.mockRejectedValueOnce(invalid);
+      await expect(option.queryFn!(queryContext(new AbortController().signal))).rejects.toBe(invalid);
+      expect(offlineLyricsMocks.readOfflineLyrics).not.toHaveBeenCalled();
+
       // Aborted signal must propagate and never serve cached lyrics.
       const aborted = new AbortController();
       aborted.abort();
@@ -766,7 +796,7 @@ describe('music query options', () => {
 
       // Transport failure (status 0) serves verified offline lyrics.
       getLyrics.mockRejectedValueOnce(new ApiError(0, '', 'Network offline'));
-      await expect(option.queryFn!(queryContext(new AbortController().signal))).resolves.toEqual(cached);
+      await expect(option.queryFn!(queryContext(new AbortController().signal))).resolves.toEqual({ ...cached, offlineCopy: true });
       expect(offlineLyricsMocks.readOfflineLyrics).toHaveBeenCalledWith(
         'https://music.example.test::user:7',
         '42',

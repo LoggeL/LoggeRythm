@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { decodeLyricsResponse } from '../api/decoders';
 import type { DeezerId, LyricsResponse } from '../api/types';
 
 /**
@@ -15,6 +16,8 @@ export const MAX_CACHED_LYRICS_TRACKS = 500;
  * it, or a large word-timed library would make every other persisted setting unwritable.
  */
 export const MAX_CACHED_LYRICS_BYTES = 3_000_000;
+// Leave space for the key and cursor metadata inside the 2 MiB window.
+const MAX_LYRICS_ROW_BYTES = 1_900_000;
 
 export interface OfflineLyricsStorage {
   getItem(key: string): Promise<string | null>;
@@ -121,6 +124,34 @@ export interface OfflineLyricsSaveFailure {
   error: unknown;
 }
 
+function decodeRow(key: string, raw: string): LyricsResponse {
+  const response = decodeLyricsResponse(parseJson(raw, `Offline lyrics ${key}`));
+  if (!response.lines || response.transcription) {
+    throw new Error(`Offline lyrics ${key} are incomplete`);
+  }
+  return { ...response, cached: true };
+}
+
+// A playlist manifest only has primary lines. Do not lose the times computed
+// while the player was open. Read inside the serialized write, without waiting
+// for our own pending write through readOfflineLyrics().
+async function retainTimings(
+  storage: OfflineLyricsStorage,
+  key: string,
+  incoming: LyricsResponse,
+): Promise<LyricsResponse> {
+  const lines = incoming.lines;
+  if (!incoming.synced || incoming.ai_generated || incoming.instrumental || incoming.word_alignment
+      || !lines?.length || lines.some((line) => line.words?.length)) return incoming;
+  const raw = await storage.getItem(key);
+  if (raw === null) return incoming;
+  const saved = decodeRow(key, raw);
+  return saved.synced && !saved.ai_generated && !saved.instrumental && saved.source === incoming.source
+    && saved.lines?.length === lines.length && saved.lines.some((line) => line.words?.length)
+    && saved.lines.every((line, i) => line.t === lines[i]!.t && line.text === lines[i]!.text)
+    ? saved : incoming;
+}
+
 /**
  * The index is written before the tracks: a crash in between leaves an index entry without a row
  * (read as „not saved“), never a row the caps do not know about.
@@ -137,8 +168,25 @@ async function writeLyrics(
   const rows = new Map<string, string>();
   let batchBytes = 0;
   for (const [trackId, response] of tracks) {
-    const json = JSON.stringify({ ...response, cached: true });
+    if (response.transcription) {
+      failures.push({ trackId, error: new Error('Cannot store an unfinished lyrics job') });
+      continue;
+    }
+    let payload = response;
+    if (index[trackId]) {
+      try {
+        payload = await retainTimings(storage, offlineLyricsTrackKey(scope, trackId), response);
+      } catch (error) {
+        failures.push({ trackId, error });
+        continue;
+      }
+    }
+    const json = JSON.stringify({ ...payload, cached: true });
     const bytes = storedBytes(json);
+    if (bytes > MAX_LYRICS_ROW_BYTES) {
+      failures.push({ trackId, error: new Error('Offline lyrics exceed the Android cursor limit') });
+      continue;
+    }
     if (rows.size === MAX_CACHED_LYRICS_TRACKS || batchBytes + bytes > MAX_CACHED_LYRICS_BYTES) {
       failures.push({
         trackId,
@@ -247,7 +295,5 @@ export async function readOfflineLyrics(
     console.error('[LoggeRythm] Failed to delete the old offline lyrics store:', error);
   });
   if (raw === null) return null;
-  const response = parseJson(raw, `Offline lyrics ${key}`);
-  if (!Array.isArray(response.lines)) throw new Error(`Offline lyrics ${key} have no lines`);
-  return { ...(response as unknown as LyricsResponse), cached: true };
+  return decodeRow(key, raw);
 }

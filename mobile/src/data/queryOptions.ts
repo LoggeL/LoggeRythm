@@ -29,6 +29,8 @@ export function isActiveImportJob(job: Pick<ImportJobStatus, 'status'>): boolean
 }
 
 export const LYRICS_STALE_TIME_MS = 60 * 60_000;
+/** A local read must not defer an online upgrade for a full hour. */
+type LyricsResult = LyricsResponse & { offlineCopy?: true };
 export const SIMILAR_TRACKS_STALE_TIME_MS = 15 * 60_000;
 /**
  * „Du & {Künstler}" and the track sheet's play line. Recorded plays and
@@ -300,12 +302,14 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
       deezerId?: DeezerId,
       variant?: LyricsRequestVariant,
       options?: LyricsLookupOptions,
+      offline = false,
     ) {
       const normalizedArtist = artist.trim();
       const normalizedTitle = title.trim();
       return queryOptions({
         queryKey: queryKeys.lyrics(normalizedArtist, normalizedTitle, deezerId, variant),
-        queryFn: async ({ signal, client, queryKey }) => {
+        networkMode: offline ? 'always' : 'online',
+        queryFn: async ({ signal, client, queryKey }): Promise<LyricsResult> => {
           const previous = client.getQueryData<LyricsResponse>(queryKey);
           const job = previous?.transcription;
           const offlineScope = getOfflineSnapshot().scope;
@@ -313,6 +317,13 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
             deezerId !== undefined
             && offlineScope !== null
             && variant !== 'ai';
+          if (offline) {
+            if (cacheableOffline && variant !== 'words' && !signal?.aborted) {
+              const saved = await readOfflineLyrics(offlineScope, deezerId);
+              if (saved !== null) return { ...saved, offlineCopy: true };
+            }
+            throw new ApiError(0, '', 'Lyrics not available offline');
+          }
           const hasLookupOptions =
             options !== undefined
             && (
@@ -353,20 +364,13 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
             const isAborted =
               signal?.aborted === true
               || (error instanceof Error && error.name === 'AbortError');
-            const isAuthOrClientError =
-              error instanceof ApiError
-              && (
-                error.status === 400
-                || error.status === 401
-                || error.status === 403
-                || error.status === 404
-              );
+            const transportFailed = error instanceof ApiError && error.status === 0;
             // A saved copy may lack word times, so it never answers a `words` request:
             // that would pass off a failed timing as done.
-            if (cacheableOffline && !previous?.lines?.length && variant !== 'words' && !isAborted && !isAuthOrClientError) {
+            if (cacheableOffline && !previous?.lines?.length && variant !== 'words' && !isAborted && transportFailed) {
               try {
                 const saved = await readOfflineLyrics(offlineScope, deezerId);
-                if (saved !== null) return saved;
+                if (saved !== null) return { ...saved, offlineCopy: true };
               } catch (cacheError) {
                 console.error('[LoggeRythm] Failed to read offline lyrics cache:', cacheError);
               }
@@ -375,6 +379,7 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
           }
         },
         staleTime: ({ state }) => {
+          if (state.data?.offlineCopy) return 0;
           const job = state.data?.transcription;
           if (!job) return LYRICS_STALE_TIME_MS;
           return job.state === 'failed' ? 300_000 : 2500;

@@ -675,18 +675,19 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
   const translationVariant: LyricsVariant = showingStandardForAi ? 'default' : variant;
   const translationQuery = useQuery({
     ...musicQueries.lyricsTranslation(track.id, getActiveLocale(), translationVariant, response?.source),
-    enabled: translationOn && canTranslate,
+    enabled: translationOn && canTranslate && !offline,
   });
+  const translationAvailable = canTranslate && (!offline || !!translationQuery.data);
   const translation = useMemo(
     () => resolveLyricsTranslation({
-      enabled: translationOn && canTranslate,
+      enabled: translationOn && translationAvailable,
       lines,
       data: translationQuery.data,
       error: translationQuery.error,
       isFetching: translationQuery.isFetching,
     }),
     [
-      canTranslate,
+      translationAvailable,
       lines,
       translationOn,
       translationQuery.data,
@@ -905,7 +906,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       onStartSelection={handleStartSelection}
       selectionMode={selectionMode}
       shareError={shareError}
-      onToggleTranslation={canTranslate ? handleToggleTranslation : undefined}
+      onToggleTranslation={translationAvailable ? handleToggleTranslation : undefined}
       translation={translation}
       translationError={translationQuery.error}
       onRetryTranslation={handleRetryTranslation}

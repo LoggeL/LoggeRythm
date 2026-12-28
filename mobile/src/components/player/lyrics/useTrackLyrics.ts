@@ -17,7 +17,7 @@ export function useTrackLyrics(track: Track, variant: LyricsVariant = 'default')
   const offline = connectivity.status === 'offline';
   const lookup = { album: track.album, durationSec: track.duration_sec };
   const standard = useQuery({
-    ...musicQueries.lyrics(track.artist, track.title, track.id, 'default', lookup),
+    ...musicQueries.lyrics(track.artist, track.title, track.id, 'default', lookup, offline),
     enabled: offline ? (query) => query.state.status === 'pending' : true,
   });
   const wantWords =

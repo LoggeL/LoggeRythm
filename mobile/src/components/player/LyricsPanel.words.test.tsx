@@ -204,6 +204,7 @@ describe('LyricsPanel word timing', () => {
     expect(phone.response).toBe(pending);
     expect(phone.recognition).toBeNull();
     expect(mocks.enabled.get('ai')).toBe(false);
+    expect(phone.onToggleTranslation).toBeUndefined();
     for (const render of [shown, poster]) {
       render();
       const enabled = mocks.enabled.get('default');

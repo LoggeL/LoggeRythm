@@ -62,6 +62,48 @@ afterEach(() => {
 });
 
 describe('offline lyrics cache', () => {
+  it('keeps checked word times on a playlist refresh only for identical provider lines', async () => {
+    const storage = androidStorage();
+    const timed = {
+      ...lyrics('Eins'),
+      lines: [{ t: 1, text: 'Eins', words: [{ t: 1, end: 1.5, text: 'Eins' }] }],
+      word_alignment: { aligned_lines: 1, text_lines: 1 },
+    };
+    const plain = { ...lyrics('Eins'), lines: [{ t: 1, text: 'Eins' }] };
+    await Promise.all([
+      saveOfflineLyrics(SCOPE, '1', timed, storage),
+      saveOfflineLyricsBatch(SCOPE, { 1: plain }, storage),
+    ]);
+    expect(await readOfflineLyrics(SCOPE, '1', storage)).toEqual({ ...timed, cached: true });
+    for (const changed of [lyrics('Eins'), { ...plain, source: 'other' }, { ...plain, lines: [{ t: 1, text: 'Zwei' }] }]) {
+      await saveOfflineLyrics(SCOPE, '1', timed, storage);
+      await saveOfflineLyricsBatch(SCOPE, { 1: changed }, storage);
+      expect(await readOfflineLyrics(SCOPE, '1', storage)).toEqual({ ...changed, cached: true });
+    }
+  });
+
+  it('rejects unfinished jobs and individual rows beyond the cursor budget without losing the previous version', async () => {
+    const storage = androidStorage();
+    await saveOfflineLyrics(SCOPE, '1', lyrics('Alt'), storage);
+    const failures = await saveOfflineLyricsBatch(SCOPE, {
+      1: { ...lyrics('Entwurf'), transcription: { state: 'queued', position: 2 } },
+      2: lyrics('A'.repeat(CURSOR_WINDOW_BYTES)),
+      3: lyrics('Klein'),
+    }, storage);
+    expect(failures.map(({ trackId }) => trackId)).toEqual(['1', '2']);
+    expect(await readOfflineLyrics(SCOPE, '1', storage)).toMatchObject(lyrics('Alt'));
+    expect(await readOfflineLyrics(SCOPE, '2', storage)).toBeNull();
+    expect(await readOfflineLyrics(SCOPE, '3', storage)).toMatchObject(lyrics('Klein'));
+  });
+
+  it('validates stored word times before they reach the player', async () => {
+    const storage = androidStorage();
+    storage.map.set(offlineLyricsTrackKey(SCOPE, '1'), JSON.stringify({
+      ...lyrics('Alt'), lines: [{ t: 1, text: 'Alt', words: [{ text: 'Alt', t: 1, end: 'kaputt' }] }],
+    }));
+    await expect(readOfflineLyrics(SCOPE, '1', storage)).rejects.toThrow('end');
+  });
+
   it('saves and reads lyrics scoped by account and track id', async () => {
     const storage = androidStorage();
     await saveOfflineLyrics(SCOPE, '3135556', lyrics('Around the world'), storage);
