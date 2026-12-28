@@ -53,6 +53,7 @@ from ..schemas.wrapped import (
     WrappedReport,
 )
 from ..schemas.wrapped_exhibition import WrappedExhibition, WrappedYears
+from ..services.deezer_client import is_placeholder_cover
 from ..services.wrapped_exhibition import (
     PaletteUnavailable,
     get_wrapped_exhibition_json,
@@ -247,6 +248,7 @@ def record_play(
         # this one is accepted and deliberately not stored, even when it
         # arrives after the session ended.
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+    cover = None if is_placeholder_cover(track.cover) else track.cover or None
     db.add(
         Play(
             user_id=user.id,
@@ -258,7 +260,7 @@ def record_play(
             artists_json=dump_artists(track),
             album=track.album,
             album_id=str(track.album_id or ""),
-            cover_url=track.cover or None,
+            cover_url=cover,
             duration_sec=track.duration_sec,
             played_at=when,
         )
@@ -282,9 +284,13 @@ def record_play(
     else:
         # The Android play journal carries no cover address. Looking it up
         # after the response keeps a Deezer outage from losing the play.
-        album_id = cover_repair.album_needing_cover(track.cover, track.album_id)
+        album_id = cover_repair.album_needing_cover(cover, track.album_id)
         if album_id is not None:
-            background_tasks.add_task(cover_repair.repair_covers, db.get_bind(), (album_id,))
+            background_tasks.add_task(cover_repair.repair_covers, db.get_bind().engine, (album_id,))
+        elif not cover and not track.album_id:
+            key = cover_repair.TrackCoverKey(track.id, track.title, track.artist, track.album, "")
+            if key.eligible():
+                background_tasks.add_task(cover_repair.repair_track_covers, db.get_bind().engine, (key,))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

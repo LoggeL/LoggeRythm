@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import threading
 from collections.abc import Collection
+from typing import NamedTuple
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.engine import Engine
@@ -29,6 +30,7 @@ from ..db.models import (
     TrackRequest,
 )
 from ..db.session import engine
+from ..identifiers import is_deezer_id
 from . import deezer_client
 
 _ADDRESS_PREFIX = "https://api.deezer.com/album/"
@@ -53,7 +55,79 @@ _stop_event = threading.Event()
 
 
 class CoverRepairError(RuntimeError):
-    """Some covers could not be looked up; the message names every album."""
+    """Some covers could not be looked up. The message names every failure."""
+
+
+class TrackCoverKey(NamedTuple):
+    track_id: str
+    title: str
+    artist: str
+    album: str
+    album_id: str
+
+    def eligible(self) -> bool:
+        return (is_deezer_id(self.track_id) and bool(self.track_id.strip("0"))
+                and all(part.strip() for part in (self.title, self.artist, self.album)))
+
+
+def stored_cover(db: Session, key: TrackCoverKey) -> str | None:
+    """Only trust server metadata for the exact recording and album."""
+    stored = db.get(StoredTrack, key.track_id)
+    if (stored is not None
+            and (stored.title, stored.artist, stored.album) == (key.title, key.artist, key.album)
+            and deezer_client.is_cdn_cover(stored.cover_url)):
+        return stored.cover_url
+    return None
+
+
+def pending_tracks(bind: Engine) -> list[TrackCoverKey]:
+    """Old journals lacking album IDs and likes saved without an image."""
+    pending: set[TrackCoverKey] = set()
+    with Session(bind) as db:
+        for model in (Play, Like):
+            stmt = select(model.deezer_id, model.title, model.artist, model.album, model.album_id)
+            stmt = stmt.where(or_(model.cover_url.is_(None), model.cover_url == ""))
+            if model is Play:
+                stmt = stmt.where(Play.album_id == "")  # others use the album repair
+            for row in db.execute(stmt.distinct()):
+                key = TrackCoverKey(*row)
+                if key.eligible():
+                    pending.add(key)
+    return sorted(pending)
+
+
+def repair_track_covers(
+    bind: Engine, tracks: Collection[TrackCoverKey], *, stop: threading.Event | None = None,
+) -> int:
+    changed = 0
+    failures: list[str] = []
+    for key in tracks:
+        if stop is not None and stop.is_set():
+            break
+        with Session(bind) as db:
+            cover = stored_cover(db, key)
+        if cover is None:
+            try:
+                cover = deezer_client.track_cover(*key)
+            except deezer_client.DeezerClientError as exc:
+                failures.append(f"track {key.track_id}: {type(exc).__name__}: {exc}")
+                continue
+        with Session(bind) as db, db.begin():
+            for model in (Play, Like):
+                changed += db.execute(
+                    update(model).where(
+                        model.deezer_id == key.track_id, model.title == key.title,
+                        model.artist == key.artist, model.album == key.album,
+                        model.album_id == key.album_id,
+                        or_(model.cover_url.is_(None), model.cover_url == ""),
+                    ).values(cover_url=cover)
+                ).rowcount
+    if failures:
+        raise CoverRepairError(
+            f"Track artwork failed for {len(failures)} of {len(tracks)} tracks "
+            f"({changed} rows repaired): " + "; ".join(failures)
+        )
+    return changed
 
 
 def _deezer_album_id(album_id: str | int | None) -> str | None:
@@ -266,8 +340,21 @@ def repair_covers(
     return changed
 
 
-def _run_startup(album_ids: list[str], stop: threading.Event) -> None:
-    changed = repair_covers(engine, album_ids, stop=stop)
+def _run_startup(
+    album_ids: list[str], tracks: list[TrackCoverKey], stop: threading.Event,
+) -> None:
+    changed = 0
+    failures: list[CoverRepairError] = []
+    try:
+        changed += repair_covers(engine, album_ids, stop=stop)
+    except CoverRepairError as exc:
+        failures.append(exc)
+    try:
+        changed += repair_track_covers(engine, tracks, stop=stop)
+    except CoverRepairError as exc:
+        failures.append(exc)
+    if failures:
+        raise ExceptionGroup("Cover repair did not finish", failures)
     print(f"Cover repair: stored direct cover addresses in {changed} rows.")
 
 
@@ -276,11 +363,12 @@ def start() -> None:
     global _stop_event
     _stop_event = threading.Event()
     album_ids = pending_albums(engine)
-    if not album_ids:
+    tracks = pending_tracks(engine)
+    if not album_ids and not tracks:
         return
-    print(f"Cover repair: looking up the covers of {len(album_ids)} albums.")
+    print(f"Cover repair: checking {len(album_ids)} albums and {len(tracks)} tracks.")
     threading.Thread(
-        target=_run_startup, args=(album_ids, _stop_event), name="cover-repair", daemon=True
+        target=_run_startup, args=(album_ids, tracks, _stop_event), name="cover-repair", daemon=True
     ).start()
 
 

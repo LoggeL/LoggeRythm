@@ -22,7 +22,7 @@ from .loudness import with_server_loudness
 from ..db.models import Like, PlaylistTrack
 from ..db.session import SessionLocal
 from ..schemas.track import Track, dump_artists
-from . import deezer_client as dc
+from . import cover_repair, deezer_client as dc
 from .track_identity import (
     TrackDescriptor,
     descriptor_from_mapping,
@@ -141,6 +141,10 @@ def find_matching_likes(
 
 
 def _apply_track_to_like(like: Like, deezer_id: str, track: Track, isrc: str) -> None:
+    # A repeat PUT from a client without artwork must not erase a good image.
+    # A different edition, however, must not inherit the previous cover.
+    if like.deezer_id != deezer_id or track.cover or dc.is_placeholder_cover(like.cover_url):
+        like.cover_url = track.cover or None
     like.deezer_id = deezer_id
     like.isrc = isrc
     like.title = track.title
@@ -148,7 +152,6 @@ def _apply_track_to_like(like: Like, deezer_id: str, track: Track, isrc: str) ->
     like.artists_json = dump_artists(track)
     like.album = track.album
     like.album_id = str(track.album_id or "")
-    like.cover_url = track.cover or None
     like.duration_sec = track.duration_sec
     if track.loudness_gain_db is not None:
         like.loudness_gain_db = track.loudness_gain_db
@@ -223,6 +226,13 @@ def upsert_deduped_like(
 
     isrc = _resolve_incoming_isrc(deezer_id, track.isrc, isrc_resolver)
     track = dc.hydrate_track_for_persistence(track, track_id=deezer_id)
+    if not track.cover or dc.is_placeholder_cover(track.cover):
+        key = cover_repair.TrackCoverKey(
+            deezer_id, track.title, track.artist, track.album, str(track.album_id or "")
+        )
+        cover = cover_repair.stored_cover(db, key) if key.eligible() else None
+        if cover is not None or track.cover:
+            track = track.model_copy(update={"cover": cover or ""})
     track = with_server_loudness(db, track, track_id=deezer_id)
     if not isrc:
         isrc = normalize_isrc(track.isrc)

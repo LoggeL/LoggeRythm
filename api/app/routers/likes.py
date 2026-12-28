@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from ..auth import get_current_user
 from ..db.models import Like, StoredTrack, User
@@ -11,7 +12,7 @@ from ..db.session import get_db
 from ..schemas.like import LikesRemove
 from ..schemas.track import Track, load_artists
 from ..services import deezer_client as dc
-from ..services import likes_dedup
+from ..services import cover_repair, likes_dedup
 from .errors import to_http
 
 router = APIRouter(prefix="/api/me/likes", tags=["likes"])
@@ -113,10 +114,17 @@ def add_like(
     db: Session = Depends(get_db),
 ) -> Response:
     try:
-        likes_dedup.upsert_deduped_like(db, user.id, deezer_id, track)
+        like = likes_dedup.upsert_deduped_like(db, user.id, deezer_id, track)
     except dc.DeezerClientError as exc:
         raise to_http(exc) from exc
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    background = None
+    if not like.cover_url:
+        key = cover_repair.TrackCoverKey(
+            like.deezer_id, like.title, like.artist, like.album, like.album_id
+        )
+        if key.eligible():
+            background = BackgroundTask(cover_repair.repair_track_covers, db.get_bind().engine, (key,))
+    return Response(status_code=status.HTTP_204_NO_CONTENT, background=background)
 
 
 @router.delete("/{deezer_id}", status_code=status.HTTP_204_NO_CONTENT)

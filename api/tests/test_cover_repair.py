@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 
 from support import memory_engine
 from app.db.models import Like, Play, StoredTrack, TrackRequest, User
-from app.routers import stats
+from app.routers import likes, stats
 from app.schemas.track import Track
-from app.services import cover_repair, deezer_client
+from app.services import cover_repair, deezer_client, likes_dedup
 
 _REDIRECT = "https://api.deezer.com/album/302127/image?size=big"
 _CDN = "https://cdn-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg"
@@ -92,6 +92,126 @@ class CoverRepairTests(unittest.TestCase):
 
         self.assertEqual(tasks.tasks, [])
         self.assertEqual(self.db.scalars(select(Play)).one().cover_url, _KEPT)
+
+    def test_journal_without_album_id_and_missing_like_use_local_track_metadata(self):
+        fields = dict(deezer_id="31337", title="Song", artist="Artist", album="Demo")
+        self.db.add(StoredTrack(file_path="unused", cover_url=_CDN, **fields))
+        like = Like(user_id=self.user.id, album_id="4001", **fields)
+        self.db.add(like)
+        self.db.commit()
+        with patch.object(deezer_client, "_public_get") as public:
+            tasks = self._report(album="Demo")
+            self._run(tasks)
+            play = self.db.scalars(select(Play)).one()
+            self.assertEqual(play.cover_url, _CDN)
+            self.assertEqual(play.album_id, "")
+            self.assertIsNone(like.cover_url)
+            pending = cover_repair.pending_tracks(self.engine)
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(cover_repair.repair_track_covers(self.engine, pending), 1)
+            self.assertEqual(self._covers(like), [_CDN])
+            self.assertEqual(like.album_id, "4001")
+            self.assertEqual(cover_repair.pending_tracks(self.engine), [])
+            public.assert_not_called()
+
+    def test_startup_repairs_a_track_once_and_preserves_a_custom_cover(self):
+        rows = [self._play("", address) for address in (None, "", _KEPT)]
+        for row in rows:
+            row.title, row.artist, row.album = "Song", "Artist", "Demo"
+        self.db.commit()
+        detail = {"id": 1, "title": "Song (Remastered)", "artist": {"name": "Artist"},
+                  "album": {"id": 55, "title": "Demo", "cover_big": _CDN}}
+        with (
+            patch.object(cover_repair, "engine", self.engine),
+            patch.object(cover_repair, "print", create=True),
+            patch.object(cover_repair.threading, "Thread") as thread,
+            patch.object(deezer_client, "_public_get", return_value=detail) as public,
+        ):
+            cover_repair.start()
+            thread.assert_called_once()
+            thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
+            public.assert_called_once_with("/track/1")
+            self.assertEqual(self._covers(*rows), [_CDN, _CDN, _KEPT])
+            self.assertTrue(all(row.album_id == "" and row.title == "Song" for row in rows))
+            cover_repair.start()
+            thread.assert_called_once()
+
+    def test_missing_like_can_use_an_authoritative_artwork_id_without_a_url(self):
+        like = Like(user_id=self.user.id, deezer_id="123", title="Song", artist="Artist",
+                    album="Demo", album_id="22")
+        self.db.add(like)
+        self.db.commit()
+        key = "a" * 32
+        detail = {"id": 123, "title": "Song", "artist": {"name": "Artist"},
+                  "album": {"title": "Demo", "id": 22, "md5_image": key}}
+        expected = f"https://e-cdns-images.dzcdn.net/images/cover/{key}/500x500.jpg"
+        with patch.object(deezer_client, "_public_get", return_value=detail):
+            pending = cover_repair.pending_tracks(self.engine)
+            self.assertEqual(cover_repair.repair_track_covers(self.engine, pending), 1)
+            self.assertEqual(self._covers(like), [expected])
+            self.assertEqual(deezer_client.normalize_public_track(detail)["cover"], expected)
+
+    def test_unrelated_track_or_album_cannot_fill_in_missing_history(self):
+        row = self._play("", None)
+        row.album, row.title, row.artist = "Original", "Example", "Demo"
+        self.db.add(StoredTrack(deezer_id="1", title="Example", artist="Demo",
+                                album="Other", file_path="unused", cover_url=_CDN))
+        self.db.commit()
+        wrong_artist = recording(1, image=_CDN, title="Another")
+        wrong_artist["artist"]["name"] = "Somebody else"
+        for payload in (recording(2, image=_CDN), recording(1, album="Other", image=_CDN), wrong_artist):
+            with self.subTest(payload=payload), patch.object(deezer_client, "_public_get", return_value=payload):
+                with self.assertRaises(cover_repair.CoverRepairError):
+                    cover_repair.repair_track_covers(self.engine, cover_repair.pending_tracks(self.engine))
+                self.assertEqual(self._covers(row), [None])
+
+    def test_repeated_like_with_incomplete_metadata_preserves_existing_artwork(self):
+        track = Track(id="1", title="Song", artist="Artist", album="Demo", isrc="DEABC1234567")
+        like = Like(user_id=self.user.id, deezer_id="1", title="Song", artist="Artist",
+                    album="Demo", isrc=track.isrc, cover_url=_KEPT)
+        self.db.add(like)
+        self.db.commit()
+        with patch.object(deezer_client, "hydrate_track_for_persistence", return_value=track):
+            likes_dedup.upsert_deduped_like(self.db, self.user.id, "1", track)
+        self.assertEqual(self._covers(like), [_KEPT])
+
+    def test_new_like_schedules_only_missing_artwork_and_checks_the_committed_row(self):
+        track = Track(id="1", title="Song", artist="Artist", album="Demo",
+                      isrc="DEABC1234567", cover=_PLACEHOLDER)
+        with patch.object(deezer_client, "hydrate_track_for_persistence", return_value=track):
+            response = likes.add_like("1", track, user=self.user, db=self.db)
+        self.assertEqual(response.status_code, 204)
+        like = self.db.scalars(select(Like)).one()
+        self.assertIsNone(like.cover_url)
+        self.assertIsNotNone(response.background)
+        def late(_path):
+            like.cover_url = _KEPT
+            self.db.commit()
+            return {"id": 1, "title": "Song", "artist": {"name": "Artist"},
+                    "album": {"id": 55, "title": "Demo", "cover_big": _CDN}}
+        with patch.object(deezer_client, "_public_get", side_effect=late):
+            task = response.background
+            task.func(*task.args, **task.kwargs)
+        self.assertEqual(self._covers(like), [_KEPT])
+
+    def test_startup_continues_after_album_lookup_error_and_reports_both_groups(self):
+        first = self._play("2", None)
+        old = self._play("", None)
+        old.title, old.artist, old.album = "Title", "Artist", "Album"
+        self.db.commit()
+        with (
+            patch.object(cover_repair, "engine", self.engine),
+            patch.object(cover_repair, "print", create=True),
+            patch.object(cover_repair.threading, "Thread") as thread,
+            patch.object(deezer_client, "_public_get",
+                         side_effect=deezer_client.DeezerClientError("service unavailable")) as public,
+            self.assertRaises(ExceptionGroup) as raised,
+        ):
+            cover_repair.start()
+            thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
+        self.assertEqual(public.call_count, 2)
+        self.assertEqual(len(raised.exception.exceptions), 2)
+        self.assertEqual(self._covers(first, old), [None, None])
 
     def test_exact_local_album_evidence_repairs_plays_without_a_catalog_call(self) -> None:
         self.db.add(StoredTrack(deezer_id="31337", file_path="unused", album="Demo", cover_url=_CDN))

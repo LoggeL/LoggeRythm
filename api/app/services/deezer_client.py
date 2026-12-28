@@ -252,6 +252,7 @@ def normalize_public_track(t: dict) -> dict:
         "album_id": album.get("id", "") or "",
         "cover": album.get("cover_medium")
         or album.get("cover_big")
+        or _artwork_from_id(album)
         or album.get("cover")
         or t.get("cover_medium", "")
         or "",
@@ -686,7 +687,7 @@ def _cache_track_detail_meta(
     *,
     authoritative_isrc: bool = True,
 ) -> None:
-    """Persist gain, bpm, explicit, release_date, and ISRC from /track/{id}."""
+    """Keep track metadata from /track/{id} for later library writes."""
     isrc = normalize_isrc(detail.get("isrc"))
     if isrc or authoritative_isrc:
         _track_isrc_flights.put(track_id, isrc)
@@ -695,6 +696,8 @@ def _cache_track_detail_meta(
         **_extra_track_fields(detail),
         "release_date": str(detail.get("release_date") or ""),
     }
+    if isinstance(detail.get("album"), dict):
+        meta["cover"] = _direct_artwork(detail["album"])
     _track_detail_meta_flights.put(track_id, meta)
 
 
@@ -725,6 +728,8 @@ def enrich_track_from_cache(track: Track, *, track_id: str | None = None) -> Tra
 
     meta_hit, cached_meta = _track_detail_meta_flights.peek(tid)
     if meta_hit and isinstance(cached_meta, dict):
+        if (not track.cover or is_placeholder_cover(track.cover)) and cached_meta.get("cover"):
+            updates["cover"] = cached_meta["cover"]
         for key in ("loudness_gain_db", "loudness_lufs", "loudness_peak", "bpm", "explicit"):
             if getattr(track, key) is None and cached_meta.get(key) is not None:
                 updates[key] = cached_meta[key]
@@ -898,12 +903,28 @@ def is_cdn_cover(address: object) -> TypeGuard[str]:
     return match is not None and match.group(1).lower() not in PLACEHOLDER_ART_IDS
 
 
+def _artwork_from_id(album: dict) -> str | None:
+    # Some releases include the CDN image identifier but no size URLs.
+    key = album.get("md5_image")
+    if (isinstance(key, str) and re.fullmatch(r"[a-fA-F0-9]{32}", key)
+            and key.lower() not in PLACEHOLDER_ART_IDS):
+        return _cover_from_picture(key)
+    return None
+
+
 def _direct_artwork(album: dict) -> str | None:
     for field in _COVER_FIELDS:
         cover = album.get(field)
         if is_cdn_cover(cover):
             return cover
-    return None
+    return _artwork_from_id(album)
+
+
+def _placeholder_artwork(album: dict) -> bool:
+    return (
+        str(album.get("md5_image")).lower() in PLACEHOLDER_ART_IDS
+        or any(is_placeholder_cover(album.get(field)) for field in _COVER_FIELDS)
+    )
 
 
 def album_cover(album_id: str, *, track_id: str | None = None) -> str:
@@ -938,11 +959,35 @@ def album_cover(album_id: str, *, track_id: str | None = None) -> str:
         cover = _direct_artwork(detail)
         if cover is not None:
             return cover
-        if any(is_placeholder_cover(detail.get(field)) for field in _COVER_FIELDS):
+        if _placeholder_artwork(detail):
             raise PlaceholderCover(aid, track)
         raise DeezerClientError(f"Deezer album {aid} has no CDN cover address")
 
     return _album_cover_flights.get(aid, load)
+
+
+def track_cover(track_id: str, title: str, artist: str, album: str, album_id: str) -> str:
+    """Look up artwork by exact track ID for journals without a release ID."""
+    if not is_deezer_id(track_id):
+        raise DeezerClientError("Artwork requires a numeric track ID")
+    detail = _validated_track_detail(track_id, context=f"Artwork for track {track_id}")
+    release, performer = detail.get("album"), detail.get("artist")
+    # Display credits and version suffixes can change. Require the exact
+    # album name and at least one unchanged display field as corroboration.
+    if (
+        not isinstance(release, dict) or release.get("title") != album
+        or not is_deezer_id(str(release.get("id")))
+        or (album_id and str(release.get("id")) != album_id)
+        or not isinstance(performer, dict)
+        or (detail.get("title") != title and performer.get("name") != artist)
+    ):
+        raise TrackUnavailable(f"Track {track_id} does not confirm the stored release")
+    cover = _direct_artwork(release)
+    if cover is not None:
+        return cover
+    if _placeholder_artwork(release):
+        return recording_cover(str(release["id"]), track_id, known_track=detail)
+    raise DeezerClientError(f"Track {track_id} has no CDN cover address")
 
 
 def recording_cover(album_id: str, track_id: str, *, known_track: dict | None = None) -> str:
@@ -1834,7 +1879,7 @@ def playlist_detail(playlist_id: str, *, enrich: bool = True) -> dict:
     }
 
 
-def _catalog_items(section: dict, path: str) -> list[dict]:
+def _catalog_items(section: object, path: str) -> list[dict]:
     items = section.get("data") if isinstance(section, dict) else None
     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
         raise DeezerClientError(f"Deezer {path} has no valid data list")
