@@ -96,6 +96,27 @@ describe('cold app-link state construction', () => {
     expect(findRoute(state, target)).toBeDefined();
   });
 
+  it.each([
+    ['radio/song/123', { kind: 'song', stationId: '123' }],
+    ['radio/liked', { kind: 'liked' }],
+    ['radio/playlist/5', { kind: 'playlist', stationId: '5' }],
+    ['radio/genre/132', { kind: 'genre', stationId: '132' }],
+    ['radio/tag/Deep%20House', { kind: 'tag', stationId: 'Deep House' }],
+    ['radio/mood/chill', { kind: 'mood', stationId: 'chill' }],
+  ] as const)('opens %s above Discover and persists only its locator', (path, params) => {
+    const state = getAppStateFromPath(path + '?play=1&queue=bad');
+    expect(findRoute(state, 'Discover')).toBeDefined();
+    expect(findRoute(state, 'RadioStation')?.params).toMatchObject(params);
+    expect(findRoute(sanitizeNavigationState(state), 'RadioStation')?.params).toEqual(params);
+  });
+
+  it.each([
+    'radio/song', 'radio/mood/not-here', 'radio/song/0', 'radio/playlist/-1', 'radio/liked/3',
+    'radio/playlist/999999999999999999999999', 'radio/tag/%20', 'radio/seed/2',
+  ])('does not open a malformed radio link %s', (path) => {
+    expect(getAppStateFromPath(path)).toBeUndefined();
+  });
+
   it.each(['radio', 'genre'])('opens Entdecken (with its radio shelves) for %s', (path) => {
     const state = getAppStateFromPath(path);
     const tabs = findRoute(state, 'Tabs')?.state as { index?: number; routes?: RouteLike[] } | undefined;

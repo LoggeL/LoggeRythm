@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   ) => refresh()),
 }));
 
+vi.mock('../navigation/rootNavigation', () => ({ openRadioInActiveTab: vi.fn(() => 'opened') }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('../api/client', () => ({ captureSessionGuard: async () => () => true }));
 vi.mock('react-native', () => ({

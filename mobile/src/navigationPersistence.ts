@@ -3,6 +3,7 @@ import {
   deezerReferenceIdFromRouteValue,
   mixKeyFromRouteValue,
   playlistIdFromRouteValue,
+  radioStationFromParams,
   validSharedSearch,
 } from './navigationLinks';
 import { TRANSIENT_ROOT_ROUTE_NAMES } from './navigationPolicy';
@@ -104,6 +105,10 @@ function sanitizeSectionRoute(value: unknown): SanitizedRoute | null {
     case 'Radar':
     case 'PromptMix':
       return route(candidate.name);
+    case 'RadioStation': {
+      const station = radioStationFromParams(params);
+      return station ? route('RadioStation', { ...station }) : null;
+    }
     case 'Mix': {
       const mixKey = mixKeyFromRouteValue(params.mixKey);
       if (mixKey === null) return null;

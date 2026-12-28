@@ -78,11 +78,12 @@ import {
   musicRepository,
 } from '../data';
 import { libraryPinRef } from '../data/libraryPinsModel';
-import { wave2Strings } from '../localization/wave2Strings';
 import { folderStrings } from '../localization/folderStrings';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
+import { wave2Strings } from '../localization/wave2Strings';
+import { openRadioInActiveTab } from '../navigation/rootNavigation';
 import { useOfflinePlaylistState } from '../offline/hooks';
 import { useTrackCollectionOffline } from '../offline/useTrackCollectionOffline';
 import { activeConnectRouter } from '../connect/activeConnect';
@@ -319,6 +320,20 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     setSheet(null);
     if (isTv) tvFocusRegistry.popAndRestore();
   };
+  const stationAction = tracks.length > 0 ? {
+    label: props.kind === 'playlist'
+      ? wave2Strings.playlistTools.openRadio
+      : strings.radio.openStation(strings.radio.genreRadio(strings.navigation.likedSongs)),
+    onPress: () => {
+      if (sheet === 'actions') closeSheet();
+      const result = openRadioInActiveTab(
+        props.kind === 'playlist'
+          ? { kind: 'playlist', stationId: String(props.playlistId) }
+          : { kind: 'liked' },
+      );
+      setRuntimeError(result === 'opened' ? null : strings.radio.openFailed);
+    },
+  } : undefined;
   const editFormWithFocusReturn = {
     ...editForm,
     close: () => {
@@ -836,6 +851,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         coverUrl={coverUrl}
         blendMembers={blendMembers}
         liked={props.kind === 'liked'}
+        radio={props.kind === 'liked' || isTv ? stationAction : undefined}
         ownerName={ownerName}
         onOpenOwner={
           props.kind === 'playlist'
@@ -1326,36 +1342,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
                   smartShuffle(smartShufflePlaylistId);
                 }
           }
-          onStartRadio={
-            tracks.length > 0
-              ? () => {
-                  closeSheet();
-                  setRuntimeError(null);
-                  void (async () => {
-                    if (!musicRepository.getSeededRadio) {
-                      throw new Error('Seeded radio endpoint unavailable');
-                    }
-                    const seedIds = tracks.slice(0, 10).map((t) => t.id);
-                    const radioTracks = await musicRepository.getSeededRadio({
-                      track_ids: seedIds,
-                      limit: 35,
-                    });
-                    if (radioTracks.length === 0) {
-                      throw new Error(wave2Strings.playlistTools.radioFailed);
-                    }
-                    await playTracks(radioTracks, 0, {
-                      context: {
-                        type: 'collection',
-                        id: props.kind === 'playlist' ? `playlist-radio:${props.playlistId}` : 'liked-radio',
-                        label: `${title} Radio`,
-                      },
-                    });
-                  })().catch(() => {
-                    setRuntimeError(wave2Strings.playlistTools.radioFailed);
-                  });
-                }
-              : undefined
-          }
+          radio={props.kind === 'playlist' && !isTv ? stationAction : undefined}
           onSelect={
             props.kind === 'playlist' && selectionAvailable && !selectionActive
               ? () => {

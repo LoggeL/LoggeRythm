@@ -37,6 +37,7 @@ vi.mock('react-native', () => ({
   TextInput: 'TextInput',
   View: 'View',
 }));
+vi.mock('../navigation/rootNavigation', () => ({ openRadioInActiveTab: vi.fn(() => 'opened') }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),

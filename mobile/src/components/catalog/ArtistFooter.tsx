@@ -30,9 +30,8 @@ export interface ArtistFooterProps {
   aboutEnabled: boolean;
   onOpenAlbum: (params: AlbumRouteParams) => void;
   onOpenArtist: (params: ArtistRouteParams) => void;
-  /** Optional interactive genre tag handler (launches mood radio). */
+  /** Optional interactive genre tag handler (opens a radio station). */
   onTagPress?: (tag: string) => void;
-  busyTag?: string | null;
   /** Optional 10-foot card size for Android TV. */
   cardSize?: number;
 }
@@ -46,7 +45,6 @@ export function ArtistFooter({
   onOpenAlbum,
   onOpenArtist,
   onTagPress,
-  busyTag = null,
   cardSize,
 }: ArtistFooterProps) {
   return (
@@ -102,7 +100,7 @@ export function ArtistFooter({
           skeleton="text"
         >
           {about.data !== undefined ? (
-            <ArtistAbout about={about.data} onTagPress={onTagPress} busyTag={busyTag} />
+            <ArtistAbout about={about.data} onTagPress={onTagPress} />
           ) : null}
         </CatalogSection>
       )}

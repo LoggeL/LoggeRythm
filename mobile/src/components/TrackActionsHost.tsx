@@ -25,6 +25,7 @@ import { wave2Strings } from '../localization/wave2Strings';
 import {
   openTrackAlbum,
   openTrackArtist,
+  openTrackRadio,
   type TrackDetailNavigationResult,
 } from '../navigation';
 import { trackAlbumRoute, trackArtistRoute } from '../navigationLinks';
@@ -725,13 +726,12 @@ export default function TrackActionsHost() {
       busy: activePendingAction === 'add-to-queue',
       onPress: () => runQueueAction('add-to-queue'),
     },
-    'start-radio': {
+    'open-radio': {
       testID: 'track-action-radio',
-      label: strings.trackActions.startRadio,
+      label: strings.trackActions.openRadio,
       icon: 'radio-tower',
       disabled: pending,
-      busy: activePendingAction === 'start-radio',
-      onPress: () => runQueueAction('start-radio'),
+      onPress: () => runNavigationAction(openTrackRadio),
     },
     'add-to-playlist': {
       testID: 'track-action-add-playlist',

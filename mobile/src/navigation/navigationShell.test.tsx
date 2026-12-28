@@ -219,6 +219,7 @@ vi.mock('../screens/LibraryScreen', () => ({ default: 'LibraryScreen' }));
 vi.mock('../screens/AlbumScreen', () => ({ default: 'AlbumScreen' }));
 vi.mock('../screens/ArtistScreen', () => ({ default: 'ArtistScreen' }));
 vi.mock('../screens/GenreScreen', () => ({ default: 'GenreScreen' }));
+vi.mock('../screens/RadioStationScreen', () => ({ default: 'RadioStationScreen' }));
 vi.mock('../screens/MixScreen', () => ({ default: 'MixScreen' }));
 vi.mock('../screens/RadarScreen', () => ({ default: 'RadarScreen' }));
 vi.mock('../screens/PlaylistScreen', () => ({ default: 'PlaylistScreen' }));

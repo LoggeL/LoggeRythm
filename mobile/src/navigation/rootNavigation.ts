@@ -6,7 +6,7 @@ import {
 } from '@react-navigation/native';
 import type { Track } from '../api/types';
 import { navigateToSearch } from '../navigationActions';
-import { trackAlbumRoute, trackArtistRoute } from '../navigationLinks';
+import { radioStationFromParams, trackAlbumRoute, trackArtistRoute, type RadioStationParams } from '../navigationLinks';
 import type { AlbumRouteParams, ArtistRouteParams } from '../screens/catalogModel';
 import type { OwnedPlaylistRouteParams } from '../screens/libraryModel';
 import type { TvNavDestinationKey } from '../tv';
@@ -111,31 +111,28 @@ export function resolveActiveTvRoute(state: NavStateLike): TvNavDestinationKey {
   return resolveActiveTabName(state);
 }
 
+type SectionDetail =
+  | { screen: 'Album'; params: AlbumRouteParams }
+  | { screen: 'Artist'; params: ArtistRouteParams }
+  | { screen: 'RadioStation'; params: RadioStationParams };
+
 function matchesDetailRoute(
   topRoute: { readonly name: string; readonly params?: Readonly<object> } | null,
-  screen: 'Album' | 'Artist',
-  params: AlbumRouteParams | ArtistRouteParams,
+  detail: SectionDetail,
 ): boolean {
-  if (topRoute === null || topRoute.name !== screen || !topRoute.params) return false;
+  if (!topRoute?.params || topRoute.name !== detail.screen) return false;
   const routeParams = topRoute.params as Record<string, unknown>;
-  if (screen === 'Album') {
-    return String(routeParams.albumId ?? '') === String((params as AlbumRouteParams).albumId);
+  switch (detail.screen) {
+    case 'Album':
+      return String(routeParams.albumId ?? '') === String(detail.params.albumId);
+    case 'Artist':
+      return String(routeParams.artistId ?? '') === String(detail.params.artistId);
+    case 'RadioStation':
+      return routeParams.kind === detail.params.kind && routeParams.stationId === detail.params.stationId;
   }
-  return String(routeParams.artistId ?? '') === String((params as ArtistRouteParams).artistId);
 }
 
-function openDetailInActiveTab(
-  screen: 'Album',
-  params: AlbumRouteParams,
-): 'opened' | 'not-ready';
-function openDetailInActiveTab(
-  screen: 'Artist',
-  params: ArtistRouteParams,
-): 'opened' | 'not-ready';
-function openDetailInActiveTab(
-  screen: 'Album' | 'Artist',
-  params: AlbumRouteParams | ArtistRouteParams,
-): 'opened' | 'not-ready' {
+function openDetailInActiveTab(detail: SectionDetail): 'opened' | 'not-ready' {
   if (!rootNavigation.isReady()) return 'not-ready';
   const rootState = typeof rootNavigation.getRootState === 'function'
     ? rootNavigation.getRootState()
@@ -148,8 +145,8 @@ function openDetailInActiveTab(
   const sectionState = tabRoute?.state;
   const topSectionRoute = activeChildRoute(sectionState);
 
-  // If the active tab is already displaying this exact album/artist, avoid pushing a duplicate.
-  if (matchesDetailRoute(topSectionRoute, screen, params)) {
+  // If the active tab is already displaying this detail, avoid pushing a duplicate.
+  if (matchesDetailRoute(topSectionRoute, detail)) {
     if (!onTabsRoot) returnToTabs({ screen: activeTab });
     return 'opened';
   }
@@ -161,35 +158,25 @@ function openDetailInActiveTab(
   if (sectionKey !== null && typeof rootNavigation.dispatch === 'function') {
     if (!onTabsRoot) returnToTabs({ screen: activeTab });
     rootNavigation.dispatch({
-      ...StackActions.push(screen, params),
+      ...StackActions.push(detail.screen, detail.params),
       target: sectionKey,
     });
     return 'opened';
   }
 
   // Before the active tab stack has a mounted navigator key, navigate into the active tab.
-  if (screen === 'Album') {
-    returnToTabs({
-      screen: activeTab,
-      params: { screen: 'Album', params: params as AlbumRouteParams },
-    });
-  } else {
-    returnToTabs({
-      screen: activeTab,
-      params: { screen: 'Artist', params: params as ArtistRouteParams },
-    });
-  }
+  returnToTabs({ screen: activeTab, params: detail });
   return 'opened';
 }
 
 /** Push a validated album detail screen onto the active tab's stack (never hijacking to DiscoverTab). */
 export function openAlbumInActiveTab(params: AlbumRouteParams): 'opened' | 'not-ready' {
-  return openDetailInActiveTab('Album', params);
+  return openDetailInActiveTab({ screen: 'Album', params });
 }
 
 /** Push a validated artist detail screen onto the active tab's stack (never hijacking to DiscoverTab). */
 export function openArtistInActiveTab(params: ArtistRouteParams): 'opened' | 'not-ready' {
-  return openDetailInActiveTab('Artist', params);
+  return openDetailInActiveTab({ screen: 'Artist', params });
 }
 
 /**
@@ -222,6 +209,16 @@ export function openTrackAlbum(track: Track): TrackDetailNavigationResult {
   const params = trackAlbumRoute(track);
   if (params === null) return 'invalid-track';
   return openAlbumInActiveTab(params);
+}
+
+export function openRadioInActiveTab(station: RadioStationParams): TrackDetailNavigationResult {
+  const params = radioStationFromParams(station);
+  if (!params) return 'invalid-track';
+  return openDetailInActiveTab({ screen: 'RadioStation', params });
+}
+
+export function openTrackRadio(track: Track): TrackDetailNavigationResult {
+  return openRadioInActiveTab({ kind: 'song', stationId: String(track.id) });
 }
 
 export function openTrackArtist(track: Track): TrackDetailNavigationResult {

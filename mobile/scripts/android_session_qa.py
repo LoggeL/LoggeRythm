@@ -753,8 +753,8 @@ class AndroidSessionQa:
     def exercise_discover(self) -> None:
         self.select_tab("tab-discover", "discover-screen")
         self.wait_for_any(("discover-title",), "discover-title", require_tabs=True)
-        # Station cards start playback, so the radio QA on Entdecken remains a
-        # read-only traversal of all three server-backed radio shelves.
+        # Traverse all three shelves. Opening a station now has its own detail
+        # route, where only an explicit Play or track tap starts playback.
         self.scan_for_suffixes(RADIO_SECTION_SUFFIXES, "discover-radio", max_swipes=24)
         self.summary["flows"]["radio"] = "read_only_sections_verified"  # type: ignore[index]
         self.scroll_back_to("discover-title", "discover-radio", max_swipes=28)

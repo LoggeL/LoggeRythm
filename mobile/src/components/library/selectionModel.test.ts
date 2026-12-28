@@ -22,7 +22,6 @@ import {
 const player = vi.hoisted(() => ({
   playNext: vi.fn(async (_track: Track) => undefined),
   addToQueue: vi.fn(async (_track: Track) => undefined),
-  startRadio: vi.fn(async () => undefined),
   getQueueSnapshot: vi.fn(() => ({ activeIndex: null })),
 }));
 

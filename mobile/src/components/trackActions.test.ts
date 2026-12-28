@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   playNext: vi.fn(),
   addToQueue: vi.fn(),
-  startRadio: vi.fn(),
 }));
 
 vi.mock('react-native', () => ({
@@ -34,7 +33,6 @@ vi.mock('react-native', () => ({
 vi.mock('../player/controller', () => ({
   playNext: mocks.playNext,
   addToQueue: mocks.addToQueue,
-  startRadio: mocks.startRadio,
 }));
 
 const party = { following: false, addTrack: vi.fn(async () => undefined) };
@@ -92,7 +90,6 @@ describe('track action sheet contract', () => {
     vi.clearAllMocks();
     mocks.playNext.mockResolvedValue(undefined);
     mocks.addToQueue.mockResolvedValue(undefined);
-    mocks.startRadio.mockResolvedValue(undefined);
   });
 
   it('publishes one shared request instead of truncating actions in an Android Alert', () => {
@@ -110,7 +107,6 @@ describe('track action sheet contract', () => {
   it.each([
     ['play-next', 'playNext', strings.trackActions.playNextSucceeded(track.title)],
     ['add-to-queue', 'addToQueue', strings.trackActions.addToQueueSucceeded(track.title)],
-    ['start-radio', 'startRadio', strings.trackActions.startRadioSucceeded(track.title)],
   ] as const)('announces the exact successful %s outcome', async (action, method, message) => {
     showTrackActions(track, vi.fn());
     const request = getTrackActionRequest();
@@ -237,7 +233,7 @@ describe('track action sheet contract', () => {
     expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).toEqual([
       'play-next',
       'add-to-queue',
-      'start-radio',
+      'open-radio',
       'add-to-playlist',
       'download',
       'open-album',
@@ -254,7 +250,7 @@ describe('track action sheet contract', () => {
     expect(trackActionIdsForRequest(request, 'account-7')).toEqual([
       'play-next',
       'add-to-queue',
-      'start-radio',
+      'open-radio',
       'add-to-playlist',
       'download',
       'open-album',
@@ -325,7 +321,7 @@ describe('track action sheet contract', () => {
     expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).toEqual([
       'play-next',
       'add-to-queue',
-      'start-radio',
+      'open-radio',
       'add-to-playlist',
       'download',
       'open-album',
@@ -346,7 +342,7 @@ describe('track action sheet contract', () => {
     showTrackActions(track, vi.fn(), { queueEntry: { moveNext } });
     expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).toEqual([
       'move-next',
-      'start-radio',
+      'open-radio',
       'add-to-playlist',
       'download',
       'open-album',

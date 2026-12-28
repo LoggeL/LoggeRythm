@@ -1,18 +1,18 @@
 import { AccessibilityInfo, Platform, ToastAndroid } from 'react-native';
 import type { Track } from '../api/types';
 import { strings } from '../localization';
-import { addToQueue, getQueueSnapshot, playNext, startRadio } from '../player/controller';
+import { addToQueue, getQueueSnapshot, playNext } from '../player/controller';
 import { reportPlayerError } from '../player/errors';
 import { activeConnectRouter, type ActiveConnectRouter } from '../connect/activeConnect';
 import { activePartyRouter, type ActivePartyRouter } from '../party/activeParty';
 import { hideableId } from '../hidden/ids';
 import { trackActionFailureMessage } from './trackActionFeedback';
 
-export type TrackQueueAction = 'play-next' | 'add-to-queue' | 'start-radio';
+export type TrackQueueAction = 'play-next' | 'add-to-queue';
 export const TRACK_ACTION_ORDER = [
   'play-next',
   'add-to-queue',
-  'start-radio',
+  'open-radio',
   'add-to-playlist',
   'download',
   'open-album',
@@ -104,7 +104,7 @@ const TV_TRACK_ACTIONS: ReadonlySet<TrackActionId> = new Set<TrackActionId>([
   'move-next',
   'play-next',
   'add-to-queue',
-  'start-radio',
+  'open-radio',
   'add-to-playlist',
   'open-album',
   'open-artist',
@@ -264,7 +264,7 @@ export function queueBatchRoute(): QueueBatchRoute {
 }
 
 function actionContract(action: TrackQueueAction, track: Track) {
-  const target = action === 'start-radio' ? ({ kind: 'local' } as const) : pickQueueTarget();
+  const target = pickQueueTarget();
   if (target.kind === 'party') {
     const { party } = target;
     return {
@@ -298,11 +298,6 @@ function actionContract(action: TrackQueueAction, track: Track) {
       return {
         succeeded: strings.trackActions.addToQueueSucceeded(track.title),
         run: () => addToQueue(track),
-      };
-    case 'start-radio':
-      return {
-        succeeded: strings.trackActions.startRadioSucceeded(track.title),
-        run: () => startRadio(track),
       };
   }
 }

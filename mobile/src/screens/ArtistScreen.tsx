@@ -28,11 +28,11 @@ import {
   findCachedArtistSummary,
   musicCacheScope,
   musicQueries,
-  musicRepository,
 } from '../data';
 import { libraryPinRef } from '../data/libraryPinsModel';
 import { useBottomInset } from '../hooks/useBottomInset';
-import { playTracks } from '../player/controller';
+import { strings } from '../localization';
+import { openRadioInActiveTab } from '../navigation/rootNavigation';
 import { shareArtist } from '../share/outboundShare';
 import { colors, layout } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
@@ -123,7 +123,6 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   const [likedExpanded, setLikedExpanded] = useState(false);
   const [personalExpanded, setPersonalExpanded] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
-  const [busyTag, setBusyTag] = useState<string | null>(null);
   const artistLoadedName = artistName;
   const likedTracks = useMemo(
     // The name is needed for likes saved before performer ids were stored;
@@ -191,31 +190,10 @@ export default function ArtistScreen(props: ArtistScreenProps) {
     tv.isTv,
   ]);
 
-  const startTagRadio = useCallback(async (tag: string) => {
-    const normalized = tag.trim();
-    if (normalized.length === 0 || busyTag !== null) return;
-    setBusyTag(normalized);
-    setRuntimeError(null);
-    try {
-      const tracks = await musicRepository.getMood(normalized);
-      if (tracks.length === 0) {
-        setRuntimeError(catalogStrings.artist.tagRadioEmpty(normalized));
-        return;
-      }
-      await playTracks(tracks, 0, {
-        radio: true,
-        context: {
-          type: 'radio',
-          id: `mood:${normalized.toLocaleLowerCase('en-US')}`,
-          label: `${normalized} Radio`,
-        },
-      });
-    } catch {
-      setRuntimeError(catalogStrings.artist.tagRadioFailed(normalized));
-    } finally {
-      setBusyTag(null);
-    }
-  }, [busyTag, setRuntimeError]);
+  const openTagRadio = useCallback((tag: string) => {
+    const result = openRadioInActiveTab({ kind: 'tag', stationId: tag.trim() });
+    setRuntimeError(result === 'opened' ? null : strings.radio.openFailed);
+  }, [setRuntimeError]);
 
   const tracks = top.data ?? [];
   const contextLabel = artistName || catalogStrings.artist.topTracks;
@@ -371,8 +349,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
           aboutEnabled={aboutEnabled}
           onOpenAlbum={props.onOpenAlbum}
           onOpenArtist={props.onOpenArtist}
-          onTagPress={(tag) => void startTagRadio(tag)}
-          busyTag={busyTag}
+          onTagPress={openTagRadio}
         />
       }
       renderTrackItem={({ kind, track, index }) => {

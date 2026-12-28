@@ -33,6 +33,7 @@ export const appLinkingConfig: NonNullable<LinkingOptions<RootStackParams>['conf
             // Radio was merged into Entdecken: the launcher shortcut and old
             // `loggerythm://radio` links land on its radio shelves.
             Discover: { path: 'genre', alias: ['radio'] },
+            RadioStation: 'radio/:kind/:stationId?',
             Album: 'album/:albumId',
             Genre: 'genre/:genreId',
             Artist: 'artist/:artistId',

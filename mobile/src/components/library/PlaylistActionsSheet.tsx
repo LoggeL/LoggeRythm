@@ -64,8 +64,8 @@ export interface PlaylistActionsSheetProps {
   showViewerNotice: boolean;
   /** Share canonical playlist URL via the native Android share sheet. */
   onShare?: () => void;
-  /** Start a seeded radio queue from the playlist's or Liked Songs' tracks. */
-  onStartRadio?: () => void;
+  /** Open the playlist station preview. */
+  radio?: { label: string; onPress: () => void };
   /** Start Smart Shuffle (playlist shuffled with suggestions); also a long-press on Shuffle. */
   onSmartShuffle?: () => void;
   /** Open the duplicate inspector & deduplicator sheet (editable playlists only). */
@@ -93,7 +93,7 @@ export function PlaylistActionsSheet({
   collaborator = null,
   showViewerNotice,
   onShare,
-  onStartRadio,
+  radio,
   onSmartShuffle,
   onFindDuplicates,
   folder,
@@ -157,12 +157,12 @@ export function PlaylistActionsSheet({
           />
         )}
 
-        {onStartRadio === undefined ? null : (
+        {radio === undefined ? null : (
           <SheetActionRow
-            testID="playlist-start-radio"
+            testID="playlist-open-radio"
             icon="radio-tower"
-            label={wave2Strings.playlistTools.startRadio}
-            onPress={onStartRadio}
+            label={radio.label}
+            onPress={radio.onPress}
           />
         )}
 

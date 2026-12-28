@@ -100,6 +100,7 @@ export {
   openArtistInActiveTab,
   openTrackAlbum,
   openTrackArtist,
+  openTrackRadio,
   resolveActiveTabName,
   resolveActiveTvRoute,
   type AppTabName,

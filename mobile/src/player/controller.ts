@@ -746,11 +746,6 @@ export async function playTrackRow(
   return 'started-context';
 }
 
-/** Start endless radio seeded from a track. */
-export async function startRadio(seed: Track): Promise<void> {
-  await playTrackWithRadio(seed, false);
-}
-
 /**
  * The seed is already playing, but its track radio could not be attached.
  * Callers surface this separately from a playback failure: the song keeps
@@ -784,12 +779,11 @@ function trackRadioContext(seed: Track): QueueContext {
  */
 export async function playTrackWithRadio(
   seed: Track,
-  toggleCurrent = true,
 ): Promise<'toggled-current' | 'started-radio'> {
   const connect = activeConnectRouter();
   if (connect?.isControllingRemote() === true) {
     const remoteTrack = activeRemoteTrack(connect.remotePlayback());
-    if (toggleCurrent && remoteTrack?.id === seed.id) {
+    if (remoteTrack?.id === seed.id) {
       await connect.sendCommand('toggle', {});
       return 'toggled-current';
     }
@@ -820,7 +814,7 @@ export async function playTrackWithRadio(
 
   const activeItem = Player.getActiveMediaItem();
   const activeTrack = activeItem === null ? null : mediaItemToTrack(activeItem);
-  if (toggleCurrent && activeTrack?.id === seed.id) {
+  if (activeTrack?.id === seed.id) {
     togglePlay();
     return 'toggled-current';
   }

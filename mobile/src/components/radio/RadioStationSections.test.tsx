@@ -26,21 +26,12 @@ vi.mock('../ui', async (original) => ({
 vi.mock('./RadioStationCard', () => ({ RadioStationCard: 'RadioStationCard' }));
 const onAirMock = vi.hoisted(() => ({ useOnAirStation: vi.fn(() => null as unknown) }));
 vi.mock('./useOnAirStation', () => onAirMock);
-vi.mock('./useRadioStations', () => ({
-  radioStationKey: {
-    personal: (id: string) => `personal:${id}`,
-    mood: (tag: string) => `mood:${tag}`,
-    genre: (id: string) => `genre:${id}`,
-  },
-}));
-
 const contentState = { body: 'content', notice: null } as unknown as RadioStations['genreState'];
 
-function radioState(startError: RadioStations['startError']): RadioStations {
+function radioState(navigationError: RadioStations['navigationError']): RadioStations {
   return {
-    startingKey: null,
-    startError,
-    dismissStartError: vi.fn(),
+    navigationError,
+    dismissNavigationError: vi.fn(),
     refreshing: false,
     refresh: vi.fn(),
     personal: [],
@@ -52,9 +43,9 @@ function radioState(startError: RadioStations['startError']): RadioStations {
     genreState: contentState,
     genresBusy: false,
     retryGenres: vi.fn(),
-    startPersonal: vi.fn(),
-    startMood: vi.fn(),
-    startGenre: vi.fn(),
+    openPersonal: vi.fn(),
+    openMood: vi.fn(),
+    openGenre: vi.fn(),
   } as unknown as RadioStations;
 }
 
@@ -66,10 +57,10 @@ const shelves: Record<RadioShelf, typeof GenreStationsSection> = {
 
 describe('radio shelves on Entdecken', () => {
   it.each(Object.keys(shelves) as RadioShelf[])(
-    'shows a start failure of the %s shelf on that shelf only, under its rail',
+    'shows a navigation failure of the %s shelf on that shelf only, under its rail',
     (failedShelf) => {
-      const message = `${strings.radio.startFailed('Pop-Radio')}: kaputt`;
-      const radio = radioState({ shelf: failedShelf, message });
+      const message = strings.radio.openFailed;
+      const radio = radioState(failedShelf);
 
       for (const [shelf, Section] of Object.entries(shelves) as [RadioShelf, typeof GenreStationsSection][]) {
         const tree = Section({ radio, railStyle: null, gutterStyle: null });
@@ -88,10 +79,10 @@ describe('radio shelves on Entdecken', () => {
   );
 
   it('dismisses the failure from its banner and renders no banner without a failure', () => {
-    const radio = radioState({ shelf: 'genre', message: 'Fehler' });
+    const radio = radioState('genre');
     const tree = GenreStationsSection({ radio, railStyle: null, gutterStyle: null });
     (byTestId(tree, 'radio-error-dismiss').props.onPress as () => void)();
-    expect(radio.dismissStartError).toHaveBeenCalledTimes(1);
+    expect(radio.dismissNavigationError).toHaveBeenCalledTimes(1);
 
     const quiet = GenreStationsSection({
       radio: radioState(null),

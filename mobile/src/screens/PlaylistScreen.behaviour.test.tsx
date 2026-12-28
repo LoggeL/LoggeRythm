@@ -18,6 +18,8 @@ const player = vi.hoisted(() => ({
 vi.mock('react-native', async () => (await import('../test/app')).reactNative());
 vi.mock('../api/client', async () => (await import('../test/app')).apiClient());
 vi.mock('../api/endpoints', async (original) => (await import('../test/app')).endpoints(await original()));
+const openRadio = vi.hoisted(() => vi.fn(() => 'opened'));
+vi.mock('../navigation/rootNavigation', () => ({ openRadioInActiveTab: openRadio }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => nav.focused }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: async () => null } }));
 vi.mock('@react-native-community/netinfo', () => ({ default: { addEventListener: () => () => undefined } }));
@@ -116,6 +118,36 @@ describe('PlaylistScreen', () => {
     answer(playlist);
     await screen.settle();
     expect(list().refreshing).toBe(false);
+  });
+
+  it('closes the menu and opens the playlist radio without changing playback', async () => {
+    open();
+    await screen.settle();
+    await screen.press('playlist-actions');
+    await screen.press('playlist-open-radio');
+    expect(openRadio).toHaveBeenCalledWith({ kind: 'playlist', stationId: '42' });
+    expect(pressBack()).toBe(false);
+    expect(player.playTracks).not.toHaveBeenCalled();
+    expect(player.playTrackRow).not.toHaveBeenCalled();
+  });
+
+  it('opens the liked songs radio even without a playlist id', async () => {
+    server.getLikes = () => playlist.tracks;
+    screen = openScreen(<PlaylistScreen kind="liked" name="Liked" onDeleted={vi.fn()} onOpenAlbum={vi.fn()} onOpenArtist={vi.fn()} />);
+    await screen.settle();
+    await screen.press('playlist-open-radio');
+    expect(openRadio).toHaveBeenCalledWith({ kind: 'liked' });
+    expect(player.playTracks).not.toHaveBeenCalled();
+  });
+
+  it('opens the playlist radio directly on TV without showing the edit menu', async () => {
+    setTvModeOverride(true);
+    open();
+    await screen.settle();
+    expect(screen.shows('playlist-actions')).toBe(false);
+    await screen.press('playlist-open-radio');
+    expect(openRadio).toHaveBeenCalledWith({ kind: 'playlist', stationId: '42' });
+    expect(player.playTracks).not.toHaveBeenCalled();
   });
 
   it('ends sorting with Back before it leaves the page', async () => {

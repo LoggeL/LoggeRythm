@@ -272,8 +272,13 @@ export interface StringCatalog {
     genresTitle: string;
     genresLoading: string;
     genresEmpty: string;
-    startStation: (title: string) => string;
-    starting: string;
+    title: string;
+    songRadio: string;
+    playlistRadio: string;
+    openStation: (title: string) => string;
+    openFailed: string;
+    playStation: string;
+    stationHint: string;
     retryStation: (title: string) => string;
     stationEmpty: string;
     moodLoading: (title: string) => string;
@@ -283,8 +288,6 @@ export interface StringCatalog {
     refreshing: string;
     stale: string;
     cachedRefreshFailed: string;
-    startFailed: (title: string) => string;
-    started: (title: string) => string;
     dismissError: string;
     genreRadio: (name: string) => string;
     moods: {
@@ -946,7 +949,7 @@ export interface StringCatalog {
     moreActionsLabel: string;
     playNext: string;
     addToQueue: string;
-    startRadio: string;
+    openRadio: string;
     addToPlaylist: string;
     download: string;
     removeDownload: string;
@@ -986,11 +989,9 @@ export interface StringCatalog {
     backToPlaylists: string;
     playNextFailed: string;
     addToQueueFailed: string;
-    startRadioFailed: string;
     actionFailed: string;
     playNextSucceeded: (title: string) => string;
     addToQueueSucceeded: (title: string) => string;
-    startRadioSucceeded: (title: string) => string;
     /** Secondary header line: the listener's own plays of this track. */
     playStats: (count: number, lastPlayed: string) => string;
     neverPlayed: string;
@@ -1776,8 +1777,13 @@ export const de: StringCatalog = {
     genresTitle: 'Genre-Radios',
     genresLoading: 'Genres werden geladen…',
     genresEmpty: 'Keine Genres verfügbar.',
-    startStation: (title) => `${title} starten`,
-    starting: 'Wird gestartet…',
+    title: 'Radio',
+    songRadio: 'Song-Radio',
+    playlistRadio: 'Playlist-Radio',
+    openStation: (title) => `${title} öffnen`,
+    openFailed: 'Das Radio kann gerade nicht geöffnet werden.',
+    playStation: 'Radio starten',
+    stationHint: 'Danach geht es mit ähnlichen Titeln weiter.',
     retryStation: (title) => `${title} erneut laden`,
     stationEmpty: 'Keine Titel verfügbar',
     moodLoading: (title) => `${title} wird geladen…`,
@@ -1787,8 +1793,6 @@ export const de: StringCatalog = {
     refreshing: 'Radios werden aktualisiert…',
     stale: 'Gespeicherte Radios werden angezeigt.',
     cachedRefreshFailed: 'Die Aktualisierung ist fehlgeschlagen. Gespeicherte Radios bleiben verfügbar.',
-    startFailed: (title) => `${title} konnte nicht gestartet werden`,
-    started: (title) => `${title} wurde gestartet.`,
     dismissError: 'Radio-Fehler schließen',
     genreRadio: (name) => `${name}-Radio`,
     moods: {
@@ -2475,7 +2479,7 @@ export const de: StringCatalog = {
     moreActionsLabel: 'Weitere Titelaktionen öffnen',
     playNext: 'Als Nächstes spielen',
     addToQueue: 'Zur Warteschlange hinzufügen',
-    startRadio: 'Titelradio starten',
+    openRadio: 'Zum Song-Radio',
     addToPlaylist: 'Zu Playlist hinzufügen…',
     download: 'Song herunterladen',
     removeDownload: 'Song-Download entfernen',
@@ -2516,11 +2520,9 @@ export const de: StringCatalog = {
     backToPlaylists: 'Zur Playlist-Auswahl zurückkehren',
     playNextFailed: '„Als Nächstes spielen“ fehlgeschlagen',
     addToQueueFailed: 'Hinzufügen zur Warteschlange fehlgeschlagen',
-    startRadioFailed: 'Titelradio konnte nicht gestartet werden',
     actionFailed: 'Die Titelaktion konnte nicht abgeschlossen werden.',
     playNextSucceeded: (title) => `„${title}“ wird als Nächstes wiedergegeben.`,
     addToQueueSucceeded: (title) => `„${title}“ wurde zur Warteschlange hinzugefügt.`,
-    startRadioSucceeded: (title) => `Titelradio für „${title}“ wurde gestartet.`,
     playStats: (count, lastPlayed) =>
       `${count.toLocaleString('de-DE')}× gehört · zuletzt ${lastPlayed}`,
     neverPlayed: 'Noch nie gehört',
@@ -3266,8 +3268,15 @@ export const en: StringCatalog = {
     personalEmpty: 'Listen to a few tracks and your personal stations will appear here.',
     personalResolutionFailed: 'Some recently played tracks could not be loaded.',
     moodsTitle: 'Mood radio', genresTitle: 'Genre radio', genresLoading: 'Loading genres…',
-    genresEmpty: 'No genres available.', startStation: (title) => `Start ${title}`,
-    starting: 'Starting…', retryStation: (title) => `Reload ${title}`,
+    genresEmpty: 'No genres available.',
+    title: 'Radio',
+    songRadio: 'Song radio',
+    playlistRadio: 'Playlist radio',
+    openStation: (title) => `Open ${title}`,
+    openFailed: 'This station cannot be opened right now.',
+    playStation: 'Start radio',
+    stationHint: 'Similar tracks follow automatically.',
+    retryStation: (title) => `Reload ${title}`,
     stationEmpty: 'No tracks available', moodLoading: (title) => `Loading ${title}…`,
     loadFailed: 'Stations could not be loaded.',
     sectionOffline: 'You are offline. Connect and try again.',
@@ -3275,7 +3284,6 @@ export const en: StringCatalog = {
     refreshing: 'Refreshing stations…',
     stale: 'Showing saved stations.',
     cachedRefreshFailed: 'Refresh failed. Saved stations remain available.',
-    startFailed: (title) => `${title} could not be started`, started: (title) => `${title} started.`,
     dismissError: 'Dismiss radio error',
     genreRadio: (name) => `${name} radio`,
     moods: {
@@ -3898,7 +3906,7 @@ export const en: StringCatalog = {
   playlist: { noTracks: 'No tracks here yet.', loadingTracks: 'Loading tracks…' },
   trackActions: {
     moreActionsHint: 'Long press for more track actions', moreActionsLabel: 'Open more track actions',
-    playNext: 'Play next', addToQueue: 'Add to queue', startRadio: 'Start radio',
+    playNext: 'Play next', addToQueue: 'Add to queue', openRadio: 'Open song radio',
     addToPlaylist: 'Add to playlist…',
     download: 'Download track',
     removeDownload: 'Remove track download',
@@ -3935,11 +3943,9 @@ export const en: StringCatalog = {
       `By ${owner} · ${count} ${count === 1 ? 'track' : 'tracks'}`,
     close: 'Close track actions', back: 'Back', backToPlaylists: 'Back to playlist selection',
     playNextFailed: 'Play next failed', addToQueueFailed: 'Add to queue failed',
-    startRadioFailed: 'Starting radio failed',
     actionFailed: 'The track action could not be completed.',
     playNextSucceeded: (title) => `${title} will play next.`,
     addToQueueSucceeded: (title) => `${title} was added to the queue.`,
-    startRadioSucceeded: (title) => `Track radio for ${title} started.`,
     playStats: (count, lastPlayed) =>
       `${count.toLocaleString('en-US')}× played · last played ${lastPlayed}`,
     neverPlayed: 'Never played',

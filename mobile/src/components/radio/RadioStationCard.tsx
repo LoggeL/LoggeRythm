@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, View, type TextStyle } from 'react-native';
+import { StyleSheet, View, type TextStyle } from 'react-native';
 import { strings } from '../../localization';
 import { accountStrings } from '../../screens/accountStrings';
 import { colors, elevation, layout, radii, spacing } from '../../theme';
@@ -20,17 +20,13 @@ export interface RadioStationCardProps {
   cover: string;
   /** personal / genre render a square tile, mood a wide horizontal card. */
   variant: 'personal' | 'mood' | 'genre';
-  /** This station is being started. */
-  busy: boolean;
-  /** Another station is being started. */
-  blocked: boolean;
   /** This station is the source of the current queue. */
   onAir?: boolean;
   /** Whether playback is actively running (only meaningful when `onAir` is true). */
   onAirPlaying?: boolean;
   onPress: () => void;
   /**
-   * Android TV mood radios: a low card of this width with the play disc and the
+   * Android TV mood radios: a low card of this width with the chevron and the
    * title only, so all of them fit side by side.
    */
   compactWidth?: number;
@@ -42,45 +38,26 @@ export interface RadioStationCardProps {
   onFocus?: () => void;
 }
 
-function PlayDisc({
-  busy,
-  onAir,
-  playing,
-}: {
-  busy: boolean;
-  onAir: boolean;
-  playing: boolean;
-}) {
+function StationIcon({ onAir, playing }: { onAir: boolean; playing: boolean }) {
   const activelyPlaying = onAir && playing;
   return (
     <View style={[styles.disc, activelyPlaying ? styles.discOnAir : null]}>
-      {busy ? (
-        <ActivityIndicator accessible={false} color={colors.onAccent} size="small" />
-      ) : (
-        <AppIcon
-          name={activelyPlaying ? 'equalizer' : 'play'}
-          color={colors.onAccent}
-          size={22}
-        />
-      )}
+      <AppIcon
+        name={activelyPlaying ? 'equalizer' : 'chevron-right'}
+        color={colors.onAccent}
+        size={22}
+      />
     </View>
   );
 }
 
-/**
- * RadioStationCard is one startable station: artwork, the RADIO eyebrow,
- * title, an optional subtitle and a play disc that turns into a spinner while the
- * station starts and into an equalizer while it is actively playing. The whole
- * card is a single button named "start <title>"; the disc is decoration.
- */
+/** The whole card opens the station. The equalizer only reports current playback. */
 export function RadioStationCard({
   testID,
   title,
   subtitle,
   cover,
   variant,
-  busy,
-  blocked,
   onAir = false,
   onAirPlaying = true,
   onPress,
@@ -109,11 +86,11 @@ export function RadioStationCard({
   return (
     <PressableScale
       testID={testID}
-      focusable={!blocked}
+      focusable
       hasTVPreferredFocus={hasTVPreferredFocus}
       onFocus={onFocus}
       accessibilityRole="button"
-      accessibilityLabel={strings.radio.startStation(title)}
+      accessibilityLabel={strings.radio.openStation(title)}
       accessibilityHint={
         activelyPlaying
           ? accountStrings.radio.stationOnAir(title)
@@ -121,9 +98,8 @@ export function RadioStationCard({
             ? strings.trackPresentation.paused
             : undefined
       }
-      accessibilityState={{ disabled: blocked || busy, busy, selected: onAir }}
-      disabled={blocked}
-      onPress={busy ? undefined : onPress}
+      accessibilityState={{ selected: onAir }}
+      onPress={onPress}
       style={[
         compactWidth !== undefined
           ? [styles.compact, { width: compactWidth }]
@@ -135,7 +111,7 @@ export function RadioStationCard({
     >
       {compactWidth !== undefined ? (
         <>
-          <PlayDisc busy={busy} onAir={onAir} playing={onAirPlaying} />
+          <StationIcon onAir={onAir} playing={onAirPlaying} />
           <AppText variant="bodyStrong" numberOfLines={2} style={[styles.compactTitle, titleStyle]}>
             {compactLabel ?? title}
           </AppText>
@@ -150,14 +126,14 @@ export function RadioStationCard({
               <AppText variant="callout" color="secondary" numberOfLines={2}>{subtitle}</AppText>
             ) : null}
           </View>
-          <PlayDisc busy={busy} onAir={onAir} playing={onAirPlaying} />
+          <StationIcon onAir={onAir} playing={onAirPlaying} />
         </>
       ) : (
         <>
           <View>
             <Artwork uri={cover} size={RADIO_TILE_WIDTH} icon={variant === 'genre' ? 'radio-tower' : 'radio'} />
             <View style={styles.tileDisc}>
-              <PlayDisc busy={busy} onAir={onAir} playing={onAirPlaying} />
+              <StationIcon onAir={onAir} playing={onAirPlaying} />
             </View>
           </View>
           <View style={styles.tileCopy}>

@@ -9,7 +9,6 @@ describe('track action failure copy', () => {
     const expected: Record<TrackActionFailureKind, string> = {
       'play-next': strings.trackActions.playNextFailed,
       'add-to-queue': strings.trackActions.addToQueueFailed,
-      'start-radio': strings.trackActions.startRadioFailed,
       'add-to-playlist': strings.trackActions.addToPlaylistFailed,
       'create-playlist': strings.trackActions.createPlaylistFailed,
       download: strings.trackActions.downloadFailed,

@@ -199,10 +199,7 @@ export interface Wave2Strings {
     mixesSource: string;
   };
   playlistTools: {
-    startRadio: string;
-    startingRadio: string;
-    radioStarted: (name: string) => string;
-    radioFailed: string;
+    openRadio: string;
     findDuplicates: string;
     duplicatesTitle: string;
     duplicatesLoading: string;
@@ -476,10 +473,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       mixesSource: 'Weitere Mixe',
     },
     playlistTools: {
-      startRadio: 'Playlist-Radio starten',
-      startingRadio: 'Radio wird gestartet …',
-      radioStarted: (name) => `Radio basierend auf „${name}“ gestartet.`,
-      radioFailed: 'Radio konnte nicht gestartet werden.',
+      openRadio: 'Zum Playlist-Radio',
       findDuplicates: 'Duplikate suchen',
       duplicatesTitle: 'Duplikate in Playlist',
       duplicatesLoading: 'Suche nach doppelten Titeln …',
@@ -756,10 +750,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       mixesSource: 'More mixes',
     },
     playlistTools: {
-      startRadio: 'Start Playlist Radio',
-      startingRadio: 'Starting radio…',
-      radioStarted: (name) => `Started radio from “${name}”.`,
-      radioFailed: 'Could not start radio.',
+      openRadio: 'Open playlist radio',
       findDuplicates: 'Find Duplicates',
       duplicatesTitle: 'Playlist Duplicates',
       duplicatesLoading: 'Scanning for duplicate tracks…',

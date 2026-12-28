@@ -14,6 +14,8 @@ const player = vi.hoisted(() => ({ playTrackRow: vi.fn(), playTracks: vi.fn(), t
 vi.mock('react-native', async () => (await import('../test/app')).reactNative());
 vi.mock('../api/client', async () => (await import('../test/app')).apiClient());
 vi.mock('../api/endpoints', async (original) => (await import('../test/app')).endpoints(await original()));
+const openRadio = vi.hoisted(() => vi.fn(() => 'opened'));
+vi.mock('../navigation/rootNavigation', () => ({ openRadioInActiveTab: openRadio }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: async () => null } }));
 vi.mock('@react-native-community/netinfo', () => ({ default: { addEventListener: () => () => undefined } }));
@@ -64,6 +66,16 @@ afterEach(() => {
 });
 
 describe('ArtistScreen', () => {
+  it('opens a tag station without starting playback or loading its recommendations on the artist screen', async () => {
+    server.getArtistAbout = () => ({ bio: '', tags: ['deep house'], listeners: 0 });
+    open();
+    await screen.settle();
+    await screen.press('artist-tag-0');
+    expect(openRadio).toHaveBeenCalledWith({ kind: 'tag', stationId: 'deep house' });
+    expect(player.playTracks).not.toHaveBeenCalled();
+    expect(requests).not.toContain('getMood');
+  });
+
   it('shows an artist already known from a list while the page loads', async () => {
     const client = queryClient();
     client.setQueryData(queryKeys.follows.artists(musicCacheScope(getCurrentApiBase(), 7)), [solstice]);

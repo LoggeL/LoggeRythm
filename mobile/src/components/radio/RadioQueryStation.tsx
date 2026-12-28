@@ -16,8 +16,6 @@ export interface RadioQueryStationProps {
   cover: string;
   state: RemoteVisualState;
   queryBusy: boolean;
-  stationBusy: boolean;
-  blocked: boolean;
   onAir?: boolean;
   onAirPlaying?: boolean;
   loadingText: string;
@@ -27,9 +25,8 @@ export interface RadioQueryStationProps {
 }
 
 /**
- * A mood station owns its query body/notice separately from its playback
- * action state: the slot keeps one fixed footprint while it shows a
- * skeleton, an error with its own retry, an empty note or the playable card.
+ * The station slot keeps one fixed footprint while showing a skeleton,
+ * a retryable error, an empty note or a link to the preview.
  */
 export function RadioQueryStation({
   testID,
@@ -38,8 +35,6 @@ export function RadioQueryStation({
   cover,
   state,
   queryBusy,
-  stationBusy,
-  blocked,
   onAir = false,
   onAirPlaying = true,
   loadingText,
@@ -96,8 +91,6 @@ export function RadioQueryStation({
           subtitle={subtitle}
           cover={cover}
           variant="mood"
-          busy={stationBusy}
-          blocked={blocked}
           onAir={onAir}
           onAirPlaying={onAirPlaying}
           onPress={onPress}

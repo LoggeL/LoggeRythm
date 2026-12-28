@@ -5,6 +5,8 @@ import {
   openArtistInActiveTab,
   openTrackAlbum,
   openTrackArtist,
+  openTrackRadio,
+  openRadioInActiveTab,
   resolveActiveTabName,
   resolveActiveTvRoute,
 } from './rootNavigation';
@@ -148,6 +150,42 @@ describe('rootNavigation active-tab routing', () => {
       payload: { name: 'Artist', params: { artistId: '7', name: 'Primary Artist' } },
       target: 'search-stack-99',
     });
+  });
+
+  it.each(['NowPlaying', 'Queue'])('opens a song preview in the original tab below %s', (modal) => {
+    navMocks.rootState = {
+      index: 1,
+      routes: [
+        { name: 'Tabs', state: { index: 0, routes: [
+          { name: 'LibraryTab', state: { key: 'library-stack', index: 0, routes: [{ name: 'Library' }] } },
+        ] } },
+        { name: modal },
+      ],
+    };
+    expect(openTrackRadio(validTrack)).toBe('opened');
+    expect(navMocks.navigate).toHaveBeenCalledWith('Tabs', { screen: 'LibraryTab' }, { pop: true });
+    expect(navMocks.dispatch).toHaveBeenCalledWith({
+      type: 'PUSH', payload: { name: 'RadioStation', params: { kind: 'song', stationId: '42' } },
+      target: 'library-stack',
+    });
+  });
+
+  it('avoids duplicate station pages and keeps two kinds with the same id distinct', () => {
+    navMocks.rootState = {
+      index: 0, routes: [{ name: 'Tabs', state: { index: 0, routes: [
+        { name: 'SearchTab', state: { key: 'search', index: 1, routes: [
+          { name: 'Search' }, { name: 'RadioStation', params: { kind: 'song', stationId: '42' } },
+        ] } },
+      ] } }],
+    };
+    expect(openTrackRadio(validTrack)).toBe('opened');
+    expect(navMocks.dispatch).not.toHaveBeenCalled();
+    expect(openRadioInActiveTab({ kind: 'genre', stationId: '42' })).toBe('opened');
+    expect(navMocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(openTrackRadio({ ...validTrack, id: '' })).toBe('invalid-track');
+    navMocks.ready = false;
+    expect(openTrackRadio(validTrack)).toBe('not-ready');
+    expect(navMocks.dispatch).toHaveBeenCalledTimes(1);
   });
 
   it('dismisses NowPlaying back to the active tab and pushes detail onto that tab stack', () => {

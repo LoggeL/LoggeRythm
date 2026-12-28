@@ -8,6 +8,10 @@ import {
 import { catalogFailureMessage, type CatalogFailureKind } from './catalogFeedback';
 import { playbackSelection } from './catalogModel';
 
+function playbackOptions(context: PlayTracksOptions['context']): PlayTracksOptions {
+  return context.type === 'radio' ? { context, radio: true } : { context };
+}
+
 export interface CatalogPlayback {
   /** The user-facing message of the last failed playback or track action, or null. */
   runtimeError: string | null;
@@ -54,17 +58,17 @@ export function useCatalogPlayback(
   };
   const play: CatalogPlayback['play'] = (tracks, index, context) => {
     runStart(tracks, index, (selected) =>
-      playTracks(selected.tracks, selected.startIndex, { context }),
+      playTracks(selected.tracks, selected.startIndex, playbackOptions(context)),
     );
   };
   const playRow: CatalogPlayback['playRow'] = (tracks, index, context) => {
     runStart(tracks, index, (selected) =>
-      playTrackRow(selected.tracks, selected.startIndex, { context }),
+      playTrackRow(selected.tracks, selected.startIndex, playbackOptions(context)),
     );
   };
   const shuffle: CatalogPlayback['shuffle'] = (tracks, context) => {
     runStart(tracks, 0, (selected) =>
-      playTracks(selected.tracks, 0, { context, shuffleAll: true }),
+      playTracks(selected.tracks, 0, { ...playbackOptions(context), shuffleAll: true }),
     );
   };
   return { runtimeError, setRuntimeError, play, playRow, shuffle };

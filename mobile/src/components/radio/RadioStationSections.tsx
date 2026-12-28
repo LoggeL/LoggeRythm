@@ -10,20 +10,17 @@ import {
 import { trackArtistLabel } from '../../api/trackArtists';
 import { strings } from '../../localization';
 import { layout, spacing } from '../../theme';
-import { AppText, ErrorDetail, IconButton, SectionHeader, Surface } from '../ui';
+import { AppText, IconButton, SectionHeader, Surface } from '../ui';
 import { RadioOnAirStatus } from './RadioOnAirStatus';
 import { RadioSection } from './RadioSection';
 import { RadioStationCard } from './RadioStationCard';
 import { useOnAirStation } from './useOnAirStation';
-import { radioStationKey, type RadioShelf, type RadioStations } from './useRadioStations';
+import { stationContextId } from '../../screens/radioModel';
+import type { RadioShelf, RadioStations } from './useRadioStations';
 
 /**
  * The radio shelves of the Entdecken screen: personal stations, mood stations
- * and genre radio. Each shelf takes the `useRadioStations()` state from the
- * screen so one hook owns the single-flight station start across all three
- * shelves. A station that fails to start reports on the shelf whose tile was
- * tapped, directly under its rail, so the failure is in view even for the
- * genre radios at the bottom of the long Entdecken scroll.
+ * and genre radio. Navigation errors stay next to the relevant shelf.
  *
  * The on-air state (`useOnAirStation`, which follows every track change and
  * play/pause) is read here, inside the shelves and the on-air line, and not by
@@ -34,7 +31,7 @@ interface StationShelfProps {
   radio: RadioStations;
   /** Horizontal rail padding/gap; TV passes its own overscan-aware values. */
   railStyle: StyleProp<ViewStyle>;
-  /** Horizontal page gutter for the shelf's start-failure banner. */
+  /** Horizontal page gutter for the shelf's navigation error banner. */
   gutterStyle: StyleProp<ViewStyle>;
   /** TV initial D-pad focus, applied to the shelf's first station. */
   entryFocus?: StationEntryFocus;
@@ -45,18 +42,7 @@ export interface StationEntryFocus {
   onFocus: () => void;
 }
 
-function stationState(radio: RadioStations, key: string) {
-  return {
-    busy: radio.startingKey === key,
-    blocked: radio.startingKey !== null && radio.startingKey !== key,
-  };
-}
-
-/**
- * The visible, dismissible "station could not start" banner of one shelf.
- * Renders nothing unless the last start failure came from this shelf.
- */
-export function RadioStartErrorBanner({
+function RadioNavigationErrorBanner({
   radio,
   shelf,
   style,
@@ -65,7 +51,7 @@ export function RadioStartErrorBanner({
   shelf: RadioShelf;
   style: StyleProp<ViewStyle>;
 }) {
-  if (radio.startError === null || radio.startError.shelf !== shelf) return null;
+  if (radio.navigationError !== shelf) return null;
   return (
     <Surface
       testID="radio-error"
@@ -74,17 +60,14 @@ export function RadioStartErrorBanner({
       style={[style, styles.errorBanner]}
     >
       <View style={styles.errorText}>
-        <AppText variant="callout" color="danger">{radio.startError.message}</AppText>
-        {radio.startError.detail === undefined ? null : (
-          <ErrorDetail testID="radio-error-detail" detail={radio.startError.detail} />
-        )}
+        <AppText variant="callout" color="danger">{strings.radio.openFailed}</AppText>
       </View>
       <IconButton
         testID="radio-error-dismiss"
         icon="close"
         size="sm"
         accessibilityLabel={strings.radio.dismissError}
-        onPress={radio.dismissStartError}
+        onPress={radio.dismissNavigationError}
       />
     </Surface>
   );
@@ -114,7 +97,7 @@ export function PersonalStationsSection({
       emptyText={strings.radio.personalEmpty}
       busy={radio.personalBusy}
       onRetry={radio.retryPersonal}
-      footer={<RadioStartErrorBanner radio={radio} shelf="personal" style={gutterStyle} />}
+      footer={<RadioNavigationErrorBanner radio={radio} shelf="personal" style={gutterStyle} />}
     >
       <ScrollView
         testID="radio-personal-list"
@@ -131,10 +114,9 @@ export function PersonalStationsSection({
             subtitle={trackArtistLabel(track)}
             cover={track.cover}
             variant="personal"
-            {...stationState(radio, radioStationKey.personal(String(track.id)))}
             onAir={onAir?.id === String(track.id)}
             onAirPlaying={onAirPlaying}
-            onPress={() => radio.startPersonal(track)}
+            onPress={() => radio.openPersonal(track)}
           />
         ))}
       </ScrollView>
@@ -142,7 +124,7 @@ export function PersonalStationsSection({
   );
 }
 
-/** "Stimmungs-Radios": fixed mood stations, resolved only when one is started. */
+/** "Stimmungs-Radios": fixed mood stations, resolved when the station page opens. */
 export function MoodStationsSection({
   radio,
   railStyle,
@@ -167,7 +149,7 @@ export function MoodStationsSection({
         contentContainerStyle={railStyle}
       >
         {radio.moods.map((mood, index) => {
-          const key = radioStationKey.mood(mood.tag);
+          const key = stationContextId({ kind: 'mood', stationId: mood.tag });
           return (
             <RadioStationCard
               {...(index === 0 ? entryFocus : undefined)}
@@ -180,15 +162,14 @@ export function MoodStationsSection({
               compactLabel={strings.home.moods[mood.tag]}
               variant="mood"
               cover=""
-              {...stationState(radio, key)}
               onAir={onAir?.id === key}
               onAirPlaying={onAirPlaying}
-              onPress={() => radio.startMood(mood.tag)}
+              onPress={() => radio.openMood(mood.tag)}
             />
           );
         })}
       </ScrollView>
-      <RadioStartErrorBanner radio={radio} shelf="mood" style={gutterStyle} />
+      <RadioNavigationErrorBanner radio={radio} shelf="mood" style={gutterStyle} />
     </View>
   );
 }
@@ -206,7 +187,7 @@ export function GenreStationsSection({ radio, railStyle, gutterStyle }: StationS
       emptyText={strings.radio.genresEmpty}
       busy={radio.genresBusy}
       onRetry={radio.retryGenres}
-      footer={<RadioStartErrorBanner radio={radio} shelf="genre" style={gutterStyle} />}
+      footer={<RadioNavigationErrorBanner radio={radio} shelf="genre" style={gutterStyle} />}
     >
       <ScrollView
         testID="radio-genre-list"
@@ -215,7 +196,7 @@ export function GenreStationsSection({ radio, railStyle, gutterStyle }: StationS
         contentContainerStyle={railStyle}
       >
         {radio.genres.map((genre) => {
-          const key = radioStationKey.genre(genre.id);
+          const key = stationContextId({ kind: 'genre', stationId: genre.id });
           return (
             <RadioStationCard
               key={genre.id}
@@ -223,10 +204,9 @@ export function GenreStationsSection({ radio, railStyle, gutterStyle }: StationS
               title={strings.radio.genreRadio(genre.name)}
               cover={genre.picture}
               variant="genre"
-              {...stationState(radio, key)}
               onAir={onAir?.id === key}
               onAirPlaying={onAirPlaying}
-              onPress={() => radio.startGenre(genre.id, genre.name)}
+              onPress={() => radio.openGenre(genre.id)}
             />
           );
         })}

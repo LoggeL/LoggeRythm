@@ -16,7 +16,6 @@ import {
   prev,
   resetControllerState,
   setPlaybackEventDrainerForTests,
-  startRadio,
   toggleShuffle,
   TrackRadioError,
 } from './controller';
@@ -1005,7 +1004,7 @@ describe('controller Phase-0 queue contract', () => {
     expect(mocks.addMediaItems).not.toHaveBeenCalled();
   });
 
-  it('deduplicates a newly started radio queue while retaining the seed first', async () => {
+  it('deduplicates a tapped search track radio queue while retaining the seed first', async () => {
     mocks.getRadio.mockResolvedValueOnce([
       track('seed'),
       track('a'),
@@ -1013,7 +1012,7 @@ describe('controller Phase-0 queue contract', () => {
       track('b'),
     ]);
 
-    await startRadio(track('seed'));
+    await playTrackWithRadio(track('seed'));
 
     expect(mocks.getRadio).toHaveBeenCalledWith('seed');
     expect(ids()).toEqual(['seed', 'a', 'b']);

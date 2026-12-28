@@ -111,9 +111,7 @@ export interface CatalogScreenStrings {
     plays: (count: number) => string;
     showMoreAbout: string;
     showLessAbout: string;
-    startTagRadio: (tag: string) => string;
-    tagRadioFailed: (tag: string) => string;
-    tagRadioEmpty: (tag: string) => string;
+    openTagRadio: (tag: string) => string;
     /** „Du & {Name}": the listener's own plays of this artist. */
     personal: {
       title: (name: string) => string;
@@ -253,9 +251,7 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       plays: (count) => `${count.toLocaleString('de-DE')} Wiedergaben`,
       showMoreAbout: 'Mehr anzeigen',
       showLessAbout: 'Weniger anzeigen',
-      startTagRadio: (tag) => `${tag}-Radio starten`,
-      tagRadioFailed: (tag) => `${tag}-Radio konnte nicht gestartet werden.`,
-      tagRadioEmpty: (tag) => `Für „${tag}“ wurden keine Radio-Titel gefunden.`,
+      openTagRadio: (tag) => `${tag}-Radio öffnen`,
       personal: {
         title: (name) => `Du & ${name}`,
         plays: (count) => `${count.toLocaleString('de-DE')}× gehört`,
@@ -397,9 +393,7 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       plays: (count) => `${count.toLocaleString('en-US')} plays`,
       showMoreAbout: 'Show more',
       showLessAbout: 'Show less',
-      startTagRadio: (tag) => `Start ${tag} radio`,
-      tagRadioFailed: (tag) => `Could not start ${tag} radio.`,
-      tagRadioEmpty: (tag) => `No radio tracks found for “${tag}”.`,
+      openTagRadio: (tag) => `Open ${tag} radio`,
       personal: {
         title: (name) => `You & ${name}`,
         plays: (count) => `${count.toLocaleString('en-US')}× played`,

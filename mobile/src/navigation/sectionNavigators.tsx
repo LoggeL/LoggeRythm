@@ -21,6 +21,7 @@ import {
   HomeRoute,
   LibraryRoute,
   MixRoute,
+  RadioStationRoute,
   PlaylistFolderRoute,
   PlaylistRoute,
   PromptMixRoute,
@@ -42,6 +43,7 @@ function createDetailOptionBuilders() {
     mix: ({ route }: { route: { params: SectionStackParams['Mix'] } }): NativeStackNavigationOptions => ({
       title: route.params.title || strings.home.mixes,
     }),
+    radioStation: { title: strings.radio.title },
     radar: {
       title: strings.home.releaseRadar,
     } satisfies NativeStackNavigationOptions,
@@ -110,6 +112,11 @@ function createSectionNavigator<Name extends SectionRootName>(
           name={initialRouteName}
           component={FramedRoot as React.ComponentType<object>}
           options={tabRootOptions}
+        />
+        <SectionStack.Screen
+          name="RadioStation"
+          component={RadioStationRoute}
+          options={detailOptions.radioStation}
         />
         <SectionStack.Screen
           name="Mix"

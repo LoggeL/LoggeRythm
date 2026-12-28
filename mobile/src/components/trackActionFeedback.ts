@@ -4,7 +4,6 @@ import { WifiOnlyDownloadError } from '../offline/downloadSettings';
 export type TrackActionFailureKind =
   | 'play-next'
   | 'add-to-queue'
-  | 'start-radio'
   | 'add-to-playlist'
   | 'create-playlist'
   | 'download'
@@ -23,8 +22,6 @@ export function trackActionFailureMessage(
       return strings.trackActions.playNextFailed;
     case 'add-to-queue':
       return strings.trackActions.addToQueueFailed;
-    case 'start-radio':
-      return strings.trackActions.startRadioFailed;
     case 'add-to-playlist':
       return strings.trackActions.addToPlaylistFailed;
     case 'create-playlist':

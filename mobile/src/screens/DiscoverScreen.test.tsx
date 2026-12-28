@@ -7,12 +7,13 @@ import { resetTvFocusRegistryForTests, setTvModeOverride, tvFocusRegistry } from
 import { catalogFailureMessage } from './catalogFeedback';
 import DiscoverScreen from './DiscoverScreen';
 
-const nav = vi.hoisted(() => ({ focused: true }));
+const nav = vi.hoisted(() => ({ focused: true, openRadio: vi.fn(() => 'opened') }));
 const onAir = vi.hoisted(() => ({ station: null as { id: string; label: string; playing: boolean } | null }));
 const player = vi.hoisted(() => ({
-  playTrackRow: vi.fn(), playTracks: vi.fn(), startRadio: vi.fn(), togglePlay: vi.fn(),
+  playTrackRow: vi.fn(), playTracks: vi.fn(), togglePlay: vi.fn(),
 }));
 
+vi.mock('../navigation/rootNavigation', () => ({ openRadioInActiveTab: nav.openRadio }));
 vi.mock('react-native', async () => (await import('../test/app')).reactNative());
 vi.mock('../api/client', async () => (await import('../test/app')).apiClient());
 vi.mock('../api/endpoints', async (original) => (await import('../test/app')).endpoints(await original()));
@@ -82,6 +83,17 @@ describe('DiscoverScreen', () => {
     expect(screen.shows('radio-section-personal-empty')).toBe(true);
     expect(screen.shows('radio-genre-132')).toBe(true);
     expect(screen.shows('radio-on-air')).toBe(false);
+  });
+
+  it('navigates to mood and genre stations without taking over playback', async () => {
+    await open();
+    await screen.press('radio-mood-chill');
+    await screen.press('radio-genre-132');
+    expect(nav.openRadio.mock.calls).toEqual([
+      [{ kind: 'mood', stationId: 'chill' }],
+      [{ kind: 'genre', stationId: '132' }],
+    ]);
+    for (const action of Object.values(player)) expect(action).not.toHaveBeenCalled();
   });
 
   it('names the radio on air under the title', async () => {

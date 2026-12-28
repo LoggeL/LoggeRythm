@@ -8,6 +8,7 @@ export interface CatalogHeroPlayAction {
   testID: string;
   accessibilityLabel: string;
   disabled?: boolean;
+  playing?: boolean;
   hasTVPreferredFocus?: boolean;
   onPress: () => void;
 }
@@ -97,6 +98,7 @@ export function CatalogDetailHero({
       size="lg"
       accessibilityLabel={play.accessibilityLabel}
       disabled={play.disabled}
+      playing={play.playing}
       hasTVPreferredFocus={tvPlayFocus ? true : play.hasTVPreferredFocus}
       onPress={play.onPress}
     />

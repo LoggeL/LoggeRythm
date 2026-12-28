@@ -89,6 +89,8 @@ export interface PlaylistHeroProps {
   download: PlaylistHeroDownload | null;
   /** Opens the overflow sheet; undefined hides the button. */
   onOpenActions?: () => void;
+  /** Liked songs and TV have no overflow menu. */
+  radio?: { label: string; onPress: () => void };
   /** The pin toggle (Lieblingstitel), placed before the overflow button. */
   pinAction?: React.ReactNode;
   /** Request initial TV D-Pad focus on PlayButton (strictly pass only on TV). */
@@ -125,6 +127,7 @@ export function PlaylistHero({
   onSmartShuffle,
   download,
   onOpenActions,
+  radio,
   pinAction = null,
   preferredPlayFocus = false,
   tv,
@@ -201,6 +204,15 @@ export function PlaylistHero({
       {description}
     </AppText>
   ) : null;
+  const radioButton = radio === undefined ? null : (
+    <IconButton
+      testID="playlist-open-radio"
+      icon="radio-tower"
+      variant="tonal"
+      accessibilityLabel={radio.label}
+      onPress={radio.onPress}
+    />
+  );
   const playControls = playable ? (
     <>
       <PlayButton
@@ -251,6 +263,7 @@ export function PlaylistHero({
         {playControls === null ? null : (
           <View testID="playlist-action-row" style={styles.tvActions}>
             {playControls}
+            {radioButton}
           </View>
         )}
         {descriptionText}
@@ -360,6 +373,7 @@ export function PlaylistHero({
             onPress={download.onPress}
           />
         )}
+        {radioButton}
         {pinAction}
         {onOpenActions === undefined ? null : (
           <IconButton
@@ -442,6 +456,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: opacity.pressed },
   actions: {
     minHeight: layout.rowHeight,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

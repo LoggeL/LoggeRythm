@@ -1,3 +1,4 @@
+import type { RadioStationParams } from '../navigationLinks';
 import type { Track } from '../api/types';
 import type { RecentPlay } from '../domain/listeningStats';
 import {
@@ -48,4 +49,14 @@ export function orderedUniqueRadioTracks(tracks: readonly Track[]): Track[] {
 /** Radio uses the same last-good-data and mutually exclusive notice contract as Library. */
 export function radioContentState(input: RemoteVisualStateInput): RadioContentState {
   return resolveRemoteVisualState(input);
+}
+
+/** Keep song ids compatible with existing radio queues and the play-from-search path. */
+export function stationContextId(station: RadioStationParams): string {
+  switch (station.kind) {
+    case 'song': return station.stationId;
+    case 'liked': return 'liked-radio';
+    case 'playlist': return `playlist-radio:${station.stationId}`;
+    default: return `${station.kind}:${station.stationId}`;
+  }
 }

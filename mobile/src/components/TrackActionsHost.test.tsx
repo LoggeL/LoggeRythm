@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   popAndRestore: vi.fn(),
   openTrackAlbum: vi.fn(() => 'opened'),
   openTrackArtist: vi.fn(() => 'opened'),
+  openTrackRadio: vi.fn(() => 'opened'),
   stateSlots: [] as unknown[],
   refSlots: [] as { current: unknown }[],
   stateCursor: 0,
@@ -195,6 +196,7 @@ vi.mock('../localization/LocaleProvider', () => ({ useLocaleRevision: () => 0 })
 vi.mock('../navigation', () => ({
   openTrackAlbum: mocks.openTrackAlbum,
   openTrackArtist: mocks.openTrackArtist,
+  openTrackRadio: mocks.openTrackRadio,
 }));
 vi.mock('../offline/hooks', () => ({
   useOfflineManifestState: () => ({ hydrated: true, scope: 'account-7', manifest: null }),
@@ -271,7 +273,7 @@ vi.mock('./trackActions', () => ({
   trackActionIdsForRequest: (request: TrackActionRequest | null) => [
     'play-next',
     'add-to-queue',
-    'start-radio',
+    'open-radio',
     'add-to-playlist',
     'download',
     'open-album',
@@ -346,6 +348,7 @@ describe('TrackActionsHost', () => {
     mocks.popAndRestore.mockClear();
     mocks.openTrackAlbum.mockClear();
     mocks.openTrackArtist.mockClear();
+    mocks.openTrackRadio.mockReset();
     mocks.hideItem.mockReset();
     mocks.hideItem.mockResolvedValue(undefined);
     mocks.unhideItem.mockReset();
@@ -358,6 +361,22 @@ describe('TrackActionsHost', () => {
     mocks.queue = { items: [], activeIndex: null };
     mocks.trackStats = { data: undefined, error: null };
     mocks.trackStatsOptions = [];
+  });
+
+  it.each([false, true])('opens the song station and closes the sheet (TV %s)', (isTv) => {
+    mocks.isTv = isTv;
+    const action = byTestId(renderHost(), 'track-action-radio');
+    expect(action?.props.label).toBe(strings.trackActions.openRadio);
+    (action?.props.onPress as () => void)();
+    expect(mocks.openTrackRadio).toHaveBeenCalledWith(track);
+    expect(mocks.dismissTrackActions).toHaveBeenCalledWith(1);
+  });
+
+  it('keeps the song action available when navigation is not ready', () => {
+    mocks.openTrackRadio.mockReturnValueOnce('not-ready');
+    (byTestId(renderHost(), 'track-action-radio')?.props.onPress as () => void)();
+    expect(mocks.dismissTrackActions).not.toHaveBeenCalled();
+    expect(JSON.stringify(mocks.stateSlots)).toContain(strings.trackActions.navigationUnavailable);
   });
 
   describe('play stats line', () => {

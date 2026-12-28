@@ -1,5 +1,31 @@
 import type { Track } from './api/types';
 import type { AlbumRouteParams, ArtistRouteParams } from './screens/catalogModel';
+import { RADIO_MOODS, type RadioMoodTag } from './screens/radioModel';
+
+export type RadioStationParams =
+  | { kind: 'song' | 'genre' | 'playlist' | 'tag'; stationId: string }
+  | { kind: 'mood'; stationId: RadioMoodTag }
+  | { kind: 'liked'; stationId?: never };
+
+/** Persist a locator only. A shared link must never supply tracks or playback state. */
+export function radioStationFromParams(params: { kind?: unknown; stationId?: unknown }): RadioStationParams | null {
+  const { kind, stationId } = params;
+  if (kind === 'liked' && stationId === undefined) return { kind };
+  if (typeof stationId !== 'string' || !stationId || stationId !== stationId.trim()) return null;
+  if (kind === 'mood') {
+    const mood = RADIO_MOODS.find(({ tag }) => tag === stationId);
+    return mood ? { kind, stationId: mood.tag } : null;
+  }
+  if (kind === 'tag') {
+    if (stationId.length > 120 || stationId === '.' || stationId === '..' || /\p{Cc}/u.test(stationId)) return null;
+    return { kind, stationId };
+  }
+  if (kind === 'playlist' && /^[1-9]\d*$/u.test(stationId) && Number.isSafeInteger(Number(stationId))) return { kind, stationId };
+  if ((kind === 'song' || kind === 'genre') && deezerReferenceIdFromRouteValue(stationId) !== null) {
+    return { kind, stationId };
+  }
+  return null;
+}
 
 export interface SharedSearch {
   q: string;

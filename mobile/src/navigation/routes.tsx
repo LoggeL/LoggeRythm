@@ -32,6 +32,7 @@ import type {
 } from '../screens/libraryModel';
 import PlaylistFolderScreen from '../screens/PlaylistFolderScreen';
 import MixScreen from '../screens/MixScreen';
+import RadioStationScreen from '../screens/RadioStationScreen';
 import NowPlayingScreen from '../screens/NowPlayingScreen';
 import PartyScreen, { InvalidPartyLink } from '../screens/PartyScreen';
 import { normalizePartyCode } from '../party/partyCode';
@@ -230,6 +231,19 @@ export function AlbumRoute({ route, navigation }: SectionProps<'Album'>) {
   return (
     <AlbumScreen
       {...route.params}
+      onOpenAlbum={onOpenAlbum}
+      onOpenArtist={onOpenArtist}
+    />
+  );
+}
+
+export function RadioStationRoute({ route, navigation }: SectionProps<'RadioStation'>) {
+  useLocaleRevision();
+  const { onOpenAlbum, onOpenArtist } = useSectionCallbacks(navigation);
+  return (
+    <RadioStationScreen
+      key={`${route.params.kind}:${route.params.stationId ?? ''}`}
+      station={route.params}
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
     />
