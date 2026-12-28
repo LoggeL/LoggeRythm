@@ -36,7 +36,12 @@ from pathlib import Path
 from typing import Any
 
 from app.services.compute_gate import compute_gate
-from app.services.karaoke import ASR_SR, KARAOKE_VERSION
+from app.services.karaoke import (
+    ASR_SR,
+    KARAOKE_VERSION,
+    NO_WORDS_EXIT_CODE,
+    NoRecognizedWords,
+)
 
 # Stage weights across overall progress [0.02 .. 1.0] (downloading owns 0.00 .. 0.02).
 _STAGE_RANGES: dict[str, tuple[float, float]] = {
@@ -342,7 +347,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except SystemExit:
         raise
-    except Exception:
+    except Exception as exc:
+        # run_pipeline already emitted an error event. Separate an expected
+        # no-match from broken model files, decoder errors and invalid audio.
+        if args.mode != "karaoke" and isinstance(exc, NoRecognizedWords):
+            return NO_WORDS_EXIT_CODE
         traceback.print_exc(file=sys.stderr)
         return 1
 

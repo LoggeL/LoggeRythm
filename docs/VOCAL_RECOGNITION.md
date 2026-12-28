@@ -37,6 +37,14 @@ on explicit retry. A cold response can have `lines: null` while queued.
 Older clients can still wait for a cold result. Do not persist a pending
 response as an offline transcript.
 
+If the worker finishes without recognizing any words, both old and new
+clients receive a retryable `failed` status over HTTP 200. Existing lyrics
+remain visible. On a cold miss the response has `lines: null`. A lack of
+recognized words never establishes that a track is instrumental. No empty
+transcript is saved. The five-minute cooldown also covers repeated requests
+from older clients. An explicit retry starts a new attempt immediately.
+Worker crashes and malformed results remain errors.
+
 During `separating`, `stage_percent` is the rounded fraction of completed
 audio chunks, from 0 to 100. It applies to separation alone. Recognition
 reports its stage without guessing how many seconds remain.

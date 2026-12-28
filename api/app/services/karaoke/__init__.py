@@ -17,6 +17,15 @@ class KaraokeTranscriptionError(RuntimeError):
     """Vocal transcription or alignment could not produce valid lyrics."""
 
 
+class NoRecognizedWords(KaraokeTranscriptionError):
+    """The decoder ran successfully but could not identify any words."""
+
+
+# Reserved for lyrics-only workers. A full karaoke job still requires lyrics
+# or a verified instrumental result, and must fail if neither is available.
+NO_WORDS_EXIT_CODE = 3
+
+
 def model_path() -> str:
     return os.environ.get("KARAOKE_ASR_MODEL", "").strip()
 

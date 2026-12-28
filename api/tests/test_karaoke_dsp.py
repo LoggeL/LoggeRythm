@@ -31,7 +31,13 @@ from unittest import mock
 import numpy as np
 
 from app.services.compute_gate import LOCK_FILENAME, compute_gate
-from app.services.karaoke import KARAOKE_VERSION, pitch, separation, transcription, worker
+from app.services.karaoke import (
+    KARAOKE_VERSION,
+    pitch,
+    separation,
+    transcription,
+    worker,
+)
 
 
 def _synth_voice_note(
@@ -289,6 +295,20 @@ class PitchExtractionTests(unittest.TestCase):
 
 
 class TranscriptionAndVadTests(unittest.TestCase):
+    def test_no_recognizable_words_is_distinct_from_empty_audio_and_silence(self) -> None:
+        wave = np.zeros(2 * 16000, dtype=np.float32)
+        quiet = transcription.transcribe_vocals(wave, 16000)
+        self.assertEqual(quiet["source"], "karaoke-instrumental")
+        wave[4000:20000] = 0.1
+        with (
+            mock.patch.object(transcription, "_run_vocal_asr", return_value=([], "test")),
+            self.assertRaises(transcription.NoRecognizedWords),
+        ):
+            transcription.transcribe_vocals(wave, 16000)
+        with self.assertRaises(transcription.KaraokeTranscriptionError) as error:
+            transcription.transcribe_vocals(wave[:0], 16000)
+        self.assertNotIsInstance(error.exception, transcription.NoRecognizedWords)
+
     def test_vad_pack_and_timestamp_roundtrip(self) -> None:
         sr = transcription.ASR_SR
         # Voiced islands at [2.0..4.0] and [10.0..12.5] inside a 15s stem (large instrumental intro & break)
@@ -1020,6 +1040,24 @@ class TranscriptionAndVadTests(unittest.TestCase):
 
 
 class EncodingAndWorkerTests(unittest.TestCase):
+    def test_only_lyrics_workers_use_no_words_exit_code(self) -> None:
+        for mode, exc, code in (
+            ("lyrics", transcription.NoRecognizedWords("empty"), worker.NO_WORDS_EXIT_CODE),
+            ("vocals", transcription.NoRecognizedWords("empty"), worker.NO_WORDS_EXIT_CODE),
+            ("karaoke", transcription.NoRecognizedWords("empty"), 1),
+            ("lyrics", transcription.KaraokeTranscriptionError("invalid timestamps"), 1),
+        ):
+            with (
+                self.subTest(mode=mode, exc=type(exc)),
+                mock.patch.object(sys, "stdout"),
+                mock.patch.object(sys, "stderr"),
+                mock.patch.object(worker.logging, "basicConfig"),
+                mock.patch.object(worker.signal, "signal"),
+                mock.patch.object(worker, "run_pipeline", side_effect=exc),
+            ):
+                argv = ["--mode", mode, "--input", "input", "--out-dir", "result", "--track-id", "1"]
+                self.assertEqual(worker.main(argv), code)
+
     def test_encode_stem_m4a_atomic_and_playable(self) -> None:
         sr = 44100
         tone = _synth_voice_note(440.0, 1.0, sr=sr)

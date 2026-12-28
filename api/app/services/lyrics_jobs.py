@@ -22,7 +22,7 @@ from pathlib import Path
 from ..config import KARAOKE_SEPARATION_OVERLAP, KARAOKE_THREADS, KARAOKE_TIMEOUT_SEC
 from ..schemas.karaoke import KaraokeLyricsData
 from . import storage
-from .karaoke import ASR_SOURCE, model_path
+from .karaoke import ASR_SOURCE, NO_WORDS_EXIT_CODE, model_path
 from .karaoke import service as karaoke
 
 log = logging.getLogger(__name__)
@@ -37,6 +37,20 @@ class RecognitionFailure(RuntimeError):
 
 class QueueFull(RecognitionFailure):
     pass
+
+
+class NoWords(RecognitionFailure):
+    """A completed search for lyrics found no intelligible words."""
+
+
+_NO_WORDS_MESSAGE = "Keine verständlichen Wörter erkannt."
+
+
+@dataclass(frozen=True)
+class _RecentFailure:
+    until: float
+    message: str
+    no_words: bool
 
 
 def configured() -> bool:
@@ -84,7 +98,7 @@ class RecognitionQueue:
         self._active: dict[Hashable, Job] = {}
         # Remember only a public, short message. Never retain a traceback
         # (which could keep an entire worker or request session alive).
-        self._failed: OrderedDict[Hashable, tuple[float, str]] = OrderedDict()
+        self._failed: OrderedDict[Hashable, _RecentFailure] = OrderedDict()
 
     def _finish(self, key: Hashable, future: Future[dict]) -> None:
         with self._lock:
@@ -97,18 +111,27 @@ class RecognitionQueue:
                 return
             if job.stopped.is_set():
                 log.warning("Vocal recognition stopped or timed out for %s", key)
-            log.error("Local vocal job failed for %s", key, exc_info=error)
+            no_words = isinstance(error, NoWords)
+            if no_words:
+                log.info("No recognizable words for %s", key)
+            else:
+                log.error("Local vocal job failed for %s", key, exc_info=error)
             message = (
                 str(error)
                 if isinstance(error, RecognitionFailure)
                 else "Die lokale Gesangserkennung ist fehlgeschlagen."
             )
-            self._failed[key] = (time.monotonic() + _FAILURE_TTL, message)
+            self._failed[key] = _RecentFailure(time.monotonic() + _FAILURE_TTL, message, no_words)
             if len(self._failed) > 128:
                 self._failed.popitem(last=False)
 
     def submit(
-        self, key: Hashable, process: Callable[[Job], dict], *, retry: bool
+        self,
+        key: Hashable,
+        process: Callable[[Job], dict],
+        *,
+        retry: bool,
+        legacy_retry: bool = False,
     ) -> Job:
         def run(job: Job) -> dict:
             job.check_running()
@@ -121,9 +144,14 @@ class RecognitionQueue:
             if key in self._active:
                 return self._active[key]
             if key in self._failed:
-                until, message = self._failed[key]
-                if not retry and time.monotonic() < until:
-                    raise RecognitionFailure(message)
+                previous = self._failed[key]
+                if not retry and time.monotonic() < previous.until:
+                    # Older clients retry a failed HTTP request automatically.
+                    # Replaying an empty decode would tie up the only worker.
+                    if previous.no_words:
+                        raise NoWords(previous.message)
+                    if not legacy_retry:
+                        raise RecognitionFailure(previous.message)
                 del self._failed[key]
             if len(self._active) >= _MAX_JOBS:
                 raise QueueFull(
@@ -242,6 +270,8 @@ def transcribe_file(path: str, *, deezer_id: str, stem: bool, job: Job) -> list[
                 raise RecognitionFailure(
                     "Die Gesangserkennung wurde abgebrochen oder hat zu lange gedauert."
                 )
+            if code == NO_WORDS_EXIT_CODE:
+                raise NoWords(_NO_WORDS_MESSAGE)
             if code != 0:
                 stderr.seek(max(0, stderr.tell() - 1500))
                 detail = stderr.read().decode("utf-8", errors="replace")
@@ -251,8 +281,13 @@ def transcribe_file(path: str, *, deezer_id: str, stem: bool, job: Job) -> list[
         result = KaraokeLyricsData.model_validate_json(
             (Path(tmp) / "lyrics.json").read_bytes()
         )
-        if result.source == "karaoke-instrumental":
-            raise RecognitionFailure("Es war kein deutlicher Gesang zu erkennen.")
+        if (
+            result.source == "karaoke-instrumental"
+            and result.synced
+            and not result.ai_generated
+            and not result.lines
+        ):
+            raise NoWords(_NO_WORDS_MESSAGE)
         if (
             not result.synced
             or not result.ai_generated

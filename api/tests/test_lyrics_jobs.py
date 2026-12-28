@@ -21,7 +21,7 @@ from app.main import app
 from app.routers import lyrics
 from app.schemas.karaoke import KaraokeLyricsData
 from app.services import lyrics_jobs as jobs
-from app.services.karaoke import ASR_SOURCE, service
+from app.services.karaoke import ASR_SOURCE, NO_WORDS_EXIT_CODE, service
 
 NEW = [{"t": 1.0, "text": "Test", "words": [{"t": 1.0, "end": 1.2, "text": "Test"}]}]
 OLD = [{"t": 1.0, "text": "Bisher"}]
@@ -68,11 +68,13 @@ class AsyncLyricsTests(unittest.TestCase):
             patch.object(jobs, "transcribe", side_effect=recognize)
         )
 
-    def get(self, variant="default", action=None, track="1"):
+    def get(self, variant="default", action=None, track="1", *, sync=False):
         headers = {
             "Cookie": f"sf_session={create_token(1)}",
             "Prefer": "wait=0, respond-async",
         }
+        if sync:
+            del headers["Prefer"]
         if action:
             headers["X-Lyrics-Action"] = action
         r = self.client.get(
@@ -101,6 +103,48 @@ class AsyncLyricsTests(unittest.TestCase):
                 row.whisper_lines_json = json.dumps(OLD)
                 row.whisper_source = "groq-word-v4"
             db.add(row)
+
+    def test_no_words_is_a_retryable_miss_for_old_and_new_clients(self):
+        self.release.set()
+        self.result = jobs.NoWords("Keine verständlichen Wörter erkannt.")
+        with self.assertLogs(jobs.log, "INFO") as seen:
+            first = self.get(sync=True)
+            self.assertIsNone(first["lines"])
+            self.assertFalse(first["instrumental"])
+            self.assertFalse(first["ai_generated"])
+            self.assertFalse(first["synced"])
+            self.assertEqual(first["transcription"], {
+                "state": "failed", "message": str(self.result),
+            })
+            self.assertEqual(self.get(action="poll"), first)
+            self.assertEqual(self.get(sync=True), first)
+            self.assertEqual(self.get("ai", sync=True)["transcription"], first["transcription"])
+            self.worker.assert_called_once()
+        self.assertTrue(all(record.levelname == "INFO" for record in seen.records))
+        with self.sessions() as db:
+            self.assertIsNone(db.get(StoredLyrics, "1"))
+        self.result = NEW
+        self.assertEqual(self.get(action="retry", sync=True)["lines"], NEW)
+        self.assertEqual(self.worker.call_count, 2)
+
+    def test_no_words_keeps_prior_text_and_does_not_replace_provider(self):
+        self.insert_old(secondary=True)
+        self.result = jobs.NoWords("Keine verständlichen Wörter erkannt.")
+        self.release.set()
+        self.assertEqual(self.get("ai")["lines"], OLD)
+        self.assertTrue(self.started.wait(5))
+        with self.assertRaises(jobs.NoWords):
+            self.runs[0].future.result(timeout=5)
+        for variant in ("ai", "words"):
+            result = self.get(variant, "poll")
+            self.assertEqual(result["lines"], OLD)
+            self.assertEqual(result["transcription"]["state"], "failed")
+        self.worker.assert_called_once()
+        with self.sessions() as db:
+            stored = db.get(StoredLyrics, "1")
+            self.assertEqual(stored.source, "lrclib")
+            self.assertEqual(stored.whisper_source, "groq-word-v4")
+            self.assertFalse(stored.instrumental)
 
     def test_explicit_ai_can_check_instrumental_without_changing_provider_label(self):
         self.fetch.return_value = {
@@ -318,6 +362,61 @@ class AsyncLyricsTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
+    def test_no_words_cooldown_expires_independently_of_real_worker_errors(self):
+        queue = jobs.RecognitionQueue()
+        self.addCleanup(queue.shutdown)
+        times = Mock(return_value=10.0)
+        process = Mock(side_effect=[jobs.NoWords("nichts"), jobs.RecognitionFailure("other"), {}])
+        with patch.object(jobs, "time", Mock(monotonic=times)):
+            job = queue.submit(1, process, retry=False)
+            done = threading.Event()
+            job.future.add_done_callback(lambda future: done.set())
+            self.assertTrue(done.wait(5))
+            times.return_value += jobs._FAILURE_TTL - 1
+            with self.assertRaises(jobs.NoWords):
+                queue.submit(1, process, retry=False, legacy_retry=True)
+            times.return_value += 2
+            done.clear()
+            with self.assertLogs(jobs.log, "ERROR"):
+                job = queue.submit(1, process, retry=False)
+                job.future.add_done_callback(lambda future: done.set())
+                self.assertTrue(done.wait(5))
+            with self.assertRaisesRegex(jobs.RecognitionFailure, "other"):
+                queue.submit(1, process, retry=False)
+            result = queue.submit(1, process, retry=False, legacy_retry=True)
+            self.assertEqual(result.future.result(timeout=5), {})
+            self.assertEqual(process.call_count, 3)
+
+    def test_no_words_is_distinct_from_worker_crashes_and_malformed_payloads(self):
+        def fake_process(code, payload=None):
+            process = MagicMock()
+            process.__enter__.return_value = process
+            process.stdout = io.StringIO("")
+            process.wait.return_value = code
+
+            def start(cmd, **kwargs):
+                if payload is not None:
+                    out = Path(cmd[cmd.index("--out-dir") + 1])
+                    (out / "lyrics.json").write_text(json.dumps(payload))
+                return process
+            return start
+
+        instrumental = dict(source="karaoke-instrumental", lines=[], synced=True, ai_generated=False)
+        for code, payload, expected in (
+            (NO_WORDS_EXIT_CODE, None, jobs.NoWords),
+            (0, instrumental, jobs.NoWords),
+            (1, None, RuntimeError),
+            (0, {**instrumental, "lines": NEW}, RuntimeError),
+            (0, {**instrumental, "source": ASR_SOURCE, "ai_generated": True}, RuntimeError),
+        ):
+            with self.subTest(code=code, payload=payload):
+                with (
+                    patch.object(jobs.subprocess, "Popen", side_effect=fake_process(code, payload)),
+                    self.assertRaises(RuntimeError) as caught,
+                ):
+                    jobs.transcribe_file("/fixture", deezer_id="1", stem=False, job=jobs.Job())
+                self.assertIs(type(caught.exception), expected)
+
     def test_bounded_queue_joins_and_cancels_waiters_on_shutdown(self):
         queue = jobs.RecognitionQueue()
         self.addCleanup(queue.shutdown)

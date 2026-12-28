@@ -23,7 +23,7 @@ import numpy as np
 import requests
 from scipy.signal import resample_poly
 
-from . import ASR_ENGINE, ASR_SR, KaraokeTranscriptionError, asr
+from . import ASR_ENGINE, ASR_SR, KaraokeTranscriptionError, NoRecognizedWords, asr
 
 log = logging.getLogger(__name__)
 
@@ -1968,7 +1968,7 @@ def transcribe_vocals(
             _trim_and_clamp_words(asr_words, mask, duration)
 
     if not asr_words:
-        raise KaraokeTranscriptionError(
+        raise NoRecognizedWords(
             f"Vocal-stem ASR ({backend_kind}) returned zero words for a track with "
             f"{voiced_total_s:.1f}s of voiced vocals."
         )

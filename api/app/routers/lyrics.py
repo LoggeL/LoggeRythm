@@ -400,7 +400,8 @@ def _ai_variant(
         raise HTTPException(status_code=503, detail=detail)
     try:
         job = lyrics_jobs.queue.submit(
-            key, recognize, retry=prefs.retry or (not prefs.asynchronous and not cached)
+            key, recognize, retry=prefs.retry,
+            legacy_retry=not prefs.asynchronous and not cached,
         )
         # Legacy clients expect a full response on a cold miss. Any cached
         # version, including old Groq lyrics, is always immediately readable.
@@ -411,7 +412,9 @@ def _ai_variant(
         # Failed jobs are logged by the queue. Never leak a worker path, a
         # traceback or provider diagnostics into a user's player.
         message = str(exc) if isinstance(exc, lyrics_jobs.RecognitionFailure) else "Die lokale Gesangserkennung ist fehlgeschlagen."
-        if cached or prefs.asynchronous:
+        # A successful decode without words is a retryable lyrics miss, not
+        # proof of an instrumental track. Older clients understand lines=null.
+        if cached or prefs.asynchronous or isinstance(exc, lyrics_jobs.NoWords):
             return working({"state": "failed", "message": message})
         if isinstance(exc, lyrics_jobs.QueueFull):
             raise HTTPException(status_code=429, detail=message, headers={"Retry-After": "30"}) from exc
