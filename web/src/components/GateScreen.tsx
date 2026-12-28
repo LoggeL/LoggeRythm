@@ -2,17 +2,19 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMe, useLogout } from "@/hooks/useAuth";
 import { AuthShell } from "@/components/AuthCard";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
 import { ClockIcon, SpinnerIcon } from "@/components/icons";
 import { CheckCircleIcon } from "@/components/feedbackIcons";
-import { buildAuthHref } from "@/lib/authRedirect";
+import { buildAuthHref, landingReturnPath } from "@/lib/authRedirect";
 import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 
 /** Shown to logged-out visitors — the app is otherwise fully locked. */
-export function LandingScreen({ nextPath }: { nextPath?: string | null }) {
+export function LandingScreen({ pathname }: { pathname: string }) {
+  const nextPath = landingReturnPath(pathname, useSearchParams());
   const loginHref = buildAuthHref("/login", nextPath);
   const registerHref = buildAuthHref("/register", nextPath);
   return (

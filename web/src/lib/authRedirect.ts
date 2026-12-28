@@ -5,6 +5,24 @@ const AUTH_PATHS = new Set([
   "/reset-password",
 ]);
 
+// Only carry navigation state across sign-in, never unrelated URL parameters
+// (e.g. a one-time code or an invite copied into a link).
+const VIEW_PARAMS = new Map([
+  ["/search", ["q", "type", "sort"]],
+  ["/library", ["tab"]],
+  ["/account", ["tab", "section", "range", "user"]],
+  ["/wrapped", ["year", "mode", "exponat", "freeze"]],
+]);
+
+export function landingReturnPath(pathname: string, search: Pick<URLSearchParams, "get">): string | null {
+  const params = new URLSearchParams();
+  for (const key of VIEW_PARAMS.get(pathname) ?? []) {
+    const value = search.get(key);
+    if (value !== null) params.set(key, value);
+  }
+  return sanitizeNextPath(params.size ? `${pathname}?${params}` : pathname);
+}
+
 /**
  * Validate a relative in-app redirect target (`?next=...`).
  * Rejects external origins, protocol-relative URLs, backslashes, control

@@ -290,7 +290,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   if (!me || !me.is_approved) {
     return (
       <>
-        {me ? <PendingScreen /> : <LandingScreen nextPath={pathname} />}
+        {me ? <PendingScreen /> : (
+          <Suspense fallback={<SplashScreen />}>
+            <LandingScreen pathname={pathname} />
+          </Suspense>
+        )}
         <Toaster />
       </>
     );
