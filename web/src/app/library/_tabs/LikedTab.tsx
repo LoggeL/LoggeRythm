@@ -8,6 +8,7 @@ import { RowListSkeleton } from "@/components/Skeleton";
 import { DownloadIcon, DownloadedIcon, HeartIcon, RadioIcon, SpinnerIcon } from "@/components/icons";
 import { startSeededRadio } from "@/lib/radio";
 import { usePlaylistOffline } from "@/app/playlist/_components/usePlaylistOffline";
+import OfflineDownloadNotice from "@/app/playlist/_components/OfflineDownloadNotice";
 import type { Track } from "@/types";
 import TabHeader from "./TabHeader";
 import TrackCollection from "./TrackCollection";
@@ -39,9 +40,8 @@ function LikedRadioButton({ tracks }: { tracks: Track[] }) {
   );
 }
 
-function LikedOfflineButton({ tracks }: { tracks: Track[] }) {
-  const offline = usePlaylistOffline("liked", "Lieblingssongs", tracks, { kind: "liked" });
-  if (!offline.supported || tracks.length === 0) return null;
+function LikedOfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffline> }) {
+  const { buttonRef } = offline;
   const label =
     offline.pending === "remove"
       ? "Offline-Download wird entfernt…"
@@ -58,6 +58,7 @@ function LikedOfflineButton({ tracks }: { tracks: Track[] }) {
         </span>
       )}
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => void offline.toggle()}
         disabled={offline.pending !== null}
@@ -82,14 +83,16 @@ function LikedOfflineButton({ tracks }: { tracks: Track[] }) {
 
 export default function LikedTab({ query }: { query: StatefulQuery<Track[]> }) {
   const tracks = query.data ?? [];
+  const offline = usePlaylistOffline("liked", "Lieblingssongs", tracks, { kind: "liked" });
   return (
     <section aria-labelledby="liked-heading">
       <TabHeader id="liked-heading" title="Lieblingssongs" meta={query.data ? `${query.data.length} Titel` : undefined}>
         <div className="flex flex-wrap items-center gap-2">
           <LikedRadioButton tracks={tracks} />
-          <LikedOfflineButton tracks={tracks} />
+          {offline.supported && tracks.length > 0 && <LikedOfflineButton offline={offline} />}
         </div>
       </TabHeader>
+      <OfflineDownloadNotice offline={offline} />
       <QueryState
         query={query}
         label="Deine Lieblingssongs"

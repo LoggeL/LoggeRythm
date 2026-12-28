@@ -27,6 +27,7 @@ import {
 import type { Playlist } from "@/types";
 import { CollectionMenu, type CollectionMenuItem, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem } from "./CollectionActions";
 import { usePlaylistOffline } from "./usePlaylistOffline";
+import OfflineDownloadNotice from "./OfflineDownloadNotice";
 import { useSmartShuffle } from "./useSmartShuffle";
 import { usePlaylistVisibility } from "./usePlaylistSettings";
 import styles from "./collection.module.css";
@@ -43,13 +44,13 @@ function formatPreviewMb(bytes: number | null): string | null {
  * row does not shift when the preview arrives or a download starts.
  */
 function OfflineButton({ offline, filtered }: { offline: ReturnType<typeof usePlaylistOffline>; filtered: boolean }) {
-  const { downloaded, pending, progress, sizePreviewBytes } = offline;
+  const { buttonRef, downloaded, pending, progress, sizePreviewBytes } = offline;
   const sizeHint = !downloaded ? formatPreviewMb(sizePreviewBytes) : null;
   const action =
     pending === "remove"
       ? "Offline-Download wird entfernt…"
       : pending === "download"
-        ? progress ? `${progress.done} von ${progress.total} Titeln gespeichert` : "Wird heruntergeladen…"
+        ? progress ? `${progress.done} von ${progress.total} Titeln geprüft` : "Wird heruntergeladen…"
         : downloaded
           ? "Offline-Download entfernen"
           : sizeHint
@@ -59,6 +60,7 @@ function OfflineButton({ offline, filtered }: { offline: ReturnType<typeof usePl
   const percent = progress && Math.round((progress.done / progress.total) * 100);
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={() => void offline.toggle()}
       disabled={pending !== null}
@@ -276,6 +278,7 @@ export default function PlaylistActions({
         </button>
       )}
       <CollectionMenu label="Weitere Optionen für diese Playlist" items={items} />
+      <OfflineDownloadNotice offline={offline} />
     </>
   );
 }

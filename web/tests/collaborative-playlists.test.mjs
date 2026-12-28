@@ -74,6 +74,7 @@ const iconsStub = moduleUrl(`
   export const GripIcon = ${emptyIcon};
   export const PlusIcon = ${emptyIcon};
   export const CloseIcon = ${emptyIcon};
+  export const RefreshIcon = ${emptyIcon};
   export const UserPlusIcon = ${emptyIcon};
   export const SearchIcon = ${emptyIcon};
   export const RadioIcon = ${emptyIcon};
@@ -254,6 +255,7 @@ await compileInto(
     ["../_components/collectionMeta", "src/app/playlist/_components/collectionMeta.ts"],
     ["./CollectionHero", "src/app/playlist/_components/CollectionHero.tsx"],
     ["../_components/CollectionHero", "src/app/playlist/_components/CollectionHero.tsx"],
+    ["./OfflineDownloadNotice", "src/app/playlist/_components/OfflineDownloadNotice.tsx"],
     ["./CollectionActions", "src/app/playlist/_components/CollectionActions.tsx"],
     ["../_components/CollectionPageState", "src/app/playlist/_components/CollectionPageState.tsx"],
     ["../_components/CollectionTracks", "src/app/playlist/_components/CollectionTracks.tsx"],

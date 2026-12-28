@@ -17,6 +17,7 @@ import CollectionPageState from "@/app/playlist/_components/CollectionPageState"
 import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
 import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem, useSaveAsPlaylistItem } from "@/app/playlist/_components/CollectionActions";
 import { usePlaylistOffline } from "@/app/playlist/_components/usePlaylistOffline";
+import OfflineDownloadNotice from "@/app/playlist/_components/OfflineDownloadNotice";
 import { tracksSummary } from "@/app/playlist/_components/collectionMeta";
 import type { Album } from "@/types";
 
@@ -70,6 +71,7 @@ function AlbumView({ album }: { album: Album }) {
   if (album.artist_id) {
     menu.push({ label: "Zum Künstler", icon: <UserIcon width={18} height={18} />, separated: true, onClick: () => router.push(`/artist/${album.artist_id}`) });
   }
+  const { buttonRef } = offline;
   const offlineLabel =
     offline.pending === "remove"
       ? "Offline-Download wird entfernt…"
@@ -100,6 +102,7 @@ function AlbumView({ album }: { album: Album }) {
             {offline.supported && tracks.length > 0 && (
               <>
                 <button
+                  ref={buttonRef}
                   type="button"
                   onClick={() => void offline.toggle()}
                   disabled={offline.pending !== null}
@@ -119,12 +122,13 @@ function AlbumView({ album }: { album: Album }) {
                 </button>
                 {offline.progress && (
                   <span role="status" className="text-sm tabular-nums text-muted">
-                    {offline.progress.done}/{offline.progress.total} gespeichert
+                    {offline.progress.done}/{offline.progress.total} geprüft
                   </span>
                 )}
               </>
             )}
             <CollectionMenu label="Weitere Optionen für dieses Album" items={menu} />
+            <OfflineDownloadNotice offline={offline} />
           </>
         }
       />

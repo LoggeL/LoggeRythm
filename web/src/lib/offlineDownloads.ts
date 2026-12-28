@@ -242,7 +242,15 @@ export async function cachePlaylistTracks(
   const storage = requireCacheStorage();
   const [audio, images] = await Promise.all([storage.open(AUDIO_CACHE), storage.open(IMG_CACHE)]);
   const failures: Error[] = [];
+  let audioFailures = 0;
+  let coverFailures = 0;
+  let storageFull = false;
+  const seenCovers = new Set<string>();
   const cacheCover = async (cover: string) => {
+    // Albums often repeat the same URL on every track and the collection.
+    // Only attempt a missing cover once per explicit download.
+    if (seenCovers.has(cover)) return;
+    seenCovers.add(cover);
     if (await images.match(cover)) return;
     const response = await fetch(cover, { mode: "no-cors" });
     if (response.type !== "opaque" && !response.ok) {
@@ -251,6 +259,7 @@ export async function cachePlaylistTracks(
     await images.put(cover, response);
   };
   for (const [index, track] of tracks.entries()) {
+    let audioReady = false;
     try {
       const url = streamUrl(ids[index]);
       if (!(await audio.match(url))) {
@@ -258,8 +267,12 @@ export async function cachePlaylistTracks(
         if (!response.ok) throw new Error(`Audio: HTTP ${response.status}`);
         await audio.put(url, response);
       }
+      audioReady = true;
       if (track.cover) await cacheCover(track.cover);
     } catch (cause) {
+      if (audioReady) coverFailures++;
+      else audioFailures++;
+      if (cause instanceof Error && cause.name === "QuotaExceededError") storageFull = true;
       failures.push(new Error(`"${track.title}" (${ids[index]}): ${userMessage(cause)}`, { cause }));
     }
     onProgress(index + 1);
@@ -268,14 +281,27 @@ export async function cachePlaylistTracks(
     try {
       await cacheCover(collectionCover);
     } catch (cause) {
+      coverFailures++;
+      if (cause instanceof Error && cause.name === "QuotaExceededError") storageFull = true;
       failures.push(new Error(`Cover der Sammlung: ${userMessage(cause)}`, { cause }));
     }
   }
   if (failures.length > 0) {
-    throw new AggregateError(
-      failures,
-      `${failures.length} von ${tracks.length} Titeln sind nicht vollständig offline: ${failures.map((error) => error.message).join("; ")}`,
-    );
+    // Keep individual causes for diagnostics. A large failed playlist must
+    // never produce a notification taller than the viewport.
+    const audio = tracks.length === 1 || coverFailures
+      ? `${audioFailures} Titel`
+      : `${audioFailures} von ${tracks.length} Titeln`;
+    const missing = [
+      audioFailures ? audio : "",
+      coverFailures ? `${coverFailures} Cover` : "",
+    ].filter(Boolean).join(" und ");
+    const message = storageFull
+      ? "Zu wenig Speicherplatz. Gib Speicher frei und versuche es erneut."
+      : `${missing} ${failures.length === 1 ? "fehlt" : "fehlen"}.`;
+    throw Object.assign(new AggregateError(failures, failures.map((error) => error.message).join("; ")), {
+      userMessage: message,
+    });
   }
   return ids;
 }

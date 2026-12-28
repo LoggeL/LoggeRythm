@@ -244,9 +244,49 @@ test("offline failures preserve every track cause and expose failed cover reques
     assert.equal(error.errors.length, 2);
     assert.match(error.message, /Track 1.*HTTP 503/);
     assert.match(error.message, /Track 2.*Cover connection lost/);
+    assert.equal(error.userMessage, "1 Titel und 1 Cover fehlen.");
     return true;
   });
   assert.deepEqual(progress, [1, 2]);
+});
+
+test("a retry downloads only missing audio and a shared cover once", async (t) => {
+  const cached = cacheFixture();
+  const tracks = [track("1", "/album.jpg"), track("2", "/album.jpg"), track("3", "/album.jpg")];
+  const requests = [];
+  let broken = true;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    requests.push(url);
+    if (broken && (url === "/album.jpg" || url.includes("/tracks/2/"))) {
+      return new Response("technical details", { status: 503 });
+    }
+    return new Response("ok");
+  });
+  const save = () => cachePlaylistTracks(tracks, () => {}, "/album.jpg");
+  await assert.rejects(save(), { userMessage: "1 Titel und 1 Cover fehlen." });
+  assert.equal(requests.filter((url) => url === "/album.jpg").length, 1);
+  assert.equal(cached.audio.size, 2);
+  requests.length = 0;
+  broken = false;
+  assert.deepEqual(await save(), ["1", "2", "3"]);
+  assert.deepEqual(requests, ["/album.jpg", "/api/tracks/2/stream"]);
+  assert.equal(cached.audio.size, 3);
+  assert.equal(cached.images.size, 1);
+});
+
+test("large outages have a bounded message and a full cache has specific guidance", async (t) => {
+  const cached = cacheFixture();
+  const request = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  const tracks = Array.from({ length: 200 }, (_, index) => track(String(index + 1)));
+  await assert.rejects(cachePlaylistTracks(tracks, () => {}), (error) => {
+    assert.equal(error.errors.length, 200);
+    assert.equal(error.userMessage, "200 von 200 Titeln fehlen.");
+    return true;
+  });
+  await assert.rejects(cachePlaylistTracks([tracks[0]], () => {}), { userMessage: "1 Titel fehlt." });
+  request.mock.mockImplementation(async () => new Response("ok"));
+  cached.handles["sf-audio"].put = async () => { throw new DOMException("Quota", "QuotaExceededError"); };
+  await assert.rejects(cachePlaylistTracks([tracks[0]], () => {}), { userMessage: /Zu wenig Speicherplatz/ });
 });
 
 test("offline removal needs no network and keeps tracks shared with another playlist", async (t) => {

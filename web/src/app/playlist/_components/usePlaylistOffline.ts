@@ -26,7 +26,9 @@ export function usePlaylistOffline(
   const { data: me } = useMe();
   const { isDownloaded, downloadCollection, removeDownload, progress, supported } = useDownloads();
   const running = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState<"download" | "remove" | null>(null);
+  const [problem, setProblem] = useState<{ id: string; message: string } | null>(null);
   const downloaded = isDownloaded(id);
   const kind = options.kind ?? "playlist";
 
@@ -49,6 +51,7 @@ export function usePlaylistOffline(
     if (running.current) return;
     const removing = downloaded;
     running.current = true;
+    setProblem(null);
     setPending(removing ? "remove" : "download");
     try {
       if (removing) {
@@ -58,9 +61,14 @@ export function usePlaylistOffline(
         await downloadCollection(id, name, tracks, options);
       }
     } catch (error) {
-      toast.error(
-        `Offline-Download konnte nicht ${removing ? "entfernt" : "gespeichert"} werden: ${userMessage(error)}`,
-      );
+      if (!removing && error instanceof AggregateError) {
+        console.error("Offline download incomplete", error);
+        setProblem({ id, message: userMessage(error) });
+      } else {
+        toast.error(
+          `Offline-Download konnte nicht ${removing ? "entfernt" : "gespeichert"} werden: ${userMessage(error)}`,
+        );
+      }
     } finally {
       running.current = false;
       setPending(null);
@@ -71,6 +79,12 @@ export function usePlaylistOffline(
     /** Offline playback needs both Cache Storage and a service worker. */
     supported,
     downloaded,
+    buttonRef: button,
+    problem: !downloaded && problem?.id === id ? problem.message : null,
+    dismissProblem: () => {
+      setProblem(null);
+      button.current?.focus({ preventScroll: true });
+    },
     pending,
     progress: progress && progress.id === id ? progress : null,
     sizePreviewBytes: previewQuery.data?.total_known_bytes ?? null,

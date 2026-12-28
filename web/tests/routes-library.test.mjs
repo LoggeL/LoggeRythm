@@ -79,7 +79,7 @@ const stubs = {
     `export const Morph = ({children}) => children; export const useMorphSource = () => ({arm() {}});`,
   ),
   "@/components/icons": moduleUrl(
-    `export function HeartIcon() { return null; } export const DownloadIcon = HeartIcon; export const DownloadedIcon = HeartIcon; export const PlayIcon = HeartIcon; export const PlusIcon = HeartIcon; export const LibraryIcon = HeartIcon; export const ShuffleIcon = HeartIcon; export const SearchIcon = HeartIcon; export const ClockIcon = HeartIcon; export const UserIcon = HeartIcon; export const UsersIcon = HeartIcon; export const SpinnerIcon = HeartIcon; export const RadioIcon = HeartIcon; export const ChevronDownIcon = HeartIcon; export const EditIcon = HeartIcon; export const FolderIcon = HeartIcon; export const MoreIcon = HeartIcon; export const TrashIcon = HeartIcon;`,
+    `export function HeartIcon() { return null; } export const CloseIcon = HeartIcon; export const RefreshIcon = HeartIcon; export const DownloadIcon = HeartIcon; export const DownloadedIcon = HeartIcon; export const PlayIcon = HeartIcon; export const PlusIcon = HeartIcon; export const LibraryIcon = HeartIcon; export const ShuffleIcon = HeartIcon; export const SearchIcon = HeartIcon; export const ClockIcon = HeartIcon; export const UserIcon = HeartIcon; export const UsersIcon = HeartIcon; export const SpinnerIcon = HeartIcon; export const RadioIcon = HeartIcon; export const ChevronDownIcon = HeartIcon; export const EditIcon = HeartIcon; export const FolderIcon = HeartIcon; export const MoreIcon = HeartIcon; export const TrashIcon = HeartIcon;`,
   ),
   "@/lib/radio": moduleUrl(`export const startSeededRadio = async () => {};`),
   "@/app/playlist/_components/usePlaylistOffline": moduleUrl(
@@ -106,6 +106,7 @@ const stubs = {
 // so errors and empty states are exercised.
 await compileInto(stubs, [
   ["@/lib/playlistPermissions", "src/lib/playlistPermissions.ts"],
+  ["@/app/playlist/_components/OfflineDownloadNotice", "src/app/playlist/_components/OfflineDownloadNotice.tsx"],
   ["@/lib/playlistFolders", "src/lib/playlistFolders.ts"],
   ["@/components/Avatar", "src/components/Avatar.tsx"],
   ["@/hooks/useRecentTracks", "src/hooks/useRecentTracks.ts"],

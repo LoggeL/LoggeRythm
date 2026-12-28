@@ -63,8 +63,36 @@ try {
   const first = await ctx.newPage();
   await first.goto(url.origin + "/playlist/2", { waitUntil: "domcontentloaded" });
   await first.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  // Simulate the app's initial fetch failing before a response can enter
+  // the service worker cache. Keep the actual retry and storage path intact.
+  await first.setViewportSize({ width: 320, height: 620 });
+  await first.evaluate(() => {
+    const fetch = window.fetch;
+    window.restoreStreamRequests = () => { window.fetch = fetch; };
+    window.fetch = (input, options) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+      if (/^\/api\/tracks\/\d+\/stream$/.test(pathname)) {
+        return Promise.resolve(new Response("HTTPSConnectionPool read timeout", { status: 503 }));
+      }
+      return fetch(input, options);
+    };
+  });
   await first.getByRole("button", { name: /^Offline verfügbar machen/ }).first().click();
+  const alert = first.getByRole("alert").filter({ hasText: "Download unvollständig" });
+  await alert.waitFor();
+  const summary = await alert.innerText();
+  assert.match(summary, /18 von 18 Titeln fehlen\./);
+  assert.doesNotMatch(summary, /HTTP|503|timeout/);
+  assert.ok(summary.length < 100);
+  const bounds = await alert.boundingBox();
+  assert.ok(bounds && bounds.height <= 155 && bounds.x >= 0 && bounds.x + bounds.width <= 320);
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 620);
+  assert.equal(await first.evaluate(() => Boolean(JSON.parse(localStorage.getItem("sf_downloads"))?.["2"])), false);
+  await first.evaluate(() => window.restoreStreamRequests());
+  await alert.getByRole("button", { name: "Download erneut versuchen" }).click();
   await first.getByRole("button", { name: "Offline-Download entfernen", exact: true }).waitFor();
+  assert.equal(await alert.count(), 0);
+  await first.setViewportSize({ width: 1380, height: 840 });
   const saved = await first.evaluate(async () => ({
     ids: JSON.parse(localStorage.getItem("sf_downloads"))["2"].trackIds,
     audio: (await (await caches.open("sf-audio")).keys()).length,
