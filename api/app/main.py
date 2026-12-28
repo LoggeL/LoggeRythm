@@ -81,6 +81,7 @@ from .services import (
     storage,
 )
 from .services import diagnostics as diagnostics_service
+from .services import lyrics_jobs
 from .services.dj import service as dj_service
 from .services.karaoke import service as karaoke_service
 
@@ -545,6 +546,7 @@ def _startup() -> ExitStack:
     with ExitStack() as workers:
         karaoke_service.startup()
         workers.callback(karaoke_service.shutdown)
+        workers.callback(lyrics_jobs.queue.shutdown)
         workers.callback(dj_service.shutdown)
         radar_preload.start()
         workers.callback(radar_preload.stop)

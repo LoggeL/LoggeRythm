@@ -1,0 +1,21 @@
+--- a/src/arch/cohere_v2/encoder.cpp
++++ b/src/arch/cohere_v2/encoder.cpp
+@@ -8,2 +8,3 @@
+ #include "ggml.h"
++#include "cohere_vnni.h"
+ #include "transcribe-debug.h"
+@@ -131,3 +132,3 @@
+     ggml_tensor * linear(ggml_tensor * x, ggml_tensor * w, ggml_tensor * b) {
+-        ggml_tensor * y = ggml_mul_mat(ctx, w, x);
++        ggml_tensor * y = lgr::mul(ctx,w,x,cfg.gpu);
+         if (b != nullptr) {
+@@ -334,3 +335,3 @@
+                 // One matmul over q || k || v, then strided views per part.
+-                ggml_tensor * qkv = ggml_mul_mat(ctx, b.attn_qkv_w, h);  // [3d, T]
++                ggml_tensor * qkv = lgr::mul(ctx,b.attn_qkv_w,h,cfg.gpu);  // [3d, T]
+                 const size_t  es  = ggml_element_size(qkv);
+@@ -425,3 +426,3 @@
+     }
+-    eg.enc_dec_out = ggml_mul_mat(ctx, w.enc_dec_proj, fin);  // [D, T_full]
++    eg.enc_dec_out = lgr::mul(ctx,w.enc_dec_proj,fin,cfg.gpu);  // [D, T_full]
+     if (bd.keep(DumpLevel::Light)) {

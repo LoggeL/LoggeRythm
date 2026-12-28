@@ -596,7 +596,7 @@ class StoredLyrics(Base):
     synced: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="lrclib")
     ai_generated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # Whisper transcription stored alongside a non-AI primary result so clients
+    # Local transcription in the legacy whisper_* columns so existing clients
     # can toggle between provider lyrics and the AI transcription. NULL until a
     # client requests variant=ai; unused when the primary is already AI.
     whisper_lines_json: Mapped[str | None] = mapped_column(Text, nullable=True)

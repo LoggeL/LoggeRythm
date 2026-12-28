@@ -16,7 +16,7 @@ from sqlalchemy.orm import sessionmaker
 from support import file_engine
 from app.db.models import StoredLyrics, StoredLyricsTranslation, User
 from app.routers import lyrics
-from app.services import concurrency, groq, lyrics_translation
+from app.services import concurrency, lyrics_jobs, lyrics_translation
 
 
 PROVIDER = [{"t": 1.0, "text": "test"}]
@@ -31,7 +31,7 @@ class ParallelLyricsTests(unittest.TestCase):
         self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False)
         with self.sessions.begin() as db:
             db.add(User(id=1, email="a@example.test", password_hash="x"))
-        self.enterContext(patch.object(groq, "configured", return_value=True))
+        self.enterContext(patch.object(lyrics_jobs, "configured", return_value=True))
 
     def request(self, variant, track="1"):
         with self.sessions() as db:
@@ -55,7 +55,7 @@ class ParallelLyricsTests(unittest.TestCase):
 
         with (
             patch.object(lyrics, "_fetch", side_effect=lookup),
-            patch.object(lyrics, "_groq_transcription", return_value=TRANSCRIPT) as transcribe,
+            patch.object(lyrics_jobs, "transcribe", return_value=TRANSCRIPT) as transcribe,
         ):
             self.assertEqual(self.request("default")["source"], "lrclib")
             self.assertTrue(self.request("ai")["cached"])
@@ -69,7 +69,7 @@ class ParallelLyricsTests(unittest.TestCase):
 
         with (
             patch.object(lyrics, "_fetch", side_effect=self.provider),
-            patch.object(lyrics, "_groq_transcription", side_effect=transcribe),
+            patch.object(lyrics_jobs, "transcribe", side_effect=transcribe),
         ):
             self.request("ai")
             self.assertEqual(self.request("default")["source"], "lrclib")
@@ -86,14 +86,20 @@ class ParallelLyricsTests(unittest.TestCase):
             self.assertTrue(release.wait(5))
             return TRANSCRIPT
 
-        class ObservedFuture(Future):
-            def result(self, timeout=None):
+        joined_jobs = []
+        submit = lyrics_jobs.queue.submit
+
+        def observe(*args, **kwargs):
+            job = submit(*args, **kwargs)
+            if joined_jobs:
+                self.assertIs(joined_jobs[0], job)
                 joined.set()
-                return super().result(timeout)
+            joined_jobs.append(job)
+            return job
 
         with (
-            patch.object(lyrics, "_groq_transcription", side_effect=transcribe) as upstream,
-            patch.object(concurrency, "Future", ObservedFuture),
+            patch.object(lyrics_jobs, "transcribe", side_effect=transcribe) as upstream,
+            patch.object(lyrics_jobs.queue, "submit", side_effect=observe),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
             try:
@@ -152,6 +158,7 @@ class ParallelLyricsTests(unittest.TestCase):
             return lyrics_translation.LyricsTranslation("en", False, ["test"], "mock")
 
         with (
+            patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
             patch.object(lyrics_translation, "translate_lines", side_effect=translate),
             self.assertRaises(HTTPException) as ctx,
         ):

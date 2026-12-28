@@ -1,0 +1,151 @@
+# Local vocal recognition
+
+Lyrics and karaoke use the same local, word-timed recognizer. An ordinary
+provider lookup still returns the provider text. With a matching timed
+reference, karaoke can use MMS forced alignment directly. For recognition
+the worker reads an existing vocal stem, if available. A lyrics request
+without a stem isolates vocals in memory and skips pitch analysis, export
+and karaoke asset creation. Full karaoke still builds its playback stems.
+
+Audio stays on the server for recognition. Matching lyrics by metadata,
+materializing missing audio and translating text are separate operations
+that can use the network. Groq credentials are optional for translation
+and prompt mixes. The lyrics worker does not need them.
+
+## Existing lyrics and job status
+
+Opening a cached, machine-generated Groq version requests a local upgrade.
+There is no startup scan. The response includes the old lines until a valid
+replacement commits. Previously aligned reference lyrics keep their source.
+A provider's text remains primary and the independent transcript stays
+separately selectable. Its stored column still has the legacy name
+`whisper_lines_json`.
+
+Web and mobile request `Prefer: respond-async` on `GET /api/lyrics`. The
+existing `variant=default`, `ai` and `words` responses may carry one extra
+`transcription` object.
+
+| State | Other fields | Client behavior |
+| --- | --- | --- |
+| `queued` | `position`, starting at 1 | Show any saved lines and poll |
+| `processing` | `stage` is `preparing`, `separating` or `transcribing` | Keep the current lyrics visible |
+| `failed` | `message` | Stop polling and offer an explicit retry |
+| Object absent | | Use the completed response |
+
+Set `X-Lyrics-Action: poll` on progress requests and `X-Lyrics-Action: retry`
+on explicit retry. A cold response can have `lines: null` while queued.
+Older clients can still wait for a cold result. Do not persist a pending
+response as an offline transcript.
+
+Each API process admits up to eight jobs, runs one worker at a time and
+shares a job for the same database and track. The worker also takes the
+shared compute gate. Failures are remembered for five minutes unless retried.
+Detailed errors go to the server log. The queue lives in memory. An
+interrupted request can be started again by opening the lyrics. No database
+connection is held during inference. The write path checks the current row
+again and rejects malformed timestamps and suspiciously short replacements.
+
+## Installation and tuning
+
+Build the root Dockerfile. The default `INSTALL_KARAOKE=1` includes the CPU
+binding, a 2.35 GB GGUF and the recognition separator. The build verifies
+source and weight digests, converts the separator to an OpenVINO IR, runs
+a scalar comparison of the native kernel on compatible hardware and checks
+the Python binding. `INSTALL_KARAOKE=0` omits these assets. A slim image can
+read existing lyrics but cannot generate new local transcriptions.
+
+| Variable | Docker default |
+| --- | --- |
+| `KARAOKE_ASR_MODEL` | `/opt/asr/vocals.gguf` |
+| `KARAOKE_LYRICS_SEPARATOR` | `/opt/asr/inst.xml` with adjacent `inst.bin` |
+| `TRANSCRIBE_LIBRARY` | `/opt/asr/lib/libtranscribe.so` |
+| `PYTHONPATH` | `/opt/asr/python` |
+| `KARAOKE_THREADS` | `8` |
+| `KARAOKE_TIMEOUT_SEC` | `900` |
+
+The separator uses a 44.1 kHz stereo STFT and the full trained bandwidth.
+On the CPU it selects BF16 where supported and FP32 otherwise. A level gate
+mixes back up to 19% of the original near active vocals. This recovers
+consonants suppressed by the separator without reopening quiet gaps.
+[OpenVINO CPU execution](https://docs.openvino.ai/2026/openvino-workflow/running-inference/inference-devices-and-modes/cpu-device.html)
+describes supported inference precisions.
+
+The recognizer packs active regions at 16 kHz, keeping a map to the original
+clock. It cuts near low-energy frames around 24 seconds, caps windows at
+28 seconds and processes up to eight together. A truncated or invalid
+window is retried once in two pieces. A second failure fails the job.
+
+The optional x86 encoder kernel reuses each block of 16 output channels
+across eight frames, quantizes activations once, corrects the unsigned
+offset in the integer dot product and accumulates scaled blocks in FP32.
+The generic build checks AVX-512 VNNI and related CPU features at runtime.
+Unsupported shapes and processors use GGML. Set `LGR_ASR_DISABLE_VNNI=1`
+before starting a process to benchmark GGML on the same host. Leave it
+unset for normal operation. A different accumulation order can change
+individual tokens.
+
+## Reproduce a comparison
+
+Use an authorized local directory containing one audio file and one UTF-8
+JSON file per sample, such as `01.m4a` and `01.json`. The JSON needs
+`{"labels":[{"text":"independently checked words"}]}`. If a line contains
+a `words` array of objects with `text`, those tokens take precedence.
+Keep all cuts of the same recording in the same split and reserve complete
+tracks for validation. No sample recordings, labels or model files are
+stored in the repository.
+
+```sh
+docker build -t loggerythm-vocals .
+for mode in stock control batched serial fast; do
+  docker run --rm --network none --cpuset-cpus=0-7 \
+    -v "$PWD/validation/stems:/samples:ro" --entrypoint python \
+    loggerythm-vocals /app/api/scripts/benchmark_vocals.py \
+    /samples --mode "$mode" --threads 8 > "$mode.json" || exit 1
+done
+docker run --rm --network none --cpuset-cpus=0-7 \
+  -v "$PWD/validation/mixes:/samples:ro" --entrypoint python \
+  loggerythm-vocals /app/api/scripts/benchmark_vocals.py \
+  /samples --mode lyrics --threads 8 --suffix .flac > lyrics.json
+```
+
+Choose a CPU set that matches the host's physical cores. The `stock` mode
+uses native long-form GGML with the same voice packing. Only this diagnostic
+mode accepts `--score-truncated` to count partial text and mark truncations.
+The other modes share the production windowing and timestamp validation.
+
+| Mode | Encoder | Batch | Input |
+| --- | --- | --- | --- |
+| `control` | GGML | 1 | Stem |
+| `batched` | GGML | 8 | Stem |
+| `serial` | Runtime selection | 1 | Stem |
+| `fast` | Runtime selection | 8 | Stem |
+| `lyrics` | Runtime selection | 8 | Full mix |
+
+The report contains counts and seconds in sorted file order. It excludes
+file names and transcript text. `recognition_s` includes one model/session
+per recording. `prepare_s` includes decoding and, in `lyrics` mode, vocal
+isolation. Real-time factor is elapsed time divided by audio duration.
+Compare totals over the same files, interleave configurations, repeat runs
+and report both speed and errors. The scorer uses NFKC, case folding,
+apostrophe removal and Unicode word tokens. WER and CER divide total edit
+distance by total reference length. CER omits spaces. Repeated words count.
+Provider text may omit backing vocals or describe another arrangement.
+Cached Groq text is a historical pipeline comparison, not a controlled
+comparison of bare models on the same audio.
+
+## Models and credits
+
+* [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)
+  uses the [Q8_0 GGUF](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf).
+  The image includes the model license in `/opt/asr/MODEL-LICENSE`.
+* [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp/tree/fcdf11ce393741db1bf7a84c9d3b6d74c6684866)
+  and GGML provide CPU inference. The local encoder patch, build script
+  and numerical checks live in `api/app/services/karaoke/native`.
+  Upstream licenses ship in `/opt/asr`.
+* [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)
+  developers Anjok07 and aufr33 trained UVR-MDX-NET-Inst_HQ_4. Credit
+  for [MDX-Net](https://github.com/kuielab/mdx-net) goes to KUIELab
+  (Woosung Choi, Minseok Kim and contributors). The pinned
+  [ONNX distribution and notice](https://huggingface.co/aaatmy/uvr-mdx-net-onnx)
+  are credited in `/opt/asr/UVR-NOTICE.md`. The shipped IR is derived
+  from those weights with FP16 constant compression.

@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import unittest
 
-from app.services.lyrics_alignment import align_words
+from app.services.lyrics_alignment import (
+    _Heard,
+    _match,
+    _similarity,
+    _Written,
+    align_words,
+)
 
 
 def heard(*words: tuple[str, float, float]) -> list[dict]:
@@ -73,6 +79,38 @@ class AlignWordsTests(unittest.TestCase):
         )
         self.assertNotIn("words", result[0])
         self.assertEqual(alignment, {"aligned_lines": 0, "text_lines": 1})
+
+    def test_fuzzy_bounds_include_exact_threshold_and_preserve_repeat_counts(self) -> None:
+        self.assertEqual(_similarity("abc", "abc"), 1)
+        self.assertEqual(_similarity("abc", "abcd"), 0)
+        self.assertEqual(_similarity("abcq", "abcd"), 0.7)
+        self.assertEqual(_similarity("abcd", "abcq"), 0.7)
+        self.assertEqual(_similarity("aaaabb", "aaabbb"), 0.7)
+        self.assertEqual(_similarity("aaaazz", "aabbzz"), 0)
+        self.assertEqual(_similarity("abcde", "abcdefghi"), 0)
+
+    def test_windowed_match_keeps_the_first_equal_match_and_carries_across_long_gaps(self) -> None:
+        words = [
+            _Written(0, 0, "a", 0.0, 2.0),
+            _Written(1, 0, "x", 20.0, 21.0),
+            _Written(2, 0, "b", 50.0, 60.0),
+            _Written(3, 0, "c", 70.0, 80.0),
+        ]
+        heard_words = [
+            _Heard("a", 0.1, 0.2),
+            _Heard("a", 0.5, 0.6),
+            _Heard("c", 27.0, 27.5),
+            _Heard("b", 45.0, 45.2),  # exactly at the lower slack bound
+            _Heard("c", 85.0, 85.5),  # exactly at the upper slack bound
+            _Heard("a", 99.0, 99.5),
+        ]
+        self.assertEqual(_match(words, heard_words), {0: heard_words[0], 2: heard_words[3], 3: heard_words[4]})
+        self.assertEqual(_match(words, []), {})
+
+    def test_traceback_skips_earlier_duplicate_if_it_would_cost_a_later_match(self) -> None:
+        words = [_Written(i, 0, text, 1, 8) for i, text in enumerate(["first", "second", "first"])]
+        heard_words = [_Heard("second", 1.5, 1.9), _Heard("first", 2.1, 2.5)]
+        self.assertEqual(_match(words, heard_words), {1: heard_words[0], 2: heard_words[1]})
 
     def test_a_transcription_without_vocals_times_nothing(self) -> None:
         result, alignment = align_words([{"t": 1.0, "text": "hello"}], [])

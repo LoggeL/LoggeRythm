@@ -1,0 +1,273 @@
+"""Bounded, per-track work for the local karaoke recognizer.
+
+All heavy jobs also take the cross-process compute gate in karaoke.worker.
+Requests can share the same future without holding a database connection.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Callable, Hashable
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..config import KARAOKE_SEPARATION_OVERLAP, KARAOKE_THREADS, KARAOKE_TIMEOUT_SEC
+from ..schemas.karaoke import KaraokeLyricsData
+from . import storage
+from .karaoke import ASR_SOURCE, model_path
+from .karaoke import service as karaoke
+
+log = logging.getLogger(__name__)
+_API_ROOT = Path(__file__).resolve().parents[2]
+_MAX_JOBS = 8
+_FAILURE_TTL = 300
+
+
+class RecognitionFailure(RuntimeError):
+    """Short, displayable failure. Technical details belong in the server log."""
+
+
+class QueueFull(RecognitionFailure):
+    pass
+
+
+def configured() -> bool:
+    path = model_path()
+    return bool(path) and Path(path).is_file()
+
+
+@dataclass
+class Job:
+    future: Future[dict] = field(init=False)
+    stage: str = "queued"
+    stopped: threading.Event = field(default_factory=threading.Event)
+    process: subprocess.Popen[str] | None = None
+
+    def stop(self) -> None:
+        self.stopped.set()
+        process = self.process
+        if process is not None and process.poll() is None:
+            process.kill()
+
+    def check_running(self) -> None:
+        if self.stopped.is_set():
+            raise RecognitionFailure("Die Gesangserkennung wurde abgebrochen.")
+
+
+class RecognitionQueue:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._pool: ThreadPoolExecutor | None = None
+        self._closing = False
+        self._active: dict[Hashable, Job] = {}
+        # Remember only a public, short message. Never retain a traceback
+        # (which could keep an entire worker or request session alive).
+        self._failed: OrderedDict[Hashable, tuple[float, str]] = OrderedDict()
+
+    def _finish(self, key: Hashable, future: Future[dict]) -> None:
+        with self._lock:
+            job = self._active.pop(key)
+            if (
+                self._closing
+                or future.cancelled()
+                or (error := future.exception()) is None
+            ):
+                return
+            if job.stopped.is_set():
+                log.warning("Vocal recognition stopped or timed out for %s", key)
+            log.error("Local vocal job failed for %s", key, exc_info=error)
+            message = (
+                str(error)
+                if isinstance(error, RecognitionFailure)
+                else "Die lokale Gesangserkennung ist fehlgeschlagen."
+            )
+            self._failed[key] = (time.monotonic() + _FAILURE_TTL, message)
+            if len(self._failed) > 128:
+                self._failed.popitem(last=False)
+
+    def submit(
+        self, key: Hashable, process: Callable[[Job], dict], *, retry: bool
+    ) -> Job:
+        def run(job: Job) -> dict:
+            job.check_running()
+            job.stage = "preparing"
+            return process(job)
+
+        with self._lock:
+            if self._closing:
+                raise RecognitionFailure("Die Gesangserkennung wird beendet.")
+            if key in self._active:
+                return self._active[key]
+            if key in self._failed:
+                until, message = self._failed[key]
+                if not retry and time.monotonic() < until:
+                    raise RecognitionFailure(message)
+                del self._failed[key]
+            if len(self._active) >= _MAX_JOBS:
+                raise QueueFull(
+                    "Alle Plätze für die Gesangserkennung sind belegt. Versuch es später erneut."
+                )
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="lyrics"
+                )
+            job = Job()
+            job.future = self._pool.submit(run, job)
+            self._active[key] = job
+            job.future.add_done_callback(lambda future: self._finish(key, future))
+            return job
+
+    def status(self, key: Hashable, job: Job) -> dict:
+        with self._lock:
+            if job.stage == "queued" and self._active.get(key) is job:
+                return {
+                    "state": "queued",
+                    "position": list(self._active).index(key) + 1,
+                }
+            return {
+                "state": "processing",
+                "stage": "preparing" if job.stage == "queued" else job.stage,
+            }
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._closing = True
+            pool, self._pool = self._pool, None
+            for job in self._active.values():
+                job.stop()
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
+        with self._lock:
+            self._failed.clear()
+            self._closing = False
+
+
+queue = RecognitionQueue()
+
+
+def transcribe(deezer_id: str, *, user_id: int | None, job: Job) -> list[dict]:
+    job.check_running()
+    stem = karaoke.vocal_stem_path(deezer_id)
+    path = (
+        stem
+        if stem is not None
+        else storage.materialize(
+            deezer_id,
+            requested_by_user_id=user_id,
+            source="lyrics_ai",
+        )
+    )
+    return transcribe_file(path, deezer_id=deezer_id, stem=stem is not None, job=job)
+
+
+def transcribe_file(path: str, *, deezer_id: str, stem: bool, job: Job) -> list[dict]:
+    """Run the same gated worker as karaoke without creating a karaoke session."""
+    with (
+        tempfile.TemporaryDirectory(prefix="lr-lyrics-") as tmp,
+        tempfile.TemporaryFile() as stderr,
+    ):
+        cmd = [
+            sys.executable,
+            "-m",
+            "app.services.karaoke.worker",
+            "--mode",
+            "vocals" if stem else "lyrics",
+            "--input",
+            path,
+            "--out-dir",
+            tmp,
+            "--track-id",
+            deezer_id,
+            "--storage-dir",
+            storage.storage_dir(),
+            "--threads",
+            str(KARAOKE_THREADS),
+            "--overlap",
+            str(KARAOKE_SEPARATION_OVERLAP),
+        ]
+        job.check_running()
+        # A local worker needs model paths, not provider or DB credentials.
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k
+            in {
+                "HOME",
+                "PATH",
+                "LANG",
+                "LD_LIBRARY_PATH",
+                "TMPDIR",
+                "TRANSCRIBE_LIBRARY",
+                "KARAOKE_ASR_MODEL",
+                "LGR_ASR_DISABLE_VNNI",
+                "KARAOKE_LYRICS_SEPARATOR",
+                "TORCH_HOME",
+                "TURBO_ROFORMER_HOME",
+            }
+            or k.startswith(("PYTHON", "OMP_", "OPENBLAS_", "MKL_", "LC_"))
+        }
+        env["OPENVINO_TELEMETRY_OPTOUT"] = "1"
+        with subprocess.Popen(
+            cmd,
+            cwd=_API_ROOT,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+            encoding="utf-8",
+        ) as proc:
+            job.process = proc
+            timer = threading.Timer(KARAOKE_TIMEOUT_SEC, job.stop)
+            timer.start()
+            try:
+                if job.stopped.is_set():
+                    job.stop()
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    event = json.loads(line)
+                    if event["event"] == "progress":
+                        if event["stage"] not in {"separating", "transcribing"}:
+                            raise ValueError(
+                                f"Unexpected lyrics worker stage: {event['stage']!r}"
+                            )
+                        job.stage = event["stage"]
+                code = proc.wait()
+            finally:
+                timer.cancel()
+                job.process = None
+                if proc.poll() is None:
+                    proc.kill()
+            if job.stopped.is_set():
+                raise RecognitionFailure(
+                    "Die Gesangserkennung wurde abgebrochen oder hat zu lange gedauert."
+                )
+            if code != 0:
+                stderr.seek(max(0, stderr.tell() - 1500))
+                detail = stderr.read().decode("utf-8", errors="replace")
+                raise RuntimeError(
+                    f"Karaoke lyrics worker exited with {code}: {detail}"
+                )
+        result = KaraokeLyricsData.model_validate_json(
+            (Path(tmp) / "lyrics.json").read_bytes()
+        )
+        if result.source == "karaoke-instrumental":
+            raise RecognitionFailure("Es war kein deutlicher Gesang zu erkennen.")
+        if (
+            not result.synced
+            or not result.ai_generated
+            or result.source != ASR_SOURCE
+            or not result.lines
+        ):
+            raise RuntimeError(
+                f"Invalid local transcription for {deezer_id}, source={result.source!r}"
+            )
+        return [line.model_dump() for line in result.lines]

@@ -1,0 +1,330 @@
+"""Polling, upgrades and worker lifetime against the complete HTTP route."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+from support import file_engine, use_sessions
+
+from app.auth import create_token
+from app.db.models import StoredLyrics, User
+from app.main import app
+from app.routers import lyrics
+from app.schemas.karaoke import KaraokeLyricsData
+from app.services import lyrics_jobs as jobs
+from app.services.karaoke import ASR_SOURCE, service
+
+NEW = [{"t": 1.0, "text": "Test", "words": [{"t": 1.0, "end": 1.2, "text": "Test"}]}]
+OLD = [{"t": 1.0, "text": "Bisher"}]
+MISS = {"source": None, "lines": None, "synced": False, "ai_generated": False}
+
+
+class AsyncLyricsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.engine = file_engine(Path(tmp) / "lyrics.db")
+        self.addCleanup(self.engine.dispose)
+        self.sessions = sessionmaker(bind=self.engine, expire_on_commit=False)
+        with self.sessions.begin() as db:
+            db.add(
+                User(id=1, email="a@example.test", password_hash="x", is_approved=True)
+            )
+        use_sessions(self, self.sessions)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.queue = jobs.RecognitionQueue()
+        self.enterContext(patch.object(jobs, "queue", self.queue))
+        self.addCleanup(self.queue.shutdown)
+        self.enterContext(patch.object(jobs, "configured", return_value=True))
+        self.fetch = self.enterContext(
+            patch.object(lyrics, "_fetch", return_value=MISS.copy())
+        )
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.addCleanup(self.release.set)
+        self.runs = []
+
+        def recognize(track, *, user_id, job):
+            self.assertEqual(user_id, 1)
+            job.stage = "transcribing"
+            self.runs.append(job)
+            self.started.set()
+            self.assertTrue(self.release.wait(5))
+            if isinstance(self.result, Exception):
+                raise self.result
+            return self.result
+
+        self.result = NEW
+        self.worker = self.enterContext(
+            patch.object(jobs, "transcribe", side_effect=recognize)
+        )
+
+    def get(self, variant="default", action=None, track="1"):
+        headers = {
+            "Cookie": f"sf_session={create_token(1)}",
+            "Prefer": "wait=0, respond-async",
+        }
+        if action:
+            headers["X-Lyrics-Action"] = action
+        r = self.client.get(
+            "/api/lyrics",
+            headers=headers,
+            params={
+                "artist": "Artist",
+                "title": "Title",
+                "deezer_id": track,
+                "variant": variant,
+            },
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def insert_old(self, secondary=False):
+        with self.sessions.begin() as db:
+            row = StoredLyrics(
+                deezer_id="1",
+                synced=True,
+                lines_json=json.dumps(OLD),
+                ai_generated=not secondary,
+                source="lrclib" if secondary else "groq-word-v4",
+            )
+            if secondary:
+                row.whisper_lines_json = json.dumps(OLD)
+                row.whisper_source = "groq-word-v4"
+            db.add(row)
+
+    def test_cold_miss_poll_and_ai_share_one_job_without_db_or_provider_traffic(self):
+        r = self.get()
+        self.assertIsNone(r["lines"])
+        self.assertTrue(self.started.wait(5))
+        for variant in ["default", "ai", "default"]:
+            self.assertEqual(
+                self.get(variant, "poll")["transcription"],
+                {
+                    "state": "processing",
+                    "stage": "transcribing",
+                },
+            )
+        self.assertEqual(self.engine.pool.checkedout(), 0)
+        self.release.set()
+        self.runs[0].future.result(timeout=5)
+        for variant in ["default", "ai"]:
+            result = self.get(variant, "poll")
+            self.assertNotIn("transcription", result)
+            self.assertEqual(result["lines"], NEW)
+            self.assertEqual(result["source"], ASR_SOURCE)
+        self.fetch.assert_called_once()
+        self.worker.assert_called_once()
+
+    def test_secondary_ai_and_provider_timing_wait_for_the_same_upgrade(self):
+        self.insert_old(secondary=True)
+        self.assertEqual(self.get("words")["source"], "lrclib")
+        self.assertTrue(self.started.wait(5))
+        self.assertEqual(self.get("ai")["lines"], OLD)
+        self.assertEqual(self.get("words", "poll")["lines"][0]["text"], "Bisher")
+        self.release.set()
+        self.runs[0].future.result(timeout=5)
+        self.assertEqual(self.get("ai", "poll")["lines"], NEW)
+        self.assertEqual(self.get("words", "poll")["source"], "lrclib")
+        self.assertEqual(self.get()["lines"][0]["text"], "Bisher")
+        self.worker.assert_called_once()
+        self.fetch.assert_not_called()
+
+    def test_failure_retains_the_original_and_waits_for_explicit_retry(self):
+        self.insert_old()
+        self.result = RuntimeError("sensitive path /private/worker")
+        self.assertEqual(self.get()["lines"], OLD)
+        self.assertTrue(self.started.wait(5))
+        done = threading.Event()
+        self.runs[0].future.add_done_callback(lambda future: done.set())
+        with self.assertLogs(jobs.log, "ERROR"):
+            self.release.set()
+            self.assertTrue(done.wait(5))
+        for action in ("poll", None):
+            data = self.get(action=action)
+            self.assertEqual(data["lines"], OLD)
+            self.assertEqual(data["transcription"]["state"], "failed")
+            self.assertNotIn("/private/", str(data))
+        self.assertEqual(self.worker.call_count, 1)
+        self.result = NEW
+        self.started.clear()
+        self.get(action="retry")
+        self.assertTrue(self.started.wait(5))
+        self.runs[1].future.result(timeout=5)
+        self.assertEqual(self.get()["lines"], NEW)
+        self.assertEqual(self.worker.call_count, 2)
+
+    def test_worker_stopped_before_commit_does_not_replace_text(self):
+        self.insert_old()
+        self.get()
+        self.assertTrue(self.started.wait(5))
+        job = self.runs[0]
+        job.stop()
+        done = threading.Event()
+        job.future.add_done_callback(lambda future: done.set())
+        with self.assertLogs(jobs.log, "ERROR"):
+            self.release.set()
+            self.assertTrue(done.wait(5))
+            with self.assertRaises(jobs.RecognitionFailure):
+                job.future.result(timeout=5)
+        with self.sessions() as db:
+            self.assertEqual(db.get(StoredLyrics, "1").source, "groq-word-v4")
+
+    def test_bad_upgrade_is_never_an_empty_or_partial_success(self):
+        for bad in [
+            [],
+            OLD,
+            [{**NEW[0], "t": float("nan")}],
+            [{**NEW[0], "text": "!"}],
+            [*NEW, {**NEW[0], "t": 0.1}],
+            [{**NEW[0], "words": [{"t": 1.0, "end": float("inf"), "text": "x"}]}],
+        ]:
+            with (
+                self.subTest(bad=bad),
+                self.assertRaises((ValueError, jobs.RecognitionFailure)),
+            ):
+                lyrics._check_upgrade(bad, {"lines": OLD})
+        long = [{"words": [{"t": t} for t in range(60)]}]
+        with self.assertRaisesRegex(jobs.RecognitionFailure, "unvollständig"):
+            lyrics._check_upgrade(NEW, {"lines": long})
+
+    def test_karaoke_keeps_unsynced_provider_lyrics_and_prior_ai_as_separate_variants(
+        self,
+    ):
+        with self.sessions.begin() as db:
+            db.add(
+                StoredLyrics(
+                    deezer_id="1",
+                    synced=False,
+                    lines_json=json.dumps(OLD),
+                    ai_generated=False,
+                    source="lrclib-plain",
+                )
+            )
+            db.add(
+                StoredLyrics(
+                    deezer_id="2",
+                    synced=True,
+                    lines_json=json.dumps(OLD),
+                    ai_generated=True,
+                    source="groq-word-v4",
+                )
+            )
+        with patch.object(service, "SessionLocal", self.sessions):
+            service._upgrade_stored_lyrics(
+                "1",
+                KaraokeLyricsData(
+                    lines=NEW,
+                    source=ASR_SOURCE,
+                    ai_generated=True,
+                    synced=True,
+                ),
+            )
+            service._upgrade_stored_lyrics(
+                "2",
+                KaraokeLyricsData(
+                    lines=NEW,
+                    source="karaoke-ref-aligned",
+                    ai_generated=False,
+                    synced=True,
+                ),
+            )
+        with self.sessions() as db:
+            plain = db.get(StoredLyrics, "1")
+            self.assertFalse(plain.synced)
+            self.assertEqual(plain.source, "lrclib-plain")
+            self.assertEqual(plain.whisper_source, ASR_SOURCE)
+            ref = db.get(StoredLyrics, "2")
+            self.assertEqual(ref.source, "karaoke-ref-aligned")
+            self.assertEqual(json.loads(ref.whisper_lines_json), OLD)
+            self.assertEqual(ref.whisper_source, "groq-word-v4")
+
+
+class RecognitionTests(unittest.TestCase):
+    def test_bounded_queue_joins_and_cancels_waiters_on_shutdown(self):
+        queue = jobs.RecognitionQueue()
+        self.addCleanup(queue.shutdown)
+        ready = threading.Event()
+
+        def run(job):
+            ready.set()
+            self.assertTrue(job.stopped.wait(5))
+            return {}
+
+        with patch.object(jobs, "_MAX_JOBS", 2):
+            first = queue.submit(1, run, retry=False)
+            self.assertTrue(ready.wait(5))
+            pending = Mock(return_value={})
+            second = queue.submit(2, pending, retry=False)
+            self.assertIs(first, queue.submit(1, run, retry=True))
+            self.assertEqual(
+                queue.status(2, second), {"state": "queued", "position": 2}
+            )
+            with self.assertRaises(jobs.QueueFull):
+                queue.submit(3, pending, retry=False)
+            queue.shutdown()
+        pending.assert_not_called()
+        self.assertTrue(first.stopped.is_set())
+        self.assertTrue(second.stopped.is_set())
+
+    def test_stale_manifest_does_not_reuse_an_old_stem(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (base / "vocals.m4a").write_bytes(b"old")
+        (base / "manifest.json").write_text('{"version": -1}')
+        with patch.object(service, "track_dir", return_value=base):
+            self.assertIsNone(service.vocal_stem_path("1"))
+
+    def test_reuses_prepared_vocals_and_keeps_credentials_out_of_the_worker(self):
+        job = jobs.Job()
+        process = MagicMock()
+        process.__enter__.return_value = process
+        process.wait.return_value = 0
+        process.stdout = io.StringIO('{"event":"progress","stage":"transcribing"}\n')
+        secrets = {
+            "GROQ_API_KEY",
+            "JWT_SECRET",
+            "DATABASE_URL",
+            "DEEZER_ARL",
+            "SPOTIFY_CLIENT_SECRET",
+        }
+
+        def start(cmd, **kwargs):
+            self.assertTrue(secrets.isdisjoint(kwargs["env"]))
+            self.assertEqual(cmd[cmd.index("--mode") + 1], "vocals")
+            output = Path(cmd[cmd.index("--out-dir") + 1])
+            (output / "lyrics.json").write_text(
+                json.dumps(
+                    {
+                        "synced": True,
+                        "ai_generated": True,
+                        "source": ASR_SOURCE,
+                        "lines": NEW,
+                    }
+                )
+            )
+            return process
+
+        with (
+            patch.dict(os.environ, dict.fromkeys(secrets, "test")),
+            patch.object(
+                jobs.karaoke, "vocal_stem_path", return_value="/test/vocals.m4a"
+            ),
+            patch.object(
+                jobs.storage,
+                "materialize",
+                side_effect=AssertionError("duplicate work"),
+            ),
+            patch.object(jobs.subprocess, "Popen", side_effect=start),
+        ):
+            self.assertEqual(jobs.transcribe("1", user_id=1, job=job), NEW)
+        self.assertEqual(job.stage, "transcribing")
+        self.assertIsNone(job.process)

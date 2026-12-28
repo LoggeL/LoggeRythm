@@ -1,33 +1,18 @@
 """Vocal-stem karaoke transcription and LRC-banded forced lyrics alignment.
 
 Operates strictly on the isolated vocal stem (16 kHz mono float32) in memory:
-1. Hardened energy/RMS VAD detects voiced intervals (filtering short bleed
-   blips and low-energy noise windows before merging) and packs them into
-   contiguous Whisper-friendly chunks with an exact timestamp remapping table.
-2. Reference-first LRCLIB lookup supports BOTH ``syncedLyrics`` and
-   ``plainLyrics`` (fixing the plain-lyrics dead-end). When ``plainLyrics``
-   has no line timestamps and ``GROQ_API_KEY`` is configured, fast vocal-stem
-   ASR anchors per-line bands before CTC alignment.
-3. When a local CTC aligner is available (``turbo-lyrics`` wav2vec2 or
-   ``torchaudio.pipelines.MMS_FA`` with 1.0 s chunk context overlap), runs
-   **LRC-banded CTC Viterbi** (±2.75 s tight band, retrying ±5.0 s if needed)
-   with voiced-frame ``STAR`` penalties and parenthetical ad-lib exclusion so
-   chorus-jumping and 1-frame/char line collapses are prevented.
-4. Strict global + per-line quality gate catches any collapsed lines, low-score
-   sections, or LRC drift, falling back cleanly to VAD-packed vocal-stem ASR
-   (Groq Whisper -> local ``faster-whisper`` -> local ``openai-whisper``) with
-   non-monotonic timestamp sanitization and energy-boundary clamping.
-5. Fails loudly with ``KaraokeTranscriptionError`` if no backend is available
-   or transcription produces broken output (no silent fallbacks).
+1. Detect singing and pack active regions with an exact time map.
+2. Align timed reference lyrics directly with the local MMS aligner. For
+   untimed references, use one local recognition pass to find line anchors.
+3. Reuse those words if the CTC quality checks reject the alignment. Without
+   a matching reference, return the word-timed local transcription.
 """
 from __future__ import annotations
 
 import bisect
 import logging
 import math
-import os
 import re
-import subprocess
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -38,9 +23,10 @@ import numpy as np
 import requests
 from scipy.signal import resample_poly
 
+from . import ASR_ENGINE, ASR_SR, KaraokeTranscriptionError, asr
+
 log = logging.getLogger(__name__)
 
-ASR_SR = 16000
 VAD_HOP = 320  # 20 ms frames at 16 kHz
 VAD_FRAME_S = VAD_HOP / ASR_SR
 VAD_THRESHOLD_DB = 25.0
@@ -68,30 +54,15 @@ ASR_MAX_WORD_DUR_S = 2.5
 
 _LRCLIB_UA = {"User-Agent": "LoggeRythm/1.0 (https://github.com/LoggeL/spotifrei)"}
 _LRC_TS_RE = re.compile(r"\[(\d+):(\d{1,2}(?:[.:]\d+)?)\]")
-_GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-_GROQ_MAX_BYTES = 24 * 1024 * 1024
-
-_HALLUCINATION_SUBSTRINGS = (
-    "thanks for watching",
-    "thank you for watching",
-    "subscribe to my channel",
-    "untertitel der amara",
-    "amara.org",
-    "vielen dank fürs zuschauen",
-    "mbc 뉴스",
-    "ご視聴ありがとう",
-)
-
 _STRONG_END_RE = re.compile(r"[.!?…][\"'’”)]*$")
 _SOFT_END_RE = re.compile(r"[,;:][\"'’”)]*$")
 _NO_SPACE_BEFORE = (",", ".", ";", ":", "!", "?", "%", "…", ")", "]", "}", "”")
 _NO_SPACE_AFTER = ("(", "[", "{", "“", "„", "‘", "‚", "-", "–")
 
+_PAIRED_QUOTES = {"\"", "'"}
+_CLOSING_QUOTES = {"”", "’"}
+
 STAR = -1
-
-
-class KaraokeTranscriptionError(RuntimeError):
-    """Raised when vocal transcription or alignment cannot produce valid lyrics."""
 
 
 @dataclass(frozen=True)
@@ -1269,43 +1240,8 @@ def _try_ctc_reference_alignment(
 
 
 # ---------------------------------------------------------------------------
-# Vocal-stem ASR backends (Groq -> faster-whisper -> openai-whisper)
+# Vocal-stem recognition and timestamp repair
 # ---------------------------------------------------------------------------
-
-def _encode_packed_mp3_bytes(audio_16k: np.ndarray, bitrate: str = "64k") -> bytes:
-    """Encode 16 kHz mono float32 packed vocals to compact MP3 in memory via ffmpeg."""
-    pcm = np.ascontiguousarray(audio_16k, dtype=np.float32).tobytes()
-    proc = subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-nostdin",
-            "-f",
-            "f32le",
-            "-ar",
-            str(ASR_SR),
-            "-ac",
-            "1",
-            "-i",
-            "pipe:0",
-            "-vn",
-            "-b:a",
-            bitrate,
-            "-f",
-            "mp3",
-            "pipe:1",
-        ],
-        input=pcm,
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
-    if proc.returncode != 0 or not proc.stdout:
-        err = proc.stderr.decode(errors="replace").strip()[-300:]
-        raise KaraokeTranscriptionError(f"ffmpeg failed to encode packed vocals for ASR: {err}")
-    return proc.stdout
-
 
 def _sanitize_asr_words(
     raw_words: list[dict[str, Any]],
@@ -1314,7 +1250,7 @@ def _sanitize_asr_words(
 ) -> list[dict[str, Any]]:
     """Sanitize non-monotonic chunk-boundary ASR timestamps without scrambling word order.
 
-    Groq/Whisper server-side chunking occasionally emits either:
+    Chunked recognition can produce:
     - an isolated forward/backward timestamp spike (e.g. ``83.94 -> 76.84 -> 84.30``), or
     - a multi-word backward chunk-overlap rewind repeating already-emitted words.
 
@@ -1446,167 +1382,18 @@ def _sanitize_asr_words(
     return cleaned
 
 
-def _transcribe_groq_packed(packed: PackedAudio) -> list[dict[str, Any]]:
-    """Transcribe VAD-packed isolated vocals via Groq Whisper API."""
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
-    model = os.getenv("GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3").strip() or "whisper-large-v3"
-    if not api_key:
-        raise KaraokeTranscriptionError("GROQ_API_KEY is not configured.")
-
-    mp3_bytes = _encode_packed_mp3_bytes(packed.audio_16k, bitrate="64k")
-    if len(mp3_bytes) > _GROQ_MAX_BYTES:
-        mp3_bytes = _encode_packed_mp3_bytes(packed.audio_16k, bitrate="32k")
-    if len(mp3_bytes) > _GROQ_MAX_BYTES:
-        raise KaraokeTranscriptionError(
-            f"Packed vocal audio ({len(mp3_bytes)} bytes) exceeds Groq 24 MB upload limit."
-        )
-
-    try:
-        resp = requests.post(
-            _GROQ_URL,
-            headers={"Authorization": f"Bearer {api_key}"},
-            data={
-                "model": model,
-                "response_format": "verbose_json",
-                "timestamp_granularities[]": "word",
-                "temperature": "0",
-            },
-            files={"file": ("vocals_packed.mp3", mp3_bytes, "audio/mpeg")},
-            timeout=90,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-    except (requests.RequestException, ValueError) as exc:
-        raise KaraokeTranscriptionError(f"Groq vocal-stem transcription failed: {exc}") from exc
-
-    raw_words = payload.get("words") if isinstance(payload, dict) else None
-    if not isinstance(raw_words, list):
-        raise KaraokeTranscriptionError("Groq verbose_json response missing 'words' list.")
-
-    packed_words = _sanitize_asr_words(
-        [rw for rw in raw_words if isinstance(rw, dict)],
-        max_dur=packed.packed_duration_s,
-    )
-    words: list[dict[str, Any]] = []
-    for pw in packed_words:
-        orig_s, orig_e = packed.map_word(pw["t"], pw["end"])
-        words.append({"text": pw["text"], "t": orig_s, "end": orig_e})
-    return _sanitize_asr_words(words, max_dur=packed.duration_s)
-
-
-def _transcribe_faster_whisper_packed(packed: PackedAudio, *, threads: int = 8) -> list[dict[str, Any]]:
-    """Transcribe VAD-packed isolated vocals locally via faster-whisper."""
-    from faster_whisper import WhisperModel
-
-    model_name = os.getenv("KARAOKE_WHISPER_MODEL", "large-v3-turbo").strip() or "large-v3-turbo"
-    compute_type = os.getenv("KARAOKE_WHISPER_COMPUTE_TYPE", "int8").strip() or "int8"
-    model = WhisperModel(model_name, device="cpu", compute_type=compute_type, cpu_threads=int(threads))
-    segments, _info = model.transcribe(
-        packed.audio_16k,
-        beam_size=1,
-        temperature=0.0,
-        word_timestamps=True,
-        vad_filter=False,
-        condition_on_previous_text=False,
-    )
-    raw_packed: list[dict[str, Any]] = []
-    for seg in segments:
-        seg_text = (seg.text or "").strip().lower()
-        if any(h in seg_text for h in _HALLUCINATION_SUBSTRINGS):
-            continue
-        for w in seg.words or []:
-            text = (w.word or "").strip()
-            if not text:
-                continue
-            raw_packed.append({"text": text, "t": float(w.start), "end": float(w.end)})
-    packed_words = _sanitize_asr_words(raw_packed, max_dur=packed.packed_duration_s)
-    words: list[dict[str, Any]] = []
-    for pw in packed_words:
-        orig_s, orig_e = packed.map_word(pw["t"], pw["end"])
-        words.append({"text": pw["text"], "t": orig_s, "end": orig_e})
-    return _sanitize_asr_words(words, max_dur=packed.duration_s)
-
-
-def _transcribe_openai_whisper_packed(packed: PackedAudio) -> list[dict[str, Any]]:
-    """Transcribe VAD-packed isolated vocals locally via openai-whisper."""
-    import whisper
-
-    # Prefer cached local model or configurable KARAOKE_WHISPER_MODEL (default "base" or "tiny" if already cached).
-    env_model = os.getenv("KARAOKE_WHISPER_MODEL", "").strip()
-    if env_model:
-        model_name = env_model
-    else:
-        cache_dir = os.path.expanduser("~/.cache/whisper")
-        if os.path.isfile(os.path.join(cache_dir, "small.pt")):
-            model_name = "small"
-        elif os.path.isfile(os.path.join(cache_dir, "base.pt")):
-            model_name = "base"
-        else:
-            # base (~140 MB) offers dramatically better sung-lyric accuracy than tiny while staying fast on CPU.
-            model_name = "base"
-
-    model = whisper.load_model(model_name, device="cpu")
-    result = model.transcribe(
-        packed.audio_16k,
-        word_timestamps=True,
-        condition_on_previous_text=False,
-        temperature=0.0,
-        fp16=False,
-        verbose=False,
-    )
-    raw_packed: list[dict[str, Any]] = []
-    for seg in result.get("segments") or []:
-        seg_text = str(seg.get("text") or "").strip().lower()
-        if any(h in seg_text for h in _HALLUCINATION_SUBSTRINGS):
-            continue
-        if float(seg.get("no_speech_prob", 0.0)) > 0.7 and float(seg.get("avg_logprob", 0.0)) < -1.0:
-            continue
-        for w in seg.get("words") or []:
-            text = str(w.get("word") or "").strip()
-            if not text:
-                continue
-            raw_packed.append(
-                {
-                    "text": text,
-                    "t": float(w.get("start", 0.0)),
-                    "end": float(w.get("end", float(w.get("start", 0.0)) + 0.05)),
-                }
-            )
-    packed_words = _sanitize_asr_words(raw_packed, max_dur=packed.packed_duration_s)
-    words: list[dict[str, Any]] = []
-    for pw in packed_words:
-        orig_s, orig_e = packed.map_word(pw["t"], pw["end"])
-        words.append({"text": pw["text"], "t": orig_s, "end": orig_e})
-    return _sanitize_asr_words(words, max_dur=packed.duration_s)
-
-
 def _run_vocal_asr(
     packed: PackedAudio,
     *,
     threads: int = 8,
 ) -> tuple[list[dict[str, Any]], str]:
-    """Run fastest available vocal-stem ASR backend. Fails loudly if none exists."""
-    if os.getenv("GROQ_API_KEY", "").strip():
-        return _transcribe_groq_packed(packed), "groq"
-
-    try:
-        import faster_whisper  # noqa: F401
-
-        return _transcribe_faster_whisper_packed(packed, threads=threads), "local"
-    except ImportError:
-        pass
-
-    try:
-        import whisper  # noqa: F401
-
-        return _transcribe_openai_whisper_packed(packed), "local"
-    except ImportError:
-        pass
-
-    raise KaraokeTranscriptionError(
-        "No transcription backend available: configure GROQ_API_KEY or install "
-        "faster-whisper / openai-whisper (see api/requirements-karaoke.txt)."
-    )
+    """Run local ASR once and map packed timestamps back to the song."""
+    raw = asr.recognize(packed.audio_16k, threads=threads)
+    words = []
+    for word in _sanitize_asr_words(raw, max_dur=packed.packed_duration_s):
+        start, end = packed.map_word(word["t"], word["end"])
+        words.append({"text": word["text"], "t": start, "end": end})
+    return _sanitize_asr_words(words, max_dur=packed.duration_s), ASR_ENGINE
 
 
 # ---------------------------------------------------------------------------
@@ -1983,15 +1770,44 @@ def _align_reference_to_asr(
 
 def _join_tokens(words: list[dict[str, Any]]) -> str:
     text = ""
-    for w in words:
-        tok = w["text"]
+    open_quotes = {quote: False for quote in _PAIRED_QUOTES}
+    for word in words:
+        token = word["text"]
         if not text:
-            text = tok
-        elif tok.startswith(_NO_SPACE_BEFORE) or text.endswith(_NO_SPACE_AFTER):
-            text += tok
+            text = token
+            if token in _PAIRED_QUOTES:
+                open_quotes[token] = True
+        elif token in _PAIRED_QUOTES:
+            if open_quotes[token]:
+                text += token
+                open_quotes[token] = False
+            else:
+                text += token if text.endswith(_NO_SPACE_AFTER) else f" {token}"
+                open_quotes[token] = True
+        elif any(
+            is_open and text.endswith(quote)
+            for quote, is_open in open_quotes.items()
+        ):
+            text += token
+        elif token.startswith(_NO_SPACE_BEFORE) or text.endswith(_NO_SPACE_AFTER):
+            text += token
         else:
-            text += f" {tok}"
+            text += f" {token}"
     return text
+
+
+def _next_word_closes_quote(
+    current: list[dict[str, Any]],
+    next_word: dict[str, Any] | None,
+) -> bool:
+    if next_word is None:
+        return False
+    if next_word["text"] in _CLOSING_QUOTES:
+        return True
+    if next_word["text"] in _PAIRED_QUOTES:
+        quote_count = sum(word["text"].count(next_word["text"]) for word in current)
+        return quote_count % 2 == 1
+    return False
 
 
 def _group_asr_words_into_lines(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -2011,41 +1827,30 @@ def _group_asr_words_into_lines(words: list[dict[str, Any]]) -> list[dict[str, A
         )
         current.clear()
 
-    for w in words:
+    for index, w in enumerate(words):
         pause = (w["t"] - current[-1]["end"]) if current else 0.0
         cap_break = (
             bool(current)
             and len(current) >= 3
-            and pause >= 0.02
+            and pause >= 0.015
             and w["text"][:1].isupper()
         )
-        if current and (pause >= 0.70 or cap_break):
+        if current and (pause >= 0.75 or cap_break):
             flush()
         cand = [*current, w]
         cand_text = _join_tokens(cand)
         cand_dur = w["end"] - cand[0]["t"]
-        if current and (len(cand_text) > 52 or len(cand) > 9 or cand_dur > 5.5):
+        if current and (len(cand_text) > 56 or len(cand) > 10 or cand_dur > 6.0):
             flush()
         current.append(w)
         cur_text = _join_tokens(current)
-        if _STRONG_END_RE.search(cur_text) or (len(current) >= 5 and _SOFT_END_RE.search(cur_text)):
+        next_word = words[index + 1] if index + 1 < len(words) else None
+        ends_phrase = _STRONG_END_RE.search(cur_text) or (len(current) >= 5 and _SOFT_END_RE.search(cur_text))
+        if ends_phrase and not _next_word_closes_quote(current, next_word):
             flush()
     flush()
 
-    # Merge tiny 1-word orphan lines when separated by a small gap (< 0.45 s).
-    merged: list[dict[str, Any]] = []
-    for line in lines:
-        if (
-            merged
-            and len(line["words"]) == 1
-            and len(merged[-1]["words"]) < 10
-            and (line["words"][0]["t"] - merged[-1]["words"][-1]["end"]) < 0.45
-        ):
-            combined = [*merged[-1]["words"], *line["words"]]
-            merged[-1] = {"t": combined[0]["t"], "text": _join_tokens(combined), "words": combined}
-        else:
-            merged.append(line)
-    return merged
+    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -2091,36 +1896,25 @@ def transcribe_vocals(
             "word_alignment": {"aligned_lines": 0, "text_lines": 0},
         }
 
-    _report(0.15, "LRCLIB-Referenztext wird geprüft...")
-    ref = fetch_lrclib_reference(
-        artist,
-        title,
-        album=album,
-        duration_sec=duration_sec if duration_sec else duration,
-    )
+    ref = None
+    if artist and title:
+        _report(0.15, "LRCLIB-Referenztext wird geprüft...")
+        ref = fetch_lrclib_reference(
+            artist, title, album=album, duration_sec=duration_sec or duration,
+        )
 
-    # Pre-computed vocal-stem ASR state (used when anchoring plain LRCLIB lyrics so we never
-    # call Groq twice on the same song).
+    # Reuse the same words for plain reference anchoring and display.
     pre_asr_words: list[dict[str, Any]] | None = None
     pre_asr_backend: str | None = None
     pre_aligned: tuple[list[dict[str, Any]], dict[str, int]] | None = None
-    pre_asr_error: KaraokeTranscriptionError | None = None
 
-    # Path 1: Reference-first LRC-banded CTC forced alignment.
-    # For plain (unsynced) LRCLIB lyrics when GROQ_API_KEY is configured, anchor per-line
-    # bands using fast VAD-packed vocal-stem ASR (~2-3 s) before running tightly-banded CTC.
     if ref is not None:
         anchor_times: list[float | None] | None = None
         anchor_ends: list[float | None] | None = None
-        if not ref.synced and os.getenv("GROQ_API_KEY", "").strip():
+        if not ref.synced:
             _report(0.22, "Gesangsspur wird als Zeitanker analysiert...")
             packed = pack_voiced_audio(wav_16k, regions)
-            try:
-                pre_asr_words = _transcribe_groq_packed(packed)
-                pre_asr_backend = "groq"
-            except KaraokeTranscriptionError as exc:
-                log.warning("Groq plain-LRC anchoring failed (%s); trying hardened CTC", exc)
-                pre_asr_error = exc
+            pre_asr_words, pre_asr_backend = _run_vocal_asr(packed, threads=threads)
             if pre_asr_words:
                 _trim_and_clamp_words(pre_asr_words, mask, duration)
                 detailed = _align_reference_to_asr_detailed(ref, pre_asr_words, mask, duration)
@@ -2151,8 +1945,6 @@ def transcribe_vocals(
             _report(1.0, "Referenztext ausgerichtet")
             return ctc_result
 
-        # If Groq already produced a valid reference alignment during plain-LRC anchoring,
-        # return it directly without calling Groq a second time.
         if pre_aligned is not None and pre_asr_backend is not None:
             out_lines, alignment_meta = pre_aligned
             _report(1.0, "Songtext ausgerichtet")
@@ -2167,8 +1959,6 @@ def transcribe_vocals(
     # Path 2: VAD-packed vocal-stem ASR (+ reference alignment if LRCLIB matched).
     if pre_asr_words is not None and pre_asr_backend is not None:
         asr_words, backend_kind = pre_asr_words, pre_asr_backend
-    elif pre_asr_error is not None:
-        raise pre_asr_error
     else:
         _report(0.45, "Gesangsabschnitte werden gepackt...")
         packed = pack_voiced_audio(wav_16k, regions)

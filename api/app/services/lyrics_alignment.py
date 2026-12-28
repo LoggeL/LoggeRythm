@@ -1,7 +1,7 @@
 """Put a transcription's word timings under provider lyrics.
 
 Provider lyrics (lrclib) have the right words but only line timestamps; the
-Whisper transcription has word timestamps but mishears words. Both describe the
+vocal transcription has word timestamps but can mishear words. Both describe the
 same recording, so their words are matched in order, each within the time window
 of its provider line.
 
@@ -12,6 +12,7 @@ A line of which too few words were heard gains none and stays line-timed.
 from __future__ import annotations
 
 import unicodedata
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import lru_cache
@@ -55,8 +56,20 @@ def _normalize(word: str) -> str:
 def _similarity(written: str, heard: str) -> float:
     if written == heard:
         return 1.0
-    if min(len(written), len(heard)) < _FUZZY_MIN_CHARS:
+    shorter, longer = (written, heard) if len(written) <= len(heard) else (heard, written)
+    if len(shorter) < _FUZZY_MIN_CHARS:
         return 0.0
+    # SequenceMatcher gives 2 * matching characters / total characters.
+    # Skip building its index if even the optimistic bound is too low.
+    possible = len(shorter)
+    required = (len(shorter) + len(longer)) * _MIN_SIMILARITY
+    if 2 * possible < required:
+        return 0.0
+    for char in shorter:
+        if char not in longer:
+            possible -= 1
+            if 2 * possible < required:
+                return 0.0
     ratio = SequenceMatcher(None, written, heard, autojunk=False).ratio()
     return _FUZZY_SCORE if ratio >= _MIN_SIMILARITY else 0.0
 
@@ -79,50 +92,66 @@ def _heard_words(transcription: list[dict]) -> list[_Heard]:
 def _next_start(lines: list[dict], index: int) -> float:
     """When the line after ``lines[index]`` starts."""
     start = float(lines[index]["t"])
-    for line in lines[index + 1 :]:
-        if float(line["t"]) > start:
-            return float(line["t"])
+    for following in range(index + 1, len(lines)):
+        if float(lines[following]["t"]) > start:
+            return float(lines[following]["t"])
     return start + _LAST_LINE_SECONDS
 
 
 def _match(written: list[_Written], heard: list[_Heard]) -> dict[int, _Heard]:
-    """Longest in-order matching of written to heard words, by written position."""
+    """Weighted sequence alignment with a sparse traceback per time window.
+
+    The heard words are sorted by start. Outside the eligible interval the
+    only choices are to skip a word or carry the best score to the right.
+    Equal scores prefer the previous row, then the left, then a new match.
+    """
+    starts = [item.start for item in heard]
+    scores = [0.0] * (len(heard) + 1)
     skip_written, skip_heard, take = 1, 2, 3
-    previous = [0.0] * (len(heard) + 1)
-    steps: list[bytearray] = []
+    steps: list[tuple[int, bytearray, int]] = []
     for word in written:
-        current = [0.0] * (len(heard) + 1)
-        step = bytearray(len(heard) + 1)
-        for j, candidate in enumerate(heard, start=1):
-            best, move = previous[j], skip_written
-            if current[j - 1] > best:
-                best, move = current[j - 1], skip_heard
-            if word.opens - _SLACK_SECONDS <= candidate.start <= word.closes + _SLACK_SECONDS:
-                score = _similarity(word.norm, candidate.norm)
-                if score:
-                    if (
-                        word.opens - _IN_WINDOW_SECONDS
-                        <= candidate.start
-                        <= word.closes + _IN_WINDOW_SECONDS
-                    ):
-                        score += _IN_WINDOW_BONUS
-                    if previous[j - 1] + score > best:
-                        best, move = previous[j - 1] + score, take
-            current[j], step[j] = best, move
-        steps.append(step)
-        previous = current
+        first = bisect_left(starts, word.opens - _SLACK_SECONDS)
+        end = bisect_right(starts, word.closes + _SLACK_SECONDS, first)
+        moves = bytearray(end - first)
+        diagonal = scores[first]
+        for k in range(first, end):
+            candidate = heard[k]
+            above = scores[k + 1]
+            best, move = above, skip_written
+            if scores[k] > best:
+                best, move = scores[k], skip_heard
+            score = _similarity(word.norm, candidate.norm)
+            if score:
+                if word.opens - _IN_WINDOW_SECONDS <= candidate.start <= word.closes + _IN_WINDOW_SECONDS:
+                    score += _IN_WINDOW_BONUS
+                if diagonal + score > best:
+                    best, move = diagonal + score, take
+            diagonal = above
+            scores[k + 1] = best
+            moves[k - first] = move
+
+        # The untouched suffix is nondecreasing. Only its prefix below
+        # the new score changes, and every such cell moves left.
+        stop = bisect_left(scores, scores[end], end + 1)
+        if stop > end + 1:
+            scores[end + 1:stop] = [scores[end]] * (stop - end - 1)
+        steps.append((first, moves, stop))
 
     matched: dict[int, _Heard] = {}
-    i, j = len(written), len(heard)
-    while i and j:
-        move = steps[i - 1][j]
-        if move == take:
-            matched[i - 1] = heard[j - 1]
-            i, j = i - 1, j - 1
-        elif move == skip_written:
-            i -= 1
-        else:
+    j = len(heard)
+    for i in reversed(range(len(steps))):
+        first, moves, stop = steps[i]
+        if j >= stop or j <= first:
+            continue
+        j = min(j, first + len(moves))
+        while j > first:
+            move = moves[j - first - 1]
+            if move == skip_written:
+                break
             j -= 1
+            if move == take:
+                matched[i] = heard[j]
+                break
     return matched
 
 

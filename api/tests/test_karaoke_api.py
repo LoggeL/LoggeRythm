@@ -22,7 +22,7 @@ from app.auth import create_token
 from app.db.models import Like, Play, Playlist, PlaylistTrack, StoredLyrics, StoredTrack, User
 from app.main import app
 from app.schemas.admin_usage import AdminRecentTrackRequest, AdminRequestSourceStat
-from app.services import groq, storage
+from app.services import lyrics_jobs, storage
 from app.services.dj import service as dj_service
 from app.services.karaoke import KARAOKE_VERSION
 from app.services.karaoke import service as karaoke_service
@@ -547,7 +547,7 @@ class KaraokeApiTests(unittest.TestCase):
         )
         self.assertEqual(stem_416.status_code, 416)
 
-        # StoredLyrics in SQLite was upgraded and GET /api/lyrics serves it cleanly without Groq.
+        # StoredLyrics in SQLite was upgraded and GET /api/lyrics serves it cleanly without ASR.
         with self.SessionTesting() as db:
             row = db.get(StoredLyrics, track_id)
             self.assertIsNotNone(row)
@@ -556,7 +556,7 @@ class KaraokeApiTests(unittest.TestCase):
             self.assertTrue(row.synced)
             self.assertFalse(row.ai_generated)
 
-        with mock.patch.object(groq, "transcribe_file", side_effect=AssertionError("Groq should not run")):
+        with mock.patch.object(lyrics_jobs, "transcribe_file", side_effect=AssertionError("ASR should not run")):
             lyr = self.client.get(
                 f"/api/lyrics?artist=Test+Artist&title=Test+Song&deezer_id={track_id}",
                 cookies={"sf_session": self.auth_cookie},
@@ -575,7 +575,7 @@ class KaraokeApiTests(unittest.TestCase):
             self.assertEqual(words_res.json()["source"], "karaoke-ref-aligned")
             self.assertEqual(words_res.json()["word_alignment"], {"aligned_lines": 2, "text_lines": 2})
 
-    def test_lyrics_router_prefers_karaoke_vocal_stem_for_groq(self) -> None:
+    def test_lyrics_router_prefers_karaoke_vocal_stem_for_asr(self) -> None:
         track_id = "55555"
         out_dir = karaoke_service.track_dir(track_id, create=True)
         vocals_path = out_dir / "vocals.m4a"
@@ -596,7 +596,8 @@ class KaraokeApiTests(unittest.TestCase):
 
         seen_paths: list[str] = []
 
-        def fake_transcribe(path: str, *, deezer_id: str) -> list[dict]:
+        def fake_transcribe(path: str, *, deezer_id: str, stem, job) -> list[dict]:
+            self.assertTrue(stem)
             self.assertEqual(deezer_id, track_id)
             seen_paths.append(path)
             return [
@@ -611,8 +612,8 @@ class KaraokeApiTests(unittest.TestCase):
             ]
 
         with (
-            mock.patch.object(groq, "configured", return_value=True),
-            mock.patch.object(groq, "transcribe_file", side_effect=fake_transcribe),
+            mock.patch.object(lyrics_jobs, "configured", return_value=True),
+            mock.patch.object(lyrics_jobs, "transcribe_file", side_effect=fake_transcribe),
             mock.patch.object(storage, "materialize", side_effect=AssertionError("Should not materialize full mix")),
         ):
             res = self.client.get(
@@ -882,8 +883,8 @@ class KaraokeApiTests(unittest.TestCase):
             self.assertEqual(row2.whisper_source, "karaoke-vocal-asr")
             self.assertIsNotNone(row2.whisper_lines_json)
 
-        # GET /api/lyrics now aligns the lrclib line against the vocal-stem whisper cache without calling Groq!
-        with mock.patch.object(groq, "transcribe_file", side_effect=AssertionError("Groq should not run")):
+        # GET /api/lyrics now aligns the lrclib line against the vocal-stem whisper cache without calling ASR!
+        with mock.patch.object(lyrics_jobs, "transcribe_file", side_effect=AssertionError("ASR should not run")):
             res = self.client.get(
                 f"/api/lyrics?artist=A&title=B&deezer_id={t2}",
                 cookies={"sf_session": self.auth_cookie},

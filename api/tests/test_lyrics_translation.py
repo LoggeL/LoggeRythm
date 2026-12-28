@@ -143,7 +143,7 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
             model="test-model",
         )
         with (
-            patch.object(lyrics_router.groq, "configured", return_value=True),
+            patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
             patch.object(
                 lyrics_router.lyrics_translation,
                 "translate_lines",
@@ -182,7 +182,7 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
             model="test-model",
         )
         with (
-            patch.object(lyrics_router.groq, "configured", return_value=True),
+            patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
             patch.object(
                 lyrics_router.lyrics_translation,
                 "translate_lines",
@@ -220,7 +220,7 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
             model="test-model",
         )
         with (
-            patch.object(lyrics_router.groq, "configured", return_value=True),
+            patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
             patch.object(
                 lyrics_router.lyrics_translation,
                 "translate_lines",
@@ -233,7 +233,7 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
         translate.assert_called_once()
 
     def test_missing_groq_key_answers_503(self) -> None:
-        with patch.object(lyrics_router.groq, "configured", return_value=False):
+        with patch.object(lyrics_translation, "GROQ_API_KEY", ""):
             response = self._get(deezer_id="1001", lang="de")
         self.assertEqual(response.status_code, 503)
         self.assertIn("GROQ_API_KEY", response.json()["detail"])
@@ -254,7 +254,7 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
 
     def test_groq_failure_surfaces_cause(self) -> None:
         with (
-            patch.object(lyrics_router.groq, "configured", return_value=True),
+            patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
             patch.object(
                 lyrics_router.lyrics_translation,
                 "translate_lines",

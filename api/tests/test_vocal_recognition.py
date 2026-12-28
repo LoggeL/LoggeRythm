@@ -1,0 +1,123 @@
+"""Small numeric and decoder regressions. No model or native library required."""
+
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import numpy as np
+
+from app.services.karaoke import ASR_SR as SR
+from app.services.karaoke import KaraokeTranscriptionError, asr
+
+
+class Truncated(Exception):
+    pass
+
+
+def result(text="Test", a=100, b=400):
+    return SimpleNamespace(
+        text=text, words=[SimpleNamespace(text=text, t0_ms=a, t1_ms=b)]
+    )
+
+
+class VocalRecognitionTests(unittest.TestCase):
+    def test_partition_covers_every_sample_once_even_around_thresholds(self):
+        for size in (
+            1,
+            200,
+            28 * SR,
+            28 * SR + 1,
+            48 * SR,
+            60 * SR,
+            153 * SR + 31,
+            419 * SR,
+        ):
+            with self.subTest(size=size):
+                spans = asr.windows(np.zeros(size, np.float32))
+                self.assertEqual(spans[0][0], 0)
+                self.assertEqual(spans[-1][1], size)
+                self.assertEqual([a for a, _ in spans[1:]], [b for _, b in spans[:-1]])
+                self.assertTrue(all(0 < b - a <= 28 * SR for a, b in spans))
+
+    def test_quiet_cut_avoids_a_loud_syllable_even_if_it_is_at_the_midpoint(self):
+        audio = np.ones(48 * SR, dtype="f4")
+        audio[22 * SR : 23 * SR] = 0.0
+        spans = asr.windows(audio)
+        self.assertEqual(len(spans), 2)
+        self.assertLessEqual(spans[0][1] / SR, 23)
+        self.assertGreaterEqual(spans[0][1] / SR, 22)
+
+    def test_only_the_broken_window_is_split_and_times_stay_absolute(self):
+        samples = np.zeros(48 * SR, np.float32)
+        spans = [(0, 24 * SR), (24 * SR, 48 * SR)]
+        for damaged in (
+            Truncated(),
+            result("a" * 65),
+            result(a=-1),
+            result(b=50000),
+            result(b=float("nan")),
+            result(" "),
+            SimpleNamespace(words=[], text="x"),
+        ):
+            with self.subTest(damaged=damaged):
+                session = Mock()
+                session.run_batch.side_effect = [
+                    [result(), damaged],
+                    [result("A"), result("B")],
+                ]
+                words = asr._decode(session, samples, spans, Truncated, retry=True)
+                self.assertEqual([w["text"] for w in words], ["Test", "A", "B"])
+                self.assertEqual([w["t"] for w in words], [0.1, 24.1, 36.1])
+                self.assertEqual(session.run_batch.call_count, 2)
+                self.assertEqual(
+                    sum(map(len, session.run_batch.call_args.args[0])), 24 * SR
+                )
+                self.assertTrue(
+                    all(
+                        np.shares_memory(samples, x)
+                        for x in session.run_batch.call_args.args[0]
+                    )
+                )
+                session.run.assert_not_called()
+
+    def test_real_decode_failures_are_not_replaced_with_partial_output(self):
+        for second in (
+            [result(), Truncated()],
+            [SimpleNamespace(words=[], text="")] * 2,
+        ):
+            session = Mock()
+            session.run.side_effect = Truncated()
+            session.run_batch.return_value = second
+            with self.assertRaises(KaraokeTranscriptionError):
+                asr._decode(
+                    session,
+                    np.zeros(8 * SR, np.float32),
+                    [(0, 8 * SR)],
+                    Truncated,
+                    retry=True,
+                )
+            self.assertEqual(session.run_batch.call_count, 1)
+        session.run_batch.return_value = [result(), RuntimeError("model error")]
+        with self.assertRaisesRegex(RuntimeError, "model error"):
+            asr._decode(
+                session,
+                np.zeros(8 * SR, np.float32),
+                [(0, 4 * SR), (4 * SR, 8 * SR)],
+                Truncated,
+                retry=True,
+            )
+
+    def test_rejects_bad_audio_or_missing_weights_before_loading_libraries(self):
+        with patch.object(asr, "model_path", return_value=""):
+            for audio in [
+                np.zeros((2, 32)),
+                np.array([]),
+                np.array([np.inf]),
+                np.array([np.nan]),
+            ]:
+                with self.assertRaisesRegex(KaraokeTranscriptionError, "mono"):
+                    asr.recognize(audio, threads=2)
+            with self.assertRaisesRegex(KaraokeTranscriptionError, "KARAOKE_ASR_MODEL"):
+                asr.recognize(np.zeros(2400, np.float32), threads=2)

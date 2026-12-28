@@ -10,6 +10,7 @@ pyyaml>=6.0
 tqdm>=4.66
 ninja>=1.11; platform_system == 'Linux' and platform_machine == 'x86_64'
 
-# Optional local transcription / wav2vec2 CTC alignment (when GROQ_API_KEY is not used or
-# higher-accuracy language-specific wav2vec2 aligners are preferred over torchaudio MMS_FA):
-# turbo-lyrics @ git+https://github.com/LoggeL/turbo-lyrics@v0.1.0
+# Local word-timed ASR is built from pinned transcribe.cpp sources in the
+# asr-native stage. Its Python binding and Q8 weights belong to the same image.
+# CPU-only MDX inference for lyrics-only tracks without a prepared stem.
+openvino==2026.5.1

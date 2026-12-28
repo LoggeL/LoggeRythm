@@ -1,6 +1,6 @@
 """Cross-process exclusive compute lock shared by heavy ML workers (Karaoke, DJ).
 
-Both BS-RoFormer / Whisper / CTC alignment and DJ beat-tracking saturate the
+Both BS-RoFormer / Cohere / CTC alignment and DJ beat-tracking saturate the
 server's physical CPU cores; running them simultaneously thrashes cache and
 makes both jobs slower. ``compute_gate`` serializes heavy compute across
 processes using an exclusive ``fcntl.flock`` on ``.compute.lock`` inside the

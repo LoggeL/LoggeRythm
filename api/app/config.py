@@ -53,11 +53,8 @@ SPOTIFY_RESOLVE_LIMIT: int = int(os.getenv("SPOTIFY_RESOLVE_LIMIT", "200"))
 # the HTTP request, so they can work through much larger playlists.
 SPOTIFY_IMPORT_JOB_LIMIT: int = int(os.getenv("SPOTIFY_IMPORT_JOB_LIMIT", "10000"))
 
-# --- Groq (optional lyrics transcription fallback) ---
+# --- Groq text features only. Audio stays on the karaoke server. ---
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-GROQ_TRANSCRIPTION_MODEL: str = os.getenv(
-    "GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3"
-)
 # Chat model for line-by-line lyrics translation (/api/lyrics/translation).
 GROQ_TRANSLATION_MODEL: str = os.getenv(
     "GROQ_TRANSLATION_MODEL", "openai/gpt-oss-120b"

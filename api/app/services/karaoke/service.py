@@ -1,6 +1,6 @@
 """On-demand Karaoke preparation service: job queue, worker subprocess, cache & DB sync.
 
-The API process never imports heavy ML libraries (torch/roformer/whisper): all
+The API process never imports heavy ML libraries (torch/roformer/Cohere): all
 DSP/ML work runs inside a dedicated subprocess (``python -m app.services.karaoke.worker``)
 serialized by a single queue thread and the shared ``compute_gate`` lock.
 
@@ -194,6 +194,11 @@ def vocal_stem_path(track_id: str) -> str | None:
         path = track_dir(track_id) / _STEM_FILENAMES["vocals"]
     except KaraokeInvalidTrackIdError:
         return None
+    if (path.parent / "manifest.json").is_file():
+        manifest = _load_ready_manifest(track_id)
+        if manifest is None:
+            return None
+        path = _resolve_manifest_stem(path.parent, manifest, "vocals")
     if path.is_file() and path.stat().st_size > 0:
         return str(path)
     return None
@@ -906,18 +911,21 @@ def _upgrade_stored_lyrics(track_id: str, lyrics: KaraokeLyricsData) -> None:
                     )
                 )
             else:
+                if row.ai_generated:
+                    row.whisper_lines_json = row.lines_json
+                    row.whisper_source = row.source
                 row.lines_json = lines_json
                 row.synced = True
                 row.source = source
                 row.ai_generated = False
                 row.instrumental = False
         else:
-            existing_has_synced_provider = False
-            if row is not None and not row.ai_generated and row.synced and not row.instrumental:
+            existing_has_provider = False
+            if row is not None and not row.ai_generated and not row.instrumental:
                 existing_lines = json.loads(row.lines_json)
-                existing_has_synced_provider = isinstance(existing_lines, list) and len(existing_lines) > 0
+                existing_has_provider = any(line.get("text", "").strip() for line in existing_lines)
 
-            if existing_has_synced_provider and row is not None:
+            if existing_has_provider and row is not None:
                 row.whisper_lines_json = lines_json
                 row.whisper_source = source
             elif row is None:

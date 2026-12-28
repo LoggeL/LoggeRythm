@@ -10,7 +10,7 @@ A self-hosted, private Spotify-style music app: a FastAPI backend, a Next.js web
 
 ## Features
 
-- **Playback:** full tracks, a two-level queue (your own picks play before the playlist or radio), crossfade and [DJ transitions](docs/DJ_TRANSITIONS.md), loudness normalization, and synced lyrics from lrclib (Groq transcription as a fallback).
+- **Playback:** full tracks, a two-level queue (your own picks play before the playlist or radio), crossfade and [DJ transitions](docs/DJ_TRANSITIONS.md), loudness normalization, and synced lyrics from LRCLIB with [local, word-timed vocal recognition](docs/VOCAL_RECOGNITION.md).
 - **Discovery:** everything comes from Deezer.
   - Song radio and the weekly mix use Deezer's Track mix.
   - Mood shelves come from Deezer's editorial playlists.
@@ -64,7 +64,9 @@ Tests: `cd api && .venv/bin/python -m unittest discover -s tests`. The OpenAPI c
 | `PUBLIC_APP_URL` | — | Public origin; required for mail and Google OAuth |
 | `SPOTIFY_CLIENT_ID` / `_SECRET` | — | Enables Spotify import |
 | `SPOTIFY_RESOLVE_LIMIT` / `SPOTIFY_IMPORT_JOB_LIMIT` | `200` / `10000` | Track caps for sync resolve and import jobs |
-| `GROQ_API_KEY` / `GROQ_TRANSCRIPTION_MODEL` | — / `whisper-large-v3` | Lyrics fallback via transcription |
+| `KARAOKE_ASR_MODEL` | `/opt/asr/vocals.gguf` in Docker | Local Cohere Transcribe 2 model for lyrics and karaoke |
+| `KARAOKE_LYRICS_SEPARATOR` | `/opt/asr/inst.xml` in Docker | UVR-MDX-NET-Inst_HQ_4 for recognition when no stem exists |
+| `GROQ_API_KEY` | — | Optional translation and prompt mixes |
 | `GROQ_TRANSLATION_MODEL` | `openai/gpt-oss-120b` | Groq chat model for line-by-line lyrics translation (needs `GROQ_API_KEY`) |
 | `GROQ_MIX_MODEL` | `openai/gpt-oss-120b` | Groq chat model for „Mix beschreiben“ (playlist from a free-text description; needs `GROQ_API_KEY`) |
 | `RESEND_API_KEY` / `MAIL_FROM` | — | Outgoing mail |

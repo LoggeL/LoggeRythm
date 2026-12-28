@@ -1,7 +1,7 @@
 """Subprocess worker entry point for on-demand Karaoke song preparation.
 
 Runs heavy ML/DSP work outside the FastAPI API process so PyTorch, BS-RoFormer,
-Whisper, and full-track PCM buffers never bloat or block the web server:
+Cohere, and full-track PCM buffers never bloat or block the web server:
 
     python3 -m app.services.karaoke.worker \\
         --input /path/to/track.mp3 \\
@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.compute_gate import compute_gate
-from app.services.karaoke import KARAOKE_VERSION
+from app.services.karaoke import ASR_SR, KARAOKE_VERSION
 
 # Stage weights across overall progress [0.02 .. 1.0] (downloading owns 0.00 .. 0.02).
 _STAGE_RANGES: dict[str, tuple[float, float]] = {
@@ -119,8 +119,9 @@ def run_pipeline(
     threads: int = 8,
     storage_dir: Path | None = None,
     emitter: _JsonlEmitter,
+    mode: str = "karaoke",
 ) -> Path:
-    """Execute the full Karaoke preparation pipeline and return ``manifest.json`` path."""
+    """Prepare a karaoke session or produce just the vocal transcript."""
     t_total_start = time.perf_counter()
     current_stage = "separating"
 
@@ -133,12 +134,16 @@ def run_pipeline(
         lock_dir = storage_dir if storage_dir is not None else out_dir.parent
 
         with compute_gate(lock_dir=lock_dir, label=f"karaoke:{track_id}", nice_delta=10):
-            # 1. Vocal/instrumental separation (BS-RoFormer via turbo-roformer)
+            # 1. Reuse an existing vocal stem, extract only recognition audio,
+            # or create both playable stems for a full karaoke request.
             current_stage = "separating"
-            from app.services.karaoke.separation import encode_stem_m4a, separate_audio
+            from app.services.karaoke.separation import (
+                decode_stereo_f32,
+                encode_stem_m4a,
+                separate_audio,
+            )
 
             sep_started = time.perf_counter()
-            emitter.progress("separating", 0.0, "Separations-Modell wird geladen...")
 
             def _on_sep_chunk(done: int, total: int) -> None:
                 frac = done / max(1, total)
@@ -155,12 +160,35 @@ def run_pipeline(
                 )
                 emitter.progress("separating", frac, detail, eta_s=eta)
 
-            sep = separate_audio(
-                input_path,
-                overlap=overlap,
-                threads=threads,
-                progress_cb=_on_sep_chunk,
-            )
+            if mode == "vocals":
+                # The isolated AAC stem already exists. No separator, pitch
+                # model or new karaoke assets are needed to read the lyrics.
+                sep = None
+                vocals, sr = decode_stereo_f32(input_path, ASR_SR), ASR_SR
+            elif mode == "lyrics":
+                from app.services.karaoke.lyrics_separation import (
+                    extract_for_recognition,
+                )
+
+                emitter.progress("separating", 0.0, "Gesang wird isoliert...")
+                sep = None
+                vocals = extract_for_recognition(
+                    input_path,
+                    threads=threads,
+                    progress_cb=_on_sep_chunk,
+                )
+                sr = ASR_SR
+            elif mode == "karaoke":
+                emitter.progress("separating", 0.0, "Gesang wird isoliert...")
+                sep = separate_audio(
+                    input_path,
+                    overlap=overlap,
+                    threads=threads,
+                    progress_cb=_on_sep_chunk,
+                )
+                vocals, sr = sep.vocals, sep.mix_sr
+            else:
+                raise ValueError(f"Unknown karaoke worker mode: {mode!r}")
 
             # 2. Vocal-stem transcription / LRC-banded forced alignment (in memory)
             current_stage = "transcribing"
@@ -173,16 +201,24 @@ def run_pipeline(
                 emitter.progress("transcribing", frac, detail)
 
             lyrics_payload = transcribe_vocals(
-                sep.vocals,
-                sep.mix_sr,
-                artist=artist,
-                title=title,
+                vocals,
+                sr,
+                # Lyrics-only requests need actual recognized words, including
+                # when the user explicitly chose AI over the provider's text.
+                artist=artist if mode == "karaoke" else None,
+                title=title if mode == "karaoke" else None,
                 album=album,
-                duration_sec=duration_sec or sep.duration_s,
+                duration_sec=duration_sec or (sep.duration_s if sep is not None else None),
                 threads=threads,
                 progress_cb=_on_tr_progress,
             )
             transcription_s = round(time.perf_counter() - t_tr, 3)
+            if mode != "karaoke":
+                path = out_dir / "lyrics.json"
+                _write_json_atomic(path, lyrics_payload)
+                emitter.complete(path)
+                return path
+            assert sep is not None
 
             # 3. SingStar vocal pitch extraction (in memory, word-aware note segmentation)
             current_stage = "extracting_pitch"
@@ -257,6 +293,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--input", required=True, help="Path to source audio file")
     parser.add_argument("--out-dir", required=True, help="Output directory for stems and JSON artifacts")
     parser.add_argument("--track-id", required=True, help="Track identifier")
+    parser.add_argument("--mode", choices=("karaoke", "lyrics", "vocals"), default="karaoke")
     parser.add_argument("--artist", default=None, help="Track artist for reference lyrics lookup")
     parser.add_argument("--title", default=None, help="Track title for reference lyrics lookup")
     parser.add_argument("--album", default=None, help="Track album for reference lyrics lookup")
@@ -300,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
             threads=args.threads,
             storage_dir=Path(args.storage_dir) if args.storage_dir else None,
             emitter=emitter,
+            mode=args.mode,
         )
         return 0
     except SystemExit:

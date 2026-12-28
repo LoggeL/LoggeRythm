@@ -42,7 +42,7 @@ from app.schemas.track import Track
 from app.services import (
     admin_usage,
     connect_hub,
-    groq,
+    lyrics_jobs,
     party_preload,
     playlist_export,
     radar_preload,
@@ -681,8 +681,10 @@ class AdminUsageTests(unittest.TestCase):
 
             # 6) Lyrics AI transcription
             with (
-                patch.object(groq, "configured", return_value=True),
-                patch.object(groq, "transcribe_file", return_value=[{"t": 0.0, "text": "hi"}]),
+                patch.object(lyrics_jobs, "configured", return_value=True),
+                patch.object(lyrics_jobs, "transcribe_file", return_value=[{
+                    "t": 0.0, "text": "hi", "words": [{"t": 0.0, "end": 0.3, "text": "hi"}],
+                }]),
             ):
                 r_lyr = self.client.get(
                     "/api/lyrics?artist=Tester&title=Track+2007&deezer_id=2007&variant=ai",

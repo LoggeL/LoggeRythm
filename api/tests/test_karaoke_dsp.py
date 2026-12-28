@@ -372,11 +372,8 @@ class TranscriptionAndVadTests(unittest.TestCase):
             regions=[(0.0, 1.0)],
             duration_s=1.0,
         )
-        with (
-            mock.patch.dict(os.environ, {"GROQ_API_KEY": ""}, clear=False),
-            mock.patch.dict(sys.modules, {"faster_whisper": None, "whisper": None}),
-        ):
-            with self.assertRaises(transcription.KaraokeTranscriptionError):
+        with mock.patch.dict(os.environ, {"KARAOKE_ASR_MODEL": "", "GROQ_API_KEY": "unused"}):
+            with self.assertRaisesRegex(transcription.KaraokeTranscriptionError, "KARAOKE_ASR_MODEL"):
                 transcription._run_vocal_asr(packed)
 
     def test_mms_tokens_folds_german_eszett_and_umlauts(self) -> None:
@@ -914,7 +911,7 @@ class TranscriptionAndVadTests(unittest.TestCase):
         ts2 = [w["t"] for w in clean_rewind]
         self.assertEqual(ts2, sorted(ts2))
 
-    def test_plain_lrclib_anchored_with_groq_before_ctc_and_no_double_call(self) -> None:
+    def test_plain_lrclib_anchored_with_local_asr_before_ctc_and_no_double_call(self) -> None:
         sr = transcription.ASR_SR
         wav = np.zeros(16 * sr, dtype=np.float32)
         wav[8 * sr : 14 * sr] = _synth_voice_note(330.0, 6.0, sr=sr, amp=0.5)
@@ -925,7 +922,7 @@ class TranscriptionAndVadTests(unittest.TestCase):
             line_times=None,
             synced=False,
         )
-        groq_words = [
+        local_words = [
             {"text": "Hello", "t": 8.60, "end": 9.00},
             {"text": "shining", "t": 9.05, "end": 9.55},
             {"text": "world", "t": 9.60, "end": 10.10},
@@ -938,27 +935,26 @@ class TranscriptionAndVadTests(unittest.TestCase):
 
         def _fake_ctc(_wav, _mask, _regions, _ref, **kwargs):
             captured_ctc_kwargs.update(kwargs)
-            return None  # force fallback to verify Groq is NOT called a second time!
+            return None  # force fallback to verify ASR is NOT called a second time!
 
         with (
-            mock.patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}, clear=False),
             mock.patch("app.services.karaoke.transcription.fetch_lrclib_reference", return_value=plain_ref),
             mock.patch(
-                "app.services.karaoke.transcription._transcribe_groq_packed", return_value=groq_words
-            ) as mock_groq,
+                "app.services.karaoke.transcription._run_vocal_asr", return_value=(local_words, transcription.ASR_ENGINE)
+            ) as local_asr,
             mock.patch(
                 "app.services.karaoke.transcription._try_ctc_reference_alignment", side_effect=_fake_ctc
             ),
         ):
             res = transcription.transcribe_vocals(wav, sr, artist="Test", title="Song")
 
-        # Groq called ONCE, anchor_times & anchor_ends forwarded to CTC, fallback reused alignment!
-        self.assertEqual(mock_groq.call_count, 1)
+        # ASR called ONCE, anchor_times & anchor_ends forwarded to CTC, fallback reused alignment!
+        self.assertEqual(local_asr.call_count, 1)
         self.assertIsNotNone(captured_ctc_kwargs.get("anchor_times"))
         self.assertIsNotNone(captured_ctc_kwargs.get("anchor_ends"))
         self.assertAlmostEqual(captured_ctc_kwargs["anchor_times"][0], 8.60, delta=0.1)
         self.assertAlmostEqual(captured_ctc_kwargs["anchor_times"][1], 11.20, delta=0.1)
-        self.assertEqual(res["source"], "karaoke-ref-groq")
+        self.assertEqual(res["source"], f"karaoke-ref-{transcription.ASR_ENGINE}")
         self.assertEqual(len(res["lines"]), 2)
 
     def test_sanitize_asr_words_caps_stretched_chorus_skip_and_unmatched_anchors_span_gap(self) -> None:
