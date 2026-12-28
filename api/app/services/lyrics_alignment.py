@@ -168,6 +168,32 @@ def _spread(words: list[str], start: float, end: float) -> list[tuple[float, flo
     return spans
 
 
+def _reserve_missing_spans(timed: list[dict]) -> list[dict]:
+    """Prevent zero-length highlights when the recognizer joins two words.
+
+    Work backwards in the API's centiseconds. A missing word takes up to
+    60 ms from the tail of the preceding word, preserving the next attack.
+    A missing prefix may start slightly before the line, never before zero.
+    If even one tick per word will not fit, report the line as untimed.
+    """
+    starts = [round(w["t"] * 100) for w in timed]
+    ends = [round(w["end"] * 100) for w in timed]
+    first = starts[0]
+    if first == ends[0]:
+        first = max(0, first - min(60, 6 * len(timed)))
+    limit = ends[-1]
+    step = min(6, (limit - first) // len(timed))
+    if step < 1:
+        return []
+    for i in reversed(range(len(timed))):
+        start = max(first + i * step, min(starts[i], limit - step))
+        end = min(limit, max(ends[i], start + step))
+        timed[i]["t"] = start / 100
+        timed[i]["end"] = end / 100
+        limit = start
+    return timed
+
+
 def _time_line(
     words: list[str],
     heard: dict[int, _Heard],
@@ -201,10 +227,13 @@ def _time_line(
         right = min(max(next_start, left), left + needed(words[last + 1 :]))
         spans[last + 1 :] = _spread(words[last + 1 :], left, right)
 
-    return [
+    timed = [
         {"t": round(start, 2), "end": round(end, 2), "text": word}
         for word, (start, end) in zip(words, spans)
     ]
+    if any(w["end"] <= w["t"] for w in timed):
+        return _reserve_missing_spans(timed)
+    return timed
 
 
 def align_words(
@@ -239,10 +268,11 @@ def align_words(
             words = _time_line(
                 texts[number], heard, float(line["t"]), _next_start(lines, number)
             )
-            result.append({**line, "words": words})
-            aligned += 1
-        else:
-            result.append(dict(line))
+            if words:
+                result.append({**line, "words": words})
+                aligned += 1
+                continue
+        result.append(dict(line))
     return result, {
         "aligned_lines": aligned,
         "text_lines": sum(1 for words in texts if words),

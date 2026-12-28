@@ -50,6 +50,30 @@ class AlignWordsTests(unittest.TestCase):
         self.assertGreater(timed[5][2], 4.4)
         self.assertLessEqual(timed[5][2], 9.0)
 
+    def test_touching_anchors_give_in_between_words_visible_time(self) -> None:
+        line = {"t": 1.0, "text": "first a b last"}
+        result, _ = align_words(
+            [line], heard(("first", 1.0, 1.48), ("last", 1.48, 1.7))
+        )
+        self.assertEqual(words(result[0]), [
+            ("first", 1.0, 1.36), ("a", 1.36, 1.42),
+            ("b", 1.42, 1.48), ("last", 1.48, 1.7),
+        ])
+
+    def test_missing_first_and_last_word_fit_at_start_and_late_line_end(self) -> None:
+        lines = [{"t": 0.0, "text": "a test"}, {"t": 1.0, "text": "two more"},
+                 {"t": 1.3, "text": ""}]
+        result, _ = align_words(lines, heard(("test", 0.0, 0.4), ("two", 1.1, 1.34)))
+        self.assertEqual(words(result[0]), [("a", 0.0, 0.06), ("test", 0.06, 0.4)])
+        self.assertEqual(words(result[1]), [("two", 1.1, 1.28), ("more", 1.28, 1.34)])
+        self.assertEqual([r["t"] for r in result], [0.0, 1.0, 1.3])
+
+    def test_physically_impossible_interpolation_is_only_line_timed(self) -> None:
+        line = {"t": 0.0, "text": "a test"}
+        result, stats = align_words([line], heard(("test", 0.0, 0.01)))
+        self.assertEqual(result, [line])
+        self.assertEqual(stats, {"aligned_lines": 0, "text_lines": 1})
+
     def test_a_barely_heard_line_stays_line_timed(self) -> None:
         result, alignment = align_words(
             [{"t": 1.0, "text": "completely different screamed words"},
