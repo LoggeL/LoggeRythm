@@ -71,3 +71,21 @@ test("a failed retry still rejects with its cause instead of reporting recovery"
   assert.deepEqual(deck.calls, ["load", "play"]);
   assert.equal(deck.paused, true);
 });
+
+test("only an active local listener can own a media retry or auto-skip", async () => {
+  const { wantsLocalPlayback } = await import("../src/lib/mediaPlayback.ts");
+  const playing = { isPlaying: true, suppressLocalAudio: false, karaokeAudioOwned: false, awaitingAutoRadio: false };
+  assert.equal(wantsLocalPlayback(playing), true);
+  for (const key of Object.keys(playing)) {
+    assert.equal(wantsLocalPlayback({ ...playing, [key]: !playing[key] }), false, key);
+  }
+});
+
+test("stream failure explains the provider or media problem without exposing raw diagnostics", async () => {
+  const { playbackFailureMessage } = await import("../src/lib/mediaPlayback.ts");
+  assert.match(playbackFailureMessage(404, 4), /nicht verfügbar/);
+  assert.match(playbackFailureMessage(503, 4), /Musikdienst/);
+  assert.match(playbackFailureMessage(0), /Internet/);
+  assert.match(playbackFailureMessage(200, 3), /Audiodatei/);
+  assert.match(playbackFailureMessage(429), /Minuten/);
+});

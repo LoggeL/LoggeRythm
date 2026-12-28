@@ -250,7 +250,6 @@ export default function PlaylistActions({
           type="button"
           onClick={onManageCollaborators}
           data-shared={isCollaborative || isCollaborator}
-          aria-label={isOwner ? (isCollaborative ? "Mitwirkende verwalten" : "Mitwirkende einladen") : "Mitwirkende anzeigen"}
           title={isOwner ? "Mitwirkende & Einladungen" : "Mitwirkende"}
           className={`action-secondary h-11 min-h-0 px-3.5 text-sm ${styles.collaborators} ${
             isCollaborative
@@ -270,6 +269,9 @@ export default function PlaylistActions({
               : isOwner
                 ? "Einladen"
                 : "Mitwirkende"}
+            <span className="sr-only">
+              {isCollaborative ? (isOwner ? " Mitwirkende verwalten" : " Mitwirkende anzeigen") : isOwner ? " zur Playlist" : " anzeigen"}
+            </span>
           </span>
         </button>
       )}

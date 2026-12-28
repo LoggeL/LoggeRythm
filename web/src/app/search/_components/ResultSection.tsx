@@ -23,7 +23,7 @@ export default function ResultSection({
         <div className="section-heading">
           <h2>{label}</h2>
           {onShowAll && (
-            <button type="button" className="section-link max-sm:min-h-11" aria-label={`Alle ${label} anzeigen`} onClick={onShowAll}>
+            <button type="button" className="section-link max-sm:min-h-11" aria-label={`Alle anzeigen (${label})`} onClick={onShowAll}>
               Alle anzeigen
             </button>
           )}

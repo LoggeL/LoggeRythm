@@ -32,7 +32,7 @@ export default function CollectionTracks({
 }) {
   const [visible, setVisible] = useState(PAGE_SIZE);
   return (
-    <section className={styles.tracks} data-notes={noteLabel !== undefined} aria-label={title ?? "Titel"}>
+    <section className={styles.tracks} aria-label={title ?? "Titel"}>
       {title && (
         <div className={styles.trackHeading}>
           <h2>{title}</h2>

@@ -20,7 +20,7 @@ export default function TrackResults({
   const shown = limit === undefined ? tracks : tracks.slice(0, limit);
   const plays = useTrackPlays(shown);
   return (
-    <div className="flex flex-col">
+    <div className="@container/tracks flex min-w-0 flex-col">
       {shown.map((track, index) => (
         <div key={track.id} onClickCapture={onActivate} onAuxClickCapture={onActivate}>
           <TrackRow track={track} index={index} showPopularity plays={plays[String(track.id)]} onPlay={() => onPlay(index)} />

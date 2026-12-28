@@ -19,12 +19,15 @@ export function useDialogFocus(open: boolean, ref: RefObject<HTMLElement | null>
 
     const focusable = () =>
       Array.from(panel.querySelectorAll<HTMLElement>(focusableSelector)).filter(
-        (element) => element.tabIndex >= 0 && element.getClientRects().length > 0,
+        (element) => element.tabIndex >= 0 && !element.matches(":disabled") &&
+          !element.closest('[inert], [aria-hidden="true"]') &&
+          element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible",
       );
-    (panel.querySelector<HTMLElement>("[data-dialog-autofocus]") ?? focusable()[0] ?? panel).focus();
+    const initial = focusable();
+    (initial.find((el) => el.hasAttribute("data-dialog-autofocus")) ?? initial[0] ?? panel).focus();
 
     function onKey(event: KeyboardEvent) {
-      if (openDialogs.at(-1) !== token) return;
+      if (openDialogs.at(-1) !== token || event.defaultPrevented || event.isComposing) return;
       if (event.key === "Escape" && canClose) {
         event.preventDefault();
         event.stopPropagation();
@@ -38,7 +41,7 @@ export function useDialogFocus(open: boolean, ref: RefObject<HTMLElement | null>
       if (!first || !last) {
         event.preventDefault();
         panel.focus();
-      } else if (!panel.contains(document.activeElement)) {
+      } else if (document.activeElement === panel || !panel.contains(document.activeElement)) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus();
       } else if (event.shiftKey && document.activeElement === first) {

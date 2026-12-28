@@ -33,7 +33,7 @@ import { useTrackAudioMeta } from "@/hooks/useTrackAudioMeta";
 import { useAudioEffectsStore } from "@/store/audioEffects";
 import { useDownloadedTracks } from "@/store/downloads";
 import { calculateLoudnessGain, loudnessMetadataFromTrack } from "@/lib/loudness";
-import { playWithMediaRecovery } from "@/lib/mediaPlayback";
+import { playbackFailureMessage, playWithMediaRecovery, wantsLocalPlayback } from "@/lib/mediaPlayback";
 import {
   registerLivePlaybackClock,
   registerLiveTransitionClock,
@@ -52,42 +52,19 @@ const MEDIA_ERROR_LABELS: Record<number, string> = {
   4: "Quelle nicht unterstützt",
 };
 
-/**
- * Build a human-readable reason for a failed stream: the ``<audio>`` MediaError
- * plus the backend's actual response (HTTP status + ``detail``), so the UI can
- * show *why* a title failed instead of a bare generic message.
- */
-async function describeStreamFailure(
-  url: string,
-  mediaErr: MediaError | null,
-): Promise<string> {
-  const parts: string[] = [];
-  if (mediaErr) {
-    parts.push(MEDIA_ERROR_LABELS[mediaErr.code] || `MediaError ${mediaErr.code}`);
-    if (mediaErr.message) parts.push(mediaErr.message);
+// Keep transport diagnostics in the console. Only a short, actionable
+// explanation belongs in the player, even if an upstream sends a traceback.
+async function describeStreamFailure(url: string, mediaErr: MediaError | null, signal: AbortSignal): Promise<string> {
+  try {
+    const response = await fetch(url, { headers: { Range: "bytes=0-1" }, signal });
+    if (!response.ok) console.error("[player] stream returned", response.status, mediaErr);
+    await response.body?.cancel();
+    return playbackFailureMessage(response.status, mediaErr?.code);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    console.error("[player] stream status probe failed", error);
+    return playbackFailureMessage(0, mediaErr?.code);
   }
-  if (url) {
-    try {
-      const res = await fetch(url, { headers: { Range: "bytes=0-1" } });
-      if (!res.ok) {
-        let body = "";
-        try {
-          const j = await res.clone().json();
-          body = j?.detail ?? JSON.stringify(j);
-        } catch {
-          try {
-            body = await res.text();
-          } catch {
-            /* ignore */
-          }
-        }
-        parts.push(`Server ${res.status}${body ? `: ${String(body).slice(0, 200)}` : ""}`);
-      }
-    } catch (err) {
-      parts.push(`Netzwerk: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-  return parts.join(" · ") || "Unbekannter Fehler";
 }
 
 type DeckIndex = 0 | 1;
@@ -215,7 +192,10 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
   // Auto-skip a failed track after a short grace period so a single dead
   // source doesn't stall the whole queue.
   const errorSkipTimer = useRef<number | null>(null);
+  const failureProbe = useRef<AbortController | null>(null);
   const clearErrorSkip = useCallback(() => {
+    failureProbe.current?.abort();
+    failureProbe.current = null;
     if (errorSkipTimer.current !== null) {
       clearTimeout(errorSkipTimer.current);
       errorSkipTimer.current = null;
@@ -322,8 +302,13 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       ) {
         return;
       }
-      const detail = reason instanceof Error ? reason.message : String(reason);
-      const message = `Wiedergabe konnte nicht gestartet werden: ${detail}`;
+      // The media error event owns the retry budget. A simultaneous rejection
+      // of play() must not pause the store between the attempts.
+      if (el.error && reason instanceof DOMException &&
+        (reason.name === "NotSupportedError" || reason.name === "AbortError")) return;
+      const message = reason instanceof DOMException && reason.name === "NotAllowedError"
+        ? "Tippe auf Abspielen, um die Wiedergabe zu starten."
+        : "Wiedergabe konnte nicht gestartet werden. Versuch es erneut.";
       console.error(`[player] play() rejected for track ${expectedId}`, reason);
       state.pause();
       state._setError(message);
@@ -473,6 +458,14 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       releaseMedia(idle);
     }
   }, [suppressLocalAudio, activeIdx, trackId, nextTrackId, preferredQuality, trackLoudnessGain, cancelCrossfade, clearErrorRetry, clearErrorSkip]);
+
+  // Invalidate pending skips and diagnostics even if the song stays selected.
+  useEffect(() => {
+    if (!isPlaying || suppressLocalAudio || karaokeAudioOwned || awaitingAutoRadio) {
+      clearErrorRetry();
+      clearErrorSkip();
+    }
+  }, [isPlaying, suppressLocalAudio, karaokeAudioOwned, awaitingAutoRadio, clearErrorRetry, clearErrorSkip]);
 
   // Reflect play/pause on the active deck.
   useEffect(() => {
@@ -1170,7 +1163,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     idx: DeckIndex,
     e: SyntheticEvent<HTMLAudioElement>,
   ) => {
-    if (deckOwnsCurrentTrack(idx, e.currentTarget)) _setBuffering(true);
+    if (deckOwnsCurrentTrack(idx, e.currentTarget) && wantsLocalPlayback(usePlayerStore.getState())) _setBuffering(true);
   };
   const handlePlaying = (
     idx: DeckIndex,
@@ -1221,7 +1214,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         console.error(
           `[player] crossfade media error for track ${run.incomingId}: ${detail}`,
         );
-        toast.error(`Übergang zum nächsten Titel fehlgeschlagen: ${detail}`);
+        toast.error("Der Übergang zum nächsten Titel ist fehlgeschlagen.");
         const outgoingEnded = run.outgoing.ended;
         cancelCrossfade();
         if (outgoingEnded) _onEnded();
@@ -1237,6 +1230,12 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     const mediaErr = el.error;
     const id = el.dataset.trackId || "";
     if (!deckOwnsCurrentTrack(idx, el)) return;
+
+    if (!wantsLocalPlayback(usePlayerStore.getState())) {
+      // Keep el.error so an explicit Play can reload this same source.
+      console.debug("[player] paused deck could not prime track", id, mediaErr);
+      return;
+    }
 
     // First failures are often transient (the backend answers 500 while it
     // is still fetching/transcoding the title). Reload a couple of times
@@ -1254,7 +1253,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         errorRetryTimer.current = null;
         const state = usePlayerStore.getState();
         const cur = currentTrack(state);
-        if (activeIdxRef.current !== idx || String(cur?.id ?? "") !== id) return;
+        if (!wantsLocalPlayback(state) || activeIdxRef.current !== idx || String(cur?.id ?? "") !== id) return;
         // Mid-song failures resume where they broke off instead of at 0:00.
         const resumeAt = el.currentTime;
         pendingRetrySeekCancel.current?.();
@@ -1309,36 +1308,29 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       return;
     }
 
-    // Retries exhausted — now fail loudly.
-    _setError("Titel konnte nicht geladen werden.");
-    // Auto-skip after 5s so one dead source doesn't block the queue. Only
-    // fire if we're still stuck on this same failed track.
     clearErrorSkip();
+    _setError(playbackFailureMessage(null, mediaErr?.code));
+    const probe = new AbortController();
+    failureProbe.current = probe;
+    const stillFailed = () => !probe.signal.aborted && deckOwnsCurrentTrack(idx, el) &&
+      el.dataset.trackId === id && el.error && wantsLocalPlayback(usePlayerStore.getState());
     errorSkipTimer.current = window.setTimeout(() => {
       errorSkipTimer.current = null;
-      const cur = currentTrack(usePlayerStore.getState());
-      if (activeIdxRef.current === idx && String(cur?.id ?? "") === id && el.error) {
+      const skip = stillFailed();
+      clearErrorSkip();
+      if (skip) {
         toast.info("Titel übersprungen.");
         next();
       }
     }, 5000);
-    // Probe the backend for the real reason so the UI shows *why* it failed
-    // (HTTP status + detail / decode error) instead of a bare message.
-    describeStreamFailure(id ? streamUrl(id) : el.currentSrc, mediaErr).then(
-      (detail) => {
-        // Only surface the probe result if this deck is still the active one,
-        // still on the same track AND still broken — playback may have
-        // recovered while the probe was in flight, and a scary toast over a
-        // playing song is worse than no detail at all.
-        if (
-          deckOwnsCurrentTrack(idx, el) &&
-          el.dataset.trackId === id &&
-          el.error
-        ) {
-          const msg = `Titel konnte nicht geladen werden — ${detail}`;
-          _setError(msg);
-          toastUnlessInline(msg);
-        }
+    void describeStreamFailure(el.currentSrc || el.src, mediaErr, probe.signal).then(
+      (message) => {
+        if (!stillFailed()) return;
+        _setError(message);
+        toastUnlessInline(message);
+      },
+      (error: unknown) => {
+        if (!probe.signal.aborted) throw error;
       },
     );
   };

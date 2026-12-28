@@ -59,9 +59,10 @@ export default function TopBar() {
               type="button"
               onClick={() => window.dispatchEvent(new Event("open-command-palette"))}
               title="Schnellsuche (⌘ K / Strg K)"
-              aria-label="Schnellsuche öffnen"
-              className="hidden shrink-0 rounded-[5px] border border-border px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-subtle transition-colors hover:text-foreground sm:block"
+              aria-keyshortcuts="Meta+K Control+K"
+              className="hidden min-h-6 shrink-0 rounded-[5px] border border-border px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-subtle transition-colors hover:text-foreground sm:block"
             >
+              <span className="sr-only">Schnellsuche öffnen </span>
               ⌘K
             </button>
           }
@@ -107,7 +108,6 @@ function AccountPill({
       <Link
         href={profileHref}
         transitionTypes={NAV_LATERAL}
-        aria-label="Mein Profil"
         aria-current={profileActive ? "page" : undefined}
         title={me.display_name}
         className={`flex min-h-8 items-center gap-2 rounded-full py-0.5 pl-0.5 pr-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:pr-3 ${
@@ -126,6 +126,7 @@ function AccountPill({
         <span className="hidden max-w-[130px] truncate text-[13px] font-semibold tracking-tight sm:inline sm:max-w-[160px]">
           {me.display_name}
         </span>
+        <span className="sr-only"> Mein Profil</span>
       </Link>
 
       <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-hairline" />

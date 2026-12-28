@@ -23,8 +23,8 @@ function KpiCard({
 }) {
   return (
     <div className="surface-card flex min-w-0 flex-col justify-between gap-2.5 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <dt className="label-mono truncate">{label}</dt>
+      <dt className="flex items-center justify-between gap-2">
+        <span className="label-mono [overflow-wrap:anywhere]">{label}</span>
         {accentDot && (
           <span
             aria-hidden="true"
@@ -35,7 +35,7 @@ function KpiCard({
             }`}
           />
         )}
-      </div>
+      </dt>
       <dd className="min-w-0">
         <p className="font-display text-[clamp(1.65rem,3vw,2.25rem)] font-extrabold leading-none tracking-[-0.04em] tabular-nums text-foreground [overflow-wrap:anywhere]">
           {value}
@@ -166,41 +166,41 @@ export default function UsageOverviewKpis({
         </div>
 
         <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="flex items-start gap-2.5">
-            <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-accent" />
-            <div className="min-w-0">
-              <dt className="label-mono">Exklusiv (1 Nutzer)</dt>
-              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
-                {formatBytes(storage.exclusive_audio_bytes)}{" "}
-                <span className="font-normal text-muted">
-                  ({formatCount(storage.exclusive_audio_tracks)} Titel · {Math.round(shares.exclusivePct)} %)
-                </span>
-              </dd>
-            </div>
+          <div className="grid min-w-0 grid-cols-[auto_1fr] gap-x-2.5">
+            <dt className="label-mono col-span-2 grid grid-cols-subgrid">
+              <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-accent" />
+              <span>Exklusiv (1 Nutzer)</span>
+            </dt>
+            <dd className="col-start-2 mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+              {formatBytes(storage.exclusive_audio_bytes)}{" "}
+              <span className="font-normal text-muted">
+                ({formatCount(storage.exclusive_audio_tracks)} Titel · {Math.round(shares.exclusivePct)} %)
+              </span>
+            </dd>
           </div>
-          <div className="flex items-start gap-2.5">
-            <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-foreground/55" />
-            <div className="min-w-0">
-              <dt className="label-mono">Geteilt (≥ 2 Nutzer)</dt>
-              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
-                {formatBytes(storage.shared_audio_bytes)}{" "}
-                <span className="font-normal text-muted">
-                  ({formatCount(storage.shared_audio_tracks)} Titel · {Math.round(shares.sharedPct)} %)
-                </span>
-              </dd>
-            </div>
+          <div className="grid min-w-0 grid-cols-[auto_1fr] gap-x-2.5">
+            <dt className="label-mono col-span-2 grid grid-cols-subgrid">
+              <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-foreground/55" />
+              <span>Geteilt (≥ 2 Nutzer)</span>
+            </dt>
+            <dd className="col-start-2 mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+              {formatBytes(storage.shared_audio_bytes)}{" "}
+              <span className="font-normal text-muted">
+                ({formatCount(storage.shared_audio_tracks)} Titel · {Math.round(shares.sharedPct)} %)
+              </span>
+            </dd>
           </div>
-          <div className="flex items-start gap-2.5">
-            <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-white/20" />
-            <div className="min-w-0">
-              <dt className="label-mono">Unzugeordnet</dt>
-              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
-                {formatBytes(storage.unattributed_audio_bytes)}{" "}
-                <span className="font-normal text-muted">
-                  ({formatCount(storage.unattributed_audio_tracks)} Titel · {Math.round(shares.unattributedPct)} %)
-                </span>
-              </dd>
-            </div>
+          <div className="grid min-w-0 grid-cols-[auto_1fr] gap-x-2.5">
+            <dt className="label-mono col-span-2 grid grid-cols-subgrid">
+              <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-white/20" />
+              <span>Unzugeordnet</span>
+            </dt>
+            <dd className="col-start-2 mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+              {formatBytes(storage.unattributed_audio_bytes)}{" "}
+              <span className="font-normal text-muted">
+                ({formatCount(storage.unattributed_audio_tracks)} Titel · {Math.round(shares.unattributedPct)} %)
+              </span>
+            </dd>
           </div>
         </dl>
 

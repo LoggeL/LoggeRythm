@@ -1,5 +1,5 @@
-/* Shared geometry of track rows and their column header.
-   Phone: [title | actions]. From 640px: [# | title | (album) | actions]. */
+/* The same list can occupy a whole page or a narrow column beside the top
+   result. Add columns only when this list has space for both title and actions. */
 .row,
 .header {
   --trail-handle: 0rem;
@@ -81,7 +81,7 @@
   }
 }
 
-/* Phone: the play button is stretched invisibly over the whole row, so a tap
+/* Compact list: the play button is stretched invisibly over the whole row, so a tap
    anywhere plays. Actions and the title/artist links sit above it. */
 .index {
   display: contents;
@@ -165,7 +165,7 @@
   cursor: grabbing;
 }
 
-@media (min-width: 640px) {
+@container tracks (min-width: 30rem) {
   .row,
   .header {
     grid-template-columns: 2.25rem minmax(0, 1fr) var(--trail);
@@ -245,7 +245,7 @@
   }
 }
 
-@media (min-width: 768px) {
+@container tracks (min-width: 40rem) {
   .row[data-album="true"],
   .header[data-album="true"] {
     grid-template-columns: 2.25rem minmax(0, 5fr) minmax(0, 3fr) var(--trail);
@@ -257,7 +257,7 @@
   }
 }
 
-@media (min-width: 1024px) {
+@container tracks (min-width: 48rem) {
   .row[data-popularity="true"],
   .header[data-popularity="true"] {
     --trail-popularity: 5.25rem;
@@ -271,7 +271,7 @@
 /* The note column follows the list's own width, not the viewport, because the
    sidebar and queue take a varying share of the window. The list must sit in
    a size container (see CollectionTracks); without one the note stays a line. */
-@container (min-width: 56rem) {
+@container tracks (min-width: 56rem) {
   .row[data-note="true"],
   .header[data-note="true"] {
     grid-template-columns: 2.25rem minmax(0, 5fr) minmax(0, 3fr) var(--trail);
@@ -298,7 +298,7 @@
     opacity: 1;
   }
 
-  @media (min-width: 640px) {
+  @container tracks (min-width: 30rem) {
     .play {
       opacity: 1;
     }

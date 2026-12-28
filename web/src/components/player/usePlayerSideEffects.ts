@@ -407,8 +407,9 @@ const INTERACTIVE_TARGETS =
 function usePlayerShortcuts() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement | null;
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || el?.closest(INTERACTIVE_TARGETS)) {
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey ||
+          (e.target instanceof Element && e.target.closest(INTERACTIVE_TARGETS)) ||
+          document.querySelector('[aria-modal="true"]:not([data-player-hotkeys])')) {
         return;
       }
       const s = usePlayerStore.getState();

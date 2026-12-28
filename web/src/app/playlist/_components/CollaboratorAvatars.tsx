@@ -88,10 +88,10 @@ export default function CollaboratorAvatars({
         type="button"
         onClick={onClick}
         title={title}
-        aria-label={`Mitwirkende anzeigen (${title})`}
         className="inline-flex items-center gap-2 rounded-full pr-1.5 align-middle transition-opacity hover:opacity-85"
       >
         {stack}
+        <span className="sr-only"> Mitwirkende anzeigen ({title})</span>
       </button>
     );
   }

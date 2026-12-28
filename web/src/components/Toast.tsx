@@ -22,6 +22,7 @@ export default function Toaster() {
 
   return (
     <div
+      role="region"
       aria-label="Benachrichtigungen"
       className="pointer-events-none fixed inset-x-3 bottom-[calc(9.75rem+var(--toast-lift)+env(safe-area-inset-bottom))] z-[130] flex flex-col items-center gap-1.5 [--toast-lift:0rem] lg:inset-x-auto lg:bottom-[calc(7rem+var(--toast-lift))] lg:right-5 lg:items-end [body:has([data-install-hint])_&]:[--toast-lift:4.25rem]"
     >

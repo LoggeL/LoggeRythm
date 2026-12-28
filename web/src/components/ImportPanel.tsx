@@ -298,7 +298,7 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
       {result.tracks.length === 0 ? (
         <EmptyState title="Keiner dieser Titel ist über Deezer verfügbar">Prüfe den Link oder versuche es mit einer anderen Playlist.</EmptyState>
       ) : (
-        <div className="flex flex-col">
+        <div className="@container/tracks flex min-w-0 flex-col">
           {result.tracks.slice(0, visible).map((track, i) => (
             <TrackRow key={track.id} track={track} index={i} onPlay={() => playQueue(result.tracks, i, result.name)} />
           ))}

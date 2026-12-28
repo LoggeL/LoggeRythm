@@ -128,7 +128,7 @@ function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => vo
       <PwaBanner />
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-background px-4 py-3 sm:px-6 lg:px-10">
         <div className="flex items-center gap-2.5">
-          <Logo size={26} />
+          <Logo size={26} decorative />
           <Wordmark />
           <span className="label-mono rounded-full border border-hairline bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-success">
             Offline-Modus

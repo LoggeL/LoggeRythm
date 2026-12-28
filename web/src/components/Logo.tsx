@@ -2,6 +2,7 @@
 
 type LogoProps = {
   size?: number;
+  decorative?: boolean;
   className?: string;
 };
 
@@ -12,12 +13,12 @@ type LogoProps = {
  * The source SVG in /public has a transparent background, so it sits on dark
  * panels, fullscreen overlays and the auth screen.
  */
-export default function Logo({ size = 28, className }: LogoProps) {
+export default function Logo({ size = 28, className, decorative = false }: LogoProps) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src="/Logo.svg"
-      alt="LoggeRythm"
+      alt={decorative ? "" : "LoggeRythm"}
       width={size}
       height={size}
       className={className}

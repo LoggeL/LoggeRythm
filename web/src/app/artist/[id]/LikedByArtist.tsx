@@ -66,7 +66,7 @@ export default function LikedByArtist({ artistId, artistName }: { artistId: stri
       <QueryError label="Deine Lieblingssongs" query={likes} className={liked.length > 0 && expanded ? "mb-4" : ""} />
       {liked.length > 0 && (
         // The list element stays mounted for `aria-controls`; rows render only when expanded.
-        <div id={LIST_ID} hidden={!expanded}>
+        <div id={LIST_ID} className="@container/tracks" hidden={!expanded}>
           {expanded && (
             <>
               <TrackListHeader />

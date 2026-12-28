@@ -67,7 +67,7 @@ function PrimaryNav() {
   return (
     <nav aria-label="Hauptnavigation" className="flex flex-col px-3">
       <Link href="/" transitionTypes={NAV_LATERAL} className="mb-5 flex items-center gap-2.5 px-2 pt-5 transition-opacity hover:opacity-80">
-        <Logo size={30} />
+        <Logo size={30} decorative />
         <Wordmark />
       </Link>
       {NAV_ITEMS.filter((item) => !item.mobileOnly).map((item) => {

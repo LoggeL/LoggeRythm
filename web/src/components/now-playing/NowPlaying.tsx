@@ -133,6 +133,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
       role="dialog"
       aria-modal="true"
       aria-label="Vollbildplayer"
+      data-player-hotkeys
       data-night={night ? "true" : undefined}
       data-party={partyMode ? "true" : undefined}
       data-idle={idle ? "true" : undefined}

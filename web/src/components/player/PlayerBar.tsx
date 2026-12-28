@@ -460,7 +460,7 @@ function MiniPlayer({
       {transitionDisplay.phase !== "idle" ? (
         <MobileTransitionSummary display={transitionDisplay} onOpenNowPlaying={openNowPlaying} />
       ) : (
-        <button type="button" onClick={openNowPlaying} aria-label={`${track.title}: Jetzt läuft öffnen`} className="flex min-w-0 flex-1 items-center text-left">
+        <button type="button" onClick={openNowPlaying} className="flex min-w-0 flex-1 items-center text-left">
           <TrackSwap slot={slot} item={track} className="flex-1">
             {(shown) => (
               <span className="flex min-w-0 items-center gap-3">
@@ -474,6 +474,7 @@ function MiniPlayer({
               </span>
             )}
           </TrackSwap>
+          <span className="sr-only"> Jetzt läuft öffnen</span>
         </button>
       )}
       {!offlineOnly && <DeviceSelectorTrigger compact />}

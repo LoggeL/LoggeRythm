@@ -171,6 +171,8 @@ async function checkPlayback(context) {
   }, queue);
   const silence = silentWave(30);
   const attempts = [];
+  let outage = true;
+  const failedStreams = [];
   await page.route("**/api/me/plays", (route) => route.fulfill({ status: 204 }));
   await page.route("**/api/tracks/**", (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
@@ -179,6 +181,10 @@ async function checkPlayback(context) {
       return route.abort("failed");
     }
     if (pathname.endsWith("/stream")) {
+      if (outage) {
+        failedStreams.push(pathname);
+        return route.fulfill({ status: 503, json: { detail: diagnostic } });
+      }
       const start = route.request().headers().range?.match(/^bytes=(\d+)-/);
       const offset = start ? Number(start[1]) : 0;
       return route.fulfill({
@@ -199,10 +205,35 @@ async function checkPlayback(context) {
   const hint = page.locator('[data-queue-index="1"] [data-preload-hint]');
   await page.locator('[data-queue-index="1"]').waitFor();
   assert.equal(attempts.length, 0);
+  const first = page.locator('audio[data-track-id="6001"]');
+  await page.waitForFunction(() => document.querySelector('audio[data-track-id="6001"]')?.error);
+  await page.waitForTimeout(1750); // Cross the first automatic retry deadline.
+  assert.deepEqual(failedStreams, ["/api/tracks/6001/stream"]);
+  const play = player.getByRole("button", { name: "Abspielen", exact: true });
+  await play.click();
+  await page.waitForFunction(() => document.querySelector('audio[data-track-id="6001"]')?.error);
+  await player.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.waitForTimeout(1750);
+  assert.deepEqual(failedStreams, Array(2).fill("/api/tracks/6001/stream"));
+  assert.equal(await play.locator(".animate-spin").count(), 0);
+  assert.equal(await page.locator("[data-player-error]").count(), 0);
+  assert.doesNotMatch(await page.locator("body").innerText(), /HTTPSConnectionPool/);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Shift+/");
+  const dialog = page.getByRole("dialog", { name: "Tastenkürzel" });
+  await dialog.focus();
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await dialog.evaluate((el) => el.contains(document.activeElement)));
+  await dialog.focus();
+  await page.keyboard.press("/");
+  assert.ok(await dialog.evaluate((el) => el.contains(document.activeElement)));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  console.log("PASS paused stream failure, cancelled retry and modal keyboard isolation");
+  outage = false;
   await player.getByRole("button", { name: "Abspielen", exact: true }).click();
   await hint.waitFor();
   assert.deepEqual(attempts, Array(2).fill(["/api/tracks/6003/preload", "high"]));
-  const first = page.locator('audio[data-track-id="6001"]');
   assert.ok(await first.evaluate((el) => !el.paused && el.currentTime > 2));
   assert.equal(await page.locator("[data-preload-hint]").count(), 1, "duplicate queue rows must not show the issue twice");
   assert.equal(await page.locator("[data-player-error]").count(), 0);

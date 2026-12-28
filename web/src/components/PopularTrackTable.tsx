@@ -20,7 +20,7 @@ export default function PopularTrackTable({
   const plays = useTrackPlays(showPlays ? tracks : []);
 
   return (
-    <div>
+    <div className="@container/tracks">
       <TrackListHeader showPopularity={showPlays} />
       {tracks.map((track, index) => (
         <TrackRow

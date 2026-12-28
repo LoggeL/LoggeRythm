@@ -18,7 +18,7 @@ export default function LibraryResults({
   onActivate: (event: MouseEvent<HTMLDivElement>) => void;
 }) {
   return (
-    <div className="flex flex-col">
+    <div className="@container/tracks flex min-w-0 flex-col">
       {tracks.map((track, index) => (
         <div key={track.id} onClickCapture={onActivate} onAuxClickCapture={onActivate}>
           <TrackRow track={track} index={index} onPlay={() => onPlay(index)} />

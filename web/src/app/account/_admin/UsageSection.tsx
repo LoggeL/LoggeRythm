@@ -211,13 +211,14 @@ export default function UsageSection() {
             onClick={() => setSortDir((current) => (current === "desc" ? "asc" : "desc"))}
             aria-label={
               sortDir === "desc"
-                ? "Absteigend sortiert — aufsteigend sortieren"
-                : "Aufsteigend sortiert — absteigend sortieren"
+                ? "Absteigend sortiert, aufsteigend sortieren"
+                : "Aufsteigend sortiert, absteigend sortieren"
             }
             title={sortDir === "desc" ? "Absteigend" : "Aufsteigend"}
             className="action-secondary min-h-10 px-3 font-mono text-xs"
           >
-            {sortDir === "desc" ? "↓ Abst." : "↑ Aufst."}
+            <span aria-hidden>{sortDir === "desc" ? "↓" : "↑"}</span>
+            {sortDir === "desc" ? "Absteigend" : "Aufsteigend"}
           </button>
         </div>
       </section>

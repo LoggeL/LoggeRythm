@@ -92,7 +92,9 @@ function TrackRow({
     else playTrack(track);
   }
 
-  function handlePlay() {
+  function handlePlay(event?: MouseEvent<HTMLButtonElement>) {
+    // A double-click on the row-wide play button must not pause it again.
+    if (event && event.detail > 1) return;
     if (isCurrent) toggle();
     else start();
   }

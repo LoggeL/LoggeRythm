@@ -839,7 +839,7 @@ test("Sidebar and TopBar keep primary navigation free of admin shortcuts even fo
   assert.doesNotMatch(topBarHtml, /href="\/inbox"/);
   assert.doesNotMatch(topBarHtml, /aria-haspopup="menu"/);
   assert.match(topBarHtml, /aria-label="Profil und Konto"/);
-  assert.match(topBarHtml, /aria-label="Mein Profil"[^>]*href="\/users\/1"/);
+  assert.match(topBarHtml, /href="\/users\/1"[^>]*>.*>Admin<.*> Mein Profil<\/span><\/a>/);
   assert.match(topBarHtml, /aria-label="Konto"[^>]*href="\/account"/);
 });
 
@@ -849,14 +849,14 @@ test("TopBar segmented Profile & Account pill highlights the active route and st
 
   fixture.pathname = "/users/7";
   const onProfileHtml = renderToStaticMarkup(createElement(TopBar));
-  assert.match(onProfileHtml, /aria-label="Mein Profil"[^>]*aria-current="page"[^>]*href="\/users\/7"/);
+  assert.match(onProfileHtml, /aria-current="page"[^>]*href="\/users\/7"[^>]*>.*>Jo<.*> Mein Profil<\/span><\/a>/);
   assert.doesNotMatch(onProfileHtml, /aria-label="Konto"[^>]*aria-current="page"/);
   assert.doesNotMatch(onProfileHtml, /Gesendet an dich|\/inbox/);
 
   fixture.pathname = "/account";
   const onAccountHtml = renderToStaticMarkup(createElement(TopBar));
   assert.match(onAccountHtml, /aria-label="Konto"[^>]*aria-current="page"[^>]*href="\/account"/);
-  assert.doesNotMatch(onAccountHtml, /aria-label="Mein Profil"[^>]*aria-current="page"/);
+  assert.doesNotMatch(onAccountHtml, /aria-current="page"[^>]*href="\/users\/7"/);
 });
 
 test("Sidebar Karaoke nav item shows Beta when idle and live job badge while preparing or queued", () => {

@@ -214,11 +214,7 @@
 /* ---- Track section ------------------------------------------------------- */
 .tracks {
   min-width: 0;
-}
-
-/* Rows with a note give it a column once the list itself is wide enough. */
-.tracks[data-notes="true"] {
-  container-type: inline-size;
+  container: tracks / inline-size;
 }
 
 .trackHeading {

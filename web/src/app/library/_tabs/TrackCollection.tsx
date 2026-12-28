@@ -98,7 +98,7 @@ export default function TrackCollection({ tracks, context, filterLabel, sortable
       {listed.length === 0 ? (
         <NoFilterMatch term={term} onReset={() => setTerm("")} />
       ) : (
-        <div className="flex flex-col">
+        <div className="@container/tracks flex min-w-0 flex-col">
           {rows.map(({ key, track }, index) => (
             <CollectionRow key={key} track={track} index={index} onPlayAt={playAt} />
           ))}
