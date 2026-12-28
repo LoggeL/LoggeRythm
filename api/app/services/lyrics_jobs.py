@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import subprocess
 import sys
 import tempfile
@@ -213,33 +212,10 @@ def transcribe_file(path: str, *, deezer_id: str, stem: bool, job: Job) -> list[
             str(KARAOKE_SEPARATION_OVERLAP),
         ]
         job.check_running()
-        # A local worker needs model paths, not provider or DB credentials.
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if k
-            in {
-                "HOME",
-                "PATH",
-                "LANG",
-                "LD_LIBRARY_PATH",
-                "TMPDIR",
-                "TRANSCRIBE_LIBRARY",
-                "KARAOKE_ASR_MODEL",
-                "KARAOKE_ASR_BACKEND",
-                "VK_DRIVER_FILES",
-                "LGR_ASR_DISABLE_VNNI",
-                "KARAOKE_LYRICS_SEPARATOR",
-                "TORCH_HOME",
-                "TURBO_ROFORMER_HOME",
-            }
-            or k.startswith(("PYTHON", "OMP_", "OPENBLAS_", "MKL_", "LC_"))
-        }
-        env["OPENVINO_TELEMETRY_OPTOUT"] = "1"
         with subprocess.Popen(
             cmd,
             cwd=_API_ROOT,
-            env=env,
+            env=karaoke.worker_environment(reference_lookup=False),
             stdout=subprocess.PIPE,
             stderr=stderr,
             text=True,

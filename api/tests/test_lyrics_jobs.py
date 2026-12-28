@@ -306,6 +306,26 @@ class RecognitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             job.report_progress({"stage": "unknown"})
 
+    def test_karaoke_and_lyrics_pass_model_paths_but_no_api_credentials(self):
+        variables = {
+            "PYTHONPATH": "/opt/asr/python",
+            "KARAOKE_ASR_MODEL": "/opt/asr/model",
+            "KARAOKE_SEPARATION_DEVICE": "cpu",
+            "HTTPS_PROXY": "http://example.test",
+            "GROQ_API_KEY": "test",
+            "JWT_SECRET": "test",
+            "DATABASE_URL": "test",
+            "DEEZER_ARL": "test",
+        }
+        with patch.dict(os.environ, variables, clear=True):
+            for lookup in (True, False):
+                env = service.worker_environment(reference_lookup=lookup)
+                self.assertEqual(env["KARAOKE_ASR_MODEL"], "/opt/asr/model")
+                self.assertEqual(env["KARAOKE_SEPARATION_DEVICE"], "cpu")
+                self.assertIn("/opt/asr/python", env["PYTHONPATH"].split(os.pathsep))
+                self.assertEqual("HTTPS_PROXY" in env, lookup)
+                self.assertNotIn("test", env.values())
+
     def test_reuses_prepared_vocals_and_keeps_credentials_out_of_the_worker(self):
         job = jobs.Job()
         process = MagicMock()

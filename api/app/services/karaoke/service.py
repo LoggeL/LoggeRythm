@@ -951,6 +951,36 @@ def _upgrade_stored_lyrics(track_id: str, lyrics: KaraokeLyricsData) -> None:
 # --------------------------------------------------------------------------- subprocess execution
 
 
+def worker_environment(*, reference_lookup: bool) -> dict[str, str]:
+    """Pass the native runtimes and model paths without API or DB credentials."""
+    allowed = {
+        "HOME", "PATH", "LANG", "TMPDIR", "TMP", "TEMP", "USERPROFILE", "SYSTEMROOT",
+        "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "TRANSCRIBE_LIBRARY", "VK_DRIVER_FILES",
+        "KARAOKE_ASR_MODEL", "KARAOKE_ASR_BACKEND", "KARAOKE_LYRICS_SEPARATOR",
+        "LGR_ASR_DISABLE_VNNI", "KARAOKE_SEPARATION_DEVICE", "TORCH_HOME",
+        "TURBO_ROFORMER_HOME", "XDG_CACHE_HOME", "PYTORCH_ENABLE_MPS_FALLBACK",
+        "CUDA_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES",
+    }
+    if reference_lookup:
+        # Full karaoke can ask the provider for a text reference. The
+        # local lyrics-only process does no HTTP and needs no proxy.
+        allowed.update({
+            "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "SSL_CERT_FILE",
+            "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "all_proxy", "no_proxy",
+        })
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k in allowed or k.startswith(("PYTHON", "OMP_", "OPENBLAS_", "MKL_", "LC_"))
+    }
+    env["PYTHONPATH"] = str(_API_ROOT) + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+    )
+    env["PYTHONUNBUFFERED"] = "1"
+    env["OPENVINO_TELEMETRY_OPTOUT"] = "1"
+    return env
+
+
 def _spawn_worker(cmd: list[str], env: dict[str, str]) -> subprocess.Popen[str]:
     return subprocess.Popen(
         cmd,
@@ -1135,13 +1165,7 @@ def _run_job(job: _JobState) -> None:
         if duration_sec is not None and duration_sec > 0:
             cmd.extend(["--duration-sec", str(duration_sec)])
 
-        env = dict(os.environ)
-        env["PYTHONPATH"] = str(_API_ROOT) + (
-            os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
-        )
-        env["PYTHONUNBUFFERED"] = "1"
-
-        proc = _spawn_worker(cmd, env)
+        proc = _spawn_worker(cmd, worker_environment(reference_lookup=True))
         with _lock:
             if job.cancelled or _shutdown_requested:
                 job.proc = None
