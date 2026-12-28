@@ -50,7 +50,7 @@ def windows(audio: np.ndarray) -> list[tuple[int, int]]:
 
 
 class _InvalidSegment(KaraokeTranscriptionError):
-    """A local decode failure eligible for one shorter re-decode."""
+    """A local decode failure eligible for a shorter re-decode."""
 
 
 def _words(result: Any, start: int, end: int) -> list[dict[str, Any]]:
@@ -83,7 +83,7 @@ def _decode(
     spans: list[tuple[int, int]],
     truncated: type[Exception],
     *,
-    retry: bool,
+    splits_left: int = 2,
 ) -> list[dict[str, Any]]:
     chunks = [audio[start:end] for start, end in spans]
     if len(chunks) == 1:
@@ -102,7 +102,10 @@ def _decode(
                 raise result
             words.extend(_words(result, start, end))
         except _InvalidSegment as exc:
-            if not retry or end - start < 4 * ASR_SR:
+            # A repeated chant can exhaust the decoder again in one half.
+            # Keep good siblings and avoid recursion into tiny fragments.
+            minimum = 4 if splits_left == 2 else 8
+            if splits_left <= 0 or end - start < minimum * ASR_SR:
                 raise KaraokeTranscriptionError(
                     f"Invalid vocal recognition at {start / ASR_SR:.2f}s: {exc}"
                 ) from exc
@@ -116,7 +119,11 @@ def _decode(
                 exc,
             )
             repaired = _decode(
-                session, audio, [(start, split), (split, end)], truncated, retry=False
+                session,
+                audio,
+                [(start, split), (split, end)],
+                truncated,
+                splits_left=splits_left - 1,
             )
             if not repaired:
                 raise KaraokeTranscriptionError(
@@ -165,7 +172,6 @@ def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
                         audio,
                         spans[i : i + _BATCH],
                         transcribe_cpp.OutputTruncated,
-                        retry=True,
                     )
                 )
     return words

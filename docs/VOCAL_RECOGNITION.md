@@ -74,7 +74,9 @@ describes supported inference precisions.
 The recognizer packs active regions at 16 kHz, keeping a map to the original
 clock. It cuts near low-energy frames around 24 seconds, caps windows at
 28 seconds and processes up to eight together. A truncated or invalid
-window is retried once in two pieces. A second failure fails the job.
+window of at least four seconds is split in two. A damaged half of at
+least eight seconds can be split again. Valid siblings and intentional
+repetitions stay intact. If repair fails, the previous text is preserved.
 
 The optional x86 encoder kernel reuses each block of 16 output channels
 across eight frames, quantizes activations once, corrects the unsigned

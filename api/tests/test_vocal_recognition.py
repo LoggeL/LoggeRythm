@@ -102,7 +102,7 @@ class VocalRecognitionTests(unittest.TestCase):
                     [result(), damaged],
                     [result("A"), result("B")],
                 ]
-                words = asr._decode(session, samples, spans, Truncated, retry=True)
+                words = asr._decode(session, samples, spans, Truncated)
                 self.assertEqual([w["text"] for w in words], ["Test", "A", "B"])
                 self.assertEqual([w["t"] for w in words], [0.1, 24.1, 36.1])
                 self.assertEqual(session.run_batch.call_count, 2)
@@ -116,6 +116,37 @@ class VocalRecognitionTests(unittest.TestCase):
                     )
                 )
                 session.run.assert_not_called()
+
+    def test_repeated_chant_can_exhaust_only_one_half_again(self):
+        samples = np.zeros(48 * SR, np.float32)
+        session = Mock()
+        session.run_batch.side_effect = [
+            [result("Intro"), Truncated()],
+            [result("La"), Truncated()],
+            [result("La"), result("Outro")],
+        ]
+        words = asr._decode(
+            session, samples, [(0, 24 * SR), (24 * SR, 48 * SR)], Truncated
+        )
+        self.assertEqual([w["text"] for w in words], ["Intro", "La", "La", "Outro"])
+        self.assertEqual([w["t"] for w in words], [0.1, 24.1, 36.1, 42.1])
+        self.assertEqual(
+            [
+                [len(chunk) // SR for chunk in c.args[0]]
+                for c in session.run_batch.call_args_list
+            ],
+            [[24, 24], [12, 12], [6, 6]],
+        )
+
+    def test_repair_budget_is_bounded_even_for_long_windows(self):
+        session = Mock()
+        session.run.side_effect = Truncated()
+        session.run_batch.return_value = [result(), Truncated()]
+        with self.assertRaisesRegex(KaraokeTranscriptionError, "Token budget"):
+            asr._decode(
+                session, np.zeros(40 * SR, np.float32), [(0, 40 * SR)], Truncated
+            )
+        self.assertEqual(session.run_batch.call_count, 2)
 
     def test_real_decode_failures_are_not_replaced_with_partial_output(self):
         for second in (
@@ -131,7 +162,6 @@ class VocalRecognitionTests(unittest.TestCase):
                     np.zeros(8 * SR, np.float32),
                     [(0, 8 * SR)],
                     Truncated,
-                    retry=True,
                 )
             self.assertEqual(session.run_batch.call_count, 1)
         session.run_batch.return_value = [result(), RuntimeError("model error")]
@@ -141,7 +171,6 @@ class VocalRecognitionTests(unittest.TestCase):
                 np.zeros(8 * SR, np.float32),
                 [(0, 4 * SR), (4 * SR, 8 * SR)],
                 Truncated,
-                retry=True,
             )
 
     def test_rejects_bad_audio_or_missing_weights_before_loading_libraries(self):
