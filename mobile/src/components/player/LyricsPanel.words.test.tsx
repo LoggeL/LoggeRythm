@@ -1,7 +1,12 @@
 import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LyricsResponse, Track } from '../../api/types';
+import { posterStrings } from '../../localization/posterStrings';
+import { wave2Strings } from '../../localization/wave2Strings';
+import { posterTheme } from '../../screens/posterModel';
+import { byTestId, queryByTestId, textContent } from '../../test/render';
 import LyricsPanel from './LyricsPanel';
+import { PosterStage } from './poster/PosterStage';
 
 /**
  * Wiring of the word timing: when the panel asks for it, which lyrics it then
@@ -39,6 +44,12 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('./poster/PosterButton', () => ({ PosterButton: 'PosterButton' }));
+vi.mock('./poster/PosterType', () => ({ PosterType: 'PosterType', POSTER_FONT: {} }));
+vi.mock('./poster/posterHooks', () => ({ useSmoothPosition: () => 12.8 }));
+vi.mock('../../connect/effectivePlaybackState', () => ({
+  useEffectiveProgress: () => ({ position: 12.8 }),
+}));
 vi.mock('../../connectivity/store', () => ({
   getConnectivitySnapshot: () => ({ status: mocks.connectivity }),
   subscribeConnectivity: vi.fn(),
@@ -109,6 +120,49 @@ describe('LyricsPanel word timing', () => {
     mocks.enabled.clear();
     mocks.connectivity = 'online';
     mocks.queries.set('default', query(provider));
+  });
+
+  function poster() {
+    const theme = posterTheme({ paper: [240, 160, 75], ink: [28, 18, 8] }, false);
+    return PosterStage({ track, displayTrack: track, playing: true, theme });
+  }
+
+  it('shows the local job between polls on TV and retries a cold failure', () => {
+    const cold = query({
+      lines: null, synced: false, source: null, ai_generated: false,
+      transcription: { state: 'queued', position: 3 },
+    });
+    mocks.queries.set('default', cold);
+    expect(textContent(byTestId(poster(), 'poster-note'))).toContain(wave2Strings.lyrics.queued(3));
+    const failed = query({
+      ...cold.data!, transcription: { state: 'failed', message: 'Test' },
+    });
+    mocks.queries.set('default', failed);
+    const view = poster();
+    expect(textContent(byTestId(view, 'poster-note'))).toContain(posterStrings.lyricsFailed);
+    (byTestId(view, 'poster-lyrics-retry').props.onPress as () => void)();
+    expect(failed.refetch).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the poster words and retries just their timing when the job failed', () => {
+    const previous = query({
+      ...timed, transcription: { state: 'processing', stage: 'transcribing' },
+    });
+    mocks.queries.set('words', previous);
+    const waiting = poster();
+    expect(byTestId(waiting, 'poster-line').props.words).toMatchObject([{ text: 'Signal' }]);
+    expect(textContent(byTestId(waiting, 'poster-note'))).toContain(wave2Strings.lyrics.transcribing);
+    const failed = query({ ...timed, transcription: { state: 'failed', message: 'Test' } });
+    mocks.queries.set('words', failed);
+    const view = poster();
+    expect(textContent(byTestId(view, 'poster-note'))).toContain(posterStrings.wordsFailed);
+    (byTestId(view, 'poster-lyrics-retry').props.onPress as () => void)();
+    expect(failed.refetch).toHaveBeenCalledOnce();
+    expect(mocks.queries.get('default')!.refetch).not.toHaveBeenCalled();
+    mocks.connectivity = 'offline';
+    const offline = poster();
+    expect(queryByTestId(offline, 'poster-lyrics-retry')).toBeNull();
+    expect(byTestId(offline, 'poster-line').props.words).toMatchObject([{ text: 'Signal' }]);
   });
 
   it('asks for word times and keeps the text on screen while they are computed', () => {

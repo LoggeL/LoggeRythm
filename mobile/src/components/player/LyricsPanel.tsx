@@ -13,6 +13,7 @@ import type { LyricsVariant } from '../../api/endpoints';
 import type { LyricsLine, LyricsResponse, LyricsWord, Track } from '../../api/types';
 import { musicQueries } from '../../data';
 import type { RemoteFetchStatus } from '../../data/remoteState';
+import { recognitionState } from './lyrics/recognition';
 import { triggerHaptic } from '../../hooks/useHaptics';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { getActiveLocale, strings } from '../../localization';
@@ -657,13 +658,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
   const wordTimed = wantWords && words.data?.lines?.length ? words.data : undefined;
   const response = showingStandardForAi ? standard.data : (wordTimed ?? query.data);
   const task = wantWords ? words : query;
-  const job = task.data?.transcription;
-  const recognition = task.error || task.fetchStatus === 'paused' || connectivity.status === 'offline'
-    ? null
-    : job?.state === 'queued'
-      ? wave2Strings.lyrics.queued(job.position)
-      : job?.state === 'processing' ? wave2Strings.lyrics[job.stage] : null;
-  const taskError = task.error ?? (!task.isFetching && job?.state === 'failed' ? new Error(job.message) : null);
+  const { recognition, taskError } = recognitionState(task, connectivity.status === 'offline');
   const wordsPending = wantWords && (words.isFetching || recognition !== null);
   const wordsError = wantWords && !wordsPending && taskError ? errorDetail(taskError) : null;
   useEffect(() => {

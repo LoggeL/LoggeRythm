@@ -13,7 +13,9 @@ export interface PosterStrings {
   noLyrics: string;
   unsynced: string;
   aiHeard: string;
-  lyricsFailed: (reason: string) => string;
+  lyricsFailed: string;
+  updateFailed: string;
+  offline: string;
   wordsFailed: string;
   retry: string;
   countIn: (beat: number) => string;
@@ -33,7 +35,9 @@ const catalogs: Readonly<Record<AppLocale, PosterStrings>> = {
     noLyrics: 'Kein Songtext zu diesem Titel',
     unsynced: 'Songtext ohne Zeitmarken, ganz zu lesen unter „Text“',
     aiHeard: 'Text von der KI mitgehört',
-    lyricsFailed: (reason) => `Der Songtext konnte nicht geladen werden: ${reason}`,
+    lyricsFailed: 'Songtext konnte nicht geladen werden',
+    updateFailed: 'Aktualisierung fehlgeschlagen, bisheriger Text bleibt',
+    offline: 'Offline, Songtext wird später geladen',
     wordsFailed: 'Wortzeiten fehlgeschlagen, Grund unter „Text“',
     retry: 'Erneut versuchen',
     countIn: (beat) => `Einsatz in ${beat}`,
@@ -51,7 +55,9 @@ const catalogs: Readonly<Record<AppLocale, PosterStrings>> = {
     noLyrics: 'No lyrics for this track',
     unsynced: 'Lyrics without timing, read them under “Lyrics”',
     aiHeard: 'Lyrics heard by the AI',
-    lyricsFailed: (reason) => `The lyrics could not be loaded: ${reason}`,
+    lyricsFailed: 'Could not load lyrics',
+    updateFailed: 'Update failed, showing the previous lyrics',
+    offline: 'Offline, lyrics will load when you reconnect',
     wordsFailed: 'Word timing failed, see “Lyrics” for the reason',
     retry: 'Try again',
     countIn: (beat) => `Entry in ${beat}`,

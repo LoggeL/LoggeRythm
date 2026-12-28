@@ -8,6 +8,7 @@ import { getConnectivitySnapshot, subscribeConnectivity } from '../../../connect
 import { musicQueries } from '../../../data';
 import { posterStrings } from '../../../localization/posterStrings';
 import { activeLyricIndex, needsWordTimings } from '../../../screens/lyricsModel';
+import { recognitionState } from '../lyrics/recognition';
 import {
   countInDots,
   posterWords,
@@ -29,14 +30,9 @@ const NOTE_ROW_HEIGHT = 40;
 interface StageLyrics {
   response: LyricsResponse | undefined;
   loading: boolean;
-  /** Why there is no text at all. */
-  error: string | null;
+  status: string | null;
+  canRetry: boolean;
   retry: () => void;
-  wordsFailed: boolean;
-}
-
-function reasonOf(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 /** The same queries as the lyrics panel, so both share one cache. */
@@ -53,19 +49,31 @@ function useStageLyrics(track: Track): StageLyrics {
     ...musicQueries.lyrics(track.artist, track.title, track.id, 'words', lookup),
     enabled: wantWords && connectivity.status !== 'offline',
   });
-  const wordsError = wantWords && !words.isFetching && words.error ? reasonOf(words.error) : null;
+  const task = wantWords ? words : standard;
+  const offline = connectivity.status === 'offline' || task.fetchStatus === 'paused';
+  const { recognition, taskError } = recognitionState(task, offline);
+  const error = !task.isFetching && taskError ? String(taskError) : null;
   useEffect(() => {
-    if (wordsError !== null) {
-      console.error(`[LoggeRythm] Word timing for track ${track.id} failed: ${wordsError}`);
+    if (error !== null) {
+      console.error(`[LoggeRythm] Poster lyrics for track ${track.id} failed: ${error}`);
     }
-  }, [track.id, wordsError]);
+  }, [track.id, error]);
   const response = wantWords && words.data?.lines?.length ? words.data : standard.data;
+  const readable = !!response?.lines?.length || !!response?.instrumental;
+  const status = (() => {
+    if (offline) return readable ? null : posterStrings.offline;
+    if (error !== null) {
+      if (wantWords) return posterStrings.wordsFailed;
+      return readable ? posterStrings.updateFailed : posterStrings.lyricsFailed;
+    }
+    return recognition;
+  })();
   return {
     response,
-    loading: standard.isPending && response === undefined,
-    error: response === undefined && standard.error ? reasonOf(standard.error) : null,
-    retry: () => void standard.refetch(),
-    wordsFailed: wordsError !== null,
+    status,
+    loading: !readable && (standard.isPending || standard.isFetching),
+    canRetry: !offline && error !== null,
+    retry: () => void task.refetch(),
   };
 }
 
@@ -110,13 +118,12 @@ export function PosterStage({ track, displayTrack, playing, theme }: PosterStage
   const dots = timed ? countInDots(time, next?.t ?? null, sungUntil(line)) : null;
 
   const note = (() => {
+    if (lyrics.status !== null) return lyrics.status;
     if (lyrics.loading) return posterStrings.lyricsLoading;
-    if (lyrics.error !== null) return posterStrings.lyricsFailed(lyrics.error);
     if (response === undefined) return posterStrings.noLyrics;
     if (response.instrumental === true) return posterStrings.instrumental;
     if (!response.lines?.length) return posterStrings.noLyrics;
     if (!response.synced) return posterStrings.unsynced;
-    if (lyrics.wordsFailed) return posterStrings.wordsFailed;
     return response.ai_generated ? posterStrings.aiHeard : null;
   })();
 
@@ -165,7 +172,7 @@ export function PosterStage({ track, displayTrack, playing, theme }: PosterStage
             </Text>
           ) : null}
         </View>
-        {lyrics.error !== null ? (
+        {lyrics.canRetry ? (
           <PosterButton
             testID="poster-lyrics-retry"
             theme={theme}
