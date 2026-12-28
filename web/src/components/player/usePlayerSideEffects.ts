@@ -485,27 +485,75 @@ function usePlayerShortcuts() {
   }, []);
 }
 
+/** Browser fullscreen is shared with other views and may resolve after close. */
+export function createPlayerFullscreen() {
+  let wanted = false;
+  let entering = false;
+  let leave: (() => void) | undefined;
+
+  function close() {
+    wanted = false;
+    leave?.();
+  }
+
+  async function open(doc: Document) {
+    wanted = true;
+    const root = doc.documentElement;
+    if (entering || doc.fullscreenElement || !root.requestFullscreen) return;
+    entering = true;
+    try {
+      await root.requestFullscreen();
+    } catch {
+      // The in-app player also works when browser fullscreen is unavailable.
+      return;
+    } finally {
+      entering = false;
+    }
+    if (doc.fullscreenElement !== root) return;
+
+    function detach() {
+      doc.removeEventListener("fullscreenchange", onChange);
+      leave = undefined;
+    }
+    function onChange() {
+      // Once the user leaves, any later fullscreen belongs to its own caller.
+      if (doc.fullscreenElement !== root) detach();
+    }
+    leave = () => {
+      detach();
+      if (doc.fullscreenElement === root) void doc.exitFullscreen().catch(() => undefined);
+    };
+    doc.addEventListener("fullscreenchange", onChange);
+    if (!wanted) close();
+  }
+
+  return { open, close };
+}
+
+const playerFullscreen = createPlayerFullscreen();
+
 /**
  * Open or close the fullscreen "now playing" surface. Browser fullscreen is
  * best-effort on top of the in-app overlay: the browser may deny it (no user
  * activation, iOS), and the overlay works identically without it.
  */
 export function setNowPlayingOpen(open: boolean): void {
-  usePlayerStore.getState().setNowPlayingOpen(open);
-  if (!open) {
+  const player = usePlayerStore.getState();
+  if (open && !currentTrack(player)) return;
+  player.setNowPlayingOpen(open);
+  if (open) {
+    void playerFullscreen.open(document);
+  } else {
     useUiModalsStore.getState().setCinemaMode(false);
-  }
-  if (open && !document.fullscreenElement) {
-    document.documentElement.requestFullscreen?.().catch(() => undefined);
-  } else if (!open && document.fullscreenElement) {
-    document.exitFullscreen?.().catch(() => undefined);
+    playerFullscreen.close();
   }
 }
 
 /** Mirrors the overlay state for CSS hooks and the legacy window events. */
 function useNowPlayingBridge() {
-  const open = usePlayerStore((s) => s.nowPlayingOpen);
+  const open = usePlayerStore((s) => s.nowPlayingOpen && !!currentTrack(s));
   useEffect(() => {
+    if (!open) playerFullscreen.close();
     document.body.dataset.nowPlayingExpanded = open ? "true" : "false";
     return () => {
       document.body.dataset.nowPlayingExpanded = "false";
@@ -519,6 +567,7 @@ function useNowPlayingBridge() {
     return () => {
       window.removeEventListener("spotifrei:open-now-playing", openView);
       window.removeEventListener("spotifrei:close-now-playing", closeView);
+      playerFullscreen.close();
     };
   }, []);
 }

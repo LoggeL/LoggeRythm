@@ -63,7 +63,73 @@ const sideEffectsUrl = await compileSource(
   },
   "usePlayerSideEffects",
 );
-const { buildMediaPositionState } = await import(sideEffectsUrl);
+const { buildMediaPositionState, createPlayerFullscreen } = await import(sideEffectsUrl);
+
+function fullscreenFixture() {
+  const doc = new EventTarget();
+  let requests = 0;
+  let exits = 0;
+  const change = (element) => {
+    doc.fullscreenElement = element;
+    doc.dispatchEvent(new Event("fullscreenchange"));
+  };
+  let grant;
+  const permission = new Promise((resolve) => { grant = resolve; });
+  doc.documentElement = {
+    async requestFullscreen() {
+      requests++;
+      if (!(await permission)) throw new TypeError("Denied by browser");
+      change(doc.documentElement);
+    },
+  };
+  doc.exitFullscreen = async () => { exits++; change(null); };
+  return {
+    doc, change, grant, player: createPlayerFullscreen(),
+    counts: () => [requests, exits],
+  };
+}
+
+test("closing the player preserves an existing fullscreen session", async () => {
+  const { player, doc, change, counts } = fullscreenFixture();
+  change(doc.documentElement);
+  await player.open(doc);
+  player.close();
+  assert.deepEqual(counts(), [0, 0]);
+  assert.equal(doc.fullscreenElement, doc.documentElement);
+});
+
+test("repeated opens share one request and a late grant closes immediately", async () => {
+  const { player, doc, grant, counts } = fullscreenFixture();
+  const first = player.open(doc);
+  const second = player.open(doc);
+  player.close();
+  grant(true);
+  await Promise.all([first, second]);
+  assert.deepEqual(counts(), [1, 1]);
+  assert.equal(doc.fullscreenElement, null);
+});
+
+test("a later fullscreen on the same element belongs to its new caller", async () => {
+  const { player, doc, grant, counts, change } = fullscreenFixture();
+  grant(true);
+  await player.open(doc);
+  change(null);
+  change(doc.documentElement);
+  player.close();
+  assert.deepEqual(counts(), [1, 0]);
+  assert.equal(doc.fullscreenElement, doc.documentElement);
+});
+
+test("the player releases its own grant exactly once and tolerates denial", async () => {
+  for (const accepted of [true, false]) {
+    const { player, doc, grant, counts } = fullscreenFixture();
+    grant(accepted);
+    await player.open(doc);
+    player.close();
+    player.close();
+    assert.deepEqual(counts(), [1, Number(accepted)]);
+  }
+});
 
 const track = (id, title = `Track ${id}`) => ({
   id: String(id),
