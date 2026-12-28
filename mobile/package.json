@@ -1,6 +1,6 @@
 {
   "name": "mobile",
-  "version": "1.0.69",
+  "version": "1.0.70",
   "main": "index.ts",
   "dependencies": {
     "@loggerythm/auth-browser-native": "file:modules/loggerythm-auth-browser",
