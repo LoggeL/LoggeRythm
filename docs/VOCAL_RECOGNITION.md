@@ -101,14 +101,31 @@ order, including four distinct words over at least 1.2 seconds. At least
 80% of start times must agree within 400 ms. These checks do not replace
 any decoded words. No provider or older transcription supplies words.
 
-The optional x86 encoder kernel reuses each block of 16 output channels
-across eight frames, quantizes activations once, corrects the unsigned
-offset in the integer dot product and accumulates scaled blocks in FP32.
-The generic build checks AVX-512 VNNI and related CPU features at runtime.
-Unsupported shapes and processors use GGML. Set `LGR_ASR_DISABLE_VNNI=1`
-before starting a process to benchmark GGML on the same host. Leave it
-unset for normal operation. A different accumulation order can change
-individual tokens.
+The x86 CPU build has five independent checks against scalar code. They run
+during the Docker build on compatible CPUs. The pinned GGML graph remains
+available for unsupported shapes and instructions.
+
+* The Q8 matrix product reuses 16 output channels across eight frames. It
+  quantizes activations once, corrects the unsigned offset in VNNI dot
+  products and accumulates scaled blocks in FP32.
+* FP32 attention combines the two matrix products and the masked softmax.
+  It only handles the encoder's eight heads of width 160.
+* The temporal convolution combines the gate, mask, nine taps, bias,
+  normalization and activation in one operation.
+* The first two strided convolutions reuse three rows at a time and write
+  channels in the order required by the following matrix product.
+* After decoding, CTC alignment only projects the blank and the labels
+  present in the decoded text. Every alignment path consumes one score
+  per frame, so the omitted log-normalizer shifts all paths equally.
+  Debug dumps keep the full projection. This path uses AVX-512F and FMA.
+  The other four also require VNNI and the checked vector extensions.
+
+For a service-level diagnostic, set `LGR_ASR_DISABLE_VNNI=1` before worker
+startup to request the full GGML path. Individual switches are
+`LGR_ASR_DISABLE_ATTENTION`, `LGR_ASR_DISABLE_CONV`,
+`LGR_ASR_DISABLE_SUBSAMPLE` and `LGR_ASR_DISABLE_CTC`. Any value, including
+`0`, disables that optimization. Leave the variables unset in normal use.
+Different accumulation orders can change individual tokens and times.
 
 ### Optional Radeon build
 
@@ -145,7 +162,9 @@ own separator in either image.
 
 When comparing cold and repeated requests, record whether workers share
 a shader cache. A new container per recording also pays for setting up the
-driver and compiling shaders that a running service can reuse.
+driver and compiling shaders that a running service can reuse. For repeated
+runs with a named cache, pass `-v lgr-shaders:/tmp/cache -e XDG_CACHE_HOME=/tmp/cache`
+to each Radeon test container. Use a fresh cache when changing drivers.
 
 ## Reproduce a comparison
 
@@ -183,6 +202,13 @@ The other modes share the production windowing and timestamp validation.
 | `serial` | Runtime selection | 1 | Stem |
 | `fast` | Runtime selection | 8 | Stem |
 | `lyrics` | Runtime selection | 8 | Full mix |
+
+On the CPU image, repeat `--disable` to isolate optimizations. For example,
+`--mode fast --disable attention --disable ctc --disable conv --disable subsample`
+retains just the Q8 matrix product. Compare that with `--mode batched` to
+measure the matrix kernel on the same segmentation. The CLI rejects inherited
+overrides so `disabled_kernels` always describes the requested exclusions.
+It does not prove that the CPU supports every remaining instruction.
 
 The report contains counts and seconds in sorted file order. It excludes
 file names and transcript text. `recognition_s` includes one model/session

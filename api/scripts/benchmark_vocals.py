@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import MutableMapping, Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -158,6 +158,29 @@ def recognize(
     return " ".join(w.text for w in output.words), truncated
 
 
+OPTIONAL_KERNELS = ("attention", "ctc", "conv", "subsample")
+
+
+def configure_kernels(
+    mode: str, disabled: Sequence[str], env: MutableMapping[str, str]
+) -> list[str]:
+    """Record the exact CPU ablation before transcribe.cpp caches feature flags."""
+    cpu = env.get("KARAOKE_ASR_BACKEND", "cpu").strip().lower() == "cpu"
+    baseline = mode in {"stock", "control", "batched"}
+    if baseline and not cpu:
+        raise ValueError("Use a CPU image for the stock, control and batched modes")
+    if disabled and (baseline or not cpu):
+        raise ValueError("--disable requires CPU mode fast, serial or lyrics")
+    for kernel in (*OPTIONAL_KERNELS, "vnni"):
+        variable = "LGR_ASR_DISABLE_" + kernel.upper()
+        if variable in env:
+            raise ValueError(f"Unset {variable} before running a benchmark")
+    selected = ["vnni", *OPTIONAL_KERNELS] if baseline else sorted(set(disabled))
+    for kernel in selected:
+        env["LGR_ASR_DISABLE_" + kernel.upper()] = "1"
+    return selected
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -169,19 +192,22 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--suffix", default=".m4a")
     parser.add_argument("--score-truncated", action="store_true")
+    parser.add_argument(
+        "--disable",
+        action="append",
+        choices=OPTIONAL_KERNELS,
+        default=[],
+        help="Disable one optional CPU kernel (repeatable)",
+    )
     args = parser.parse_args()
     if args.threads <= 0 or not re.fullmatch(r"\.[a-zA-Z0-9]+", args.suffix):
         parser.error("Use positive threads and a file suffix such as .wav")
     if args.score_truncated and args.mode != "stock":
         parser.error("Only stock mode can score truncated outputs")
-    if args.mode in {"stock", "control", "batched"}:
-        if os.environ.get("KARAOKE_ASR_BACKEND", "cpu").strip().lower() != "cpu":
-            parser.error("Use a CPU image for the stock, control and batched modes")
-        os.environ["LGR_ASR_DISABLE_VNNI"] = "1"
-    elif "LGR_ASR_DISABLE_VNNI" in os.environ:
-        parser.error(
-            "Unset LGR_ASR_DISABLE_VNNI before running the production configuration"
-        )
+    try:
+        disabled = configure_kernels(args.mode, args.disable, os.environ)
+    except ValueError as exc:
+        parser.error(str(exc))
     os.environ["OPENVINO_TELEMETRY_OPTOUT"] = "1"
 
     from app.services.karaoke import ASR_SR, asr, recognition_backend
@@ -213,6 +239,7 @@ def main() -> None:
         json.dumps(
             {
                 "mode": args.mode,
+                "disabled_kernels": disabled,
                 "backend": recognition_backend(),
                 "threads": args.threads,
                 "summary": summarize(rows),

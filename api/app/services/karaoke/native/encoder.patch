@@ -1,21 +1,243 @@
+--- a/src/arch/cohere_v2/encoder.h
++++ b/src/arch/cohere_v2/encoder.h
+@@ -37,4 +37,5 @@
+     int       n_mel_frames = 0;      // T_mel
+     int       n_mel_valid  = 0;      // L
++    bool      compact_ctc  = false;  // send features to the CPU aligner instead of all class logits
+     bool      heads        = false;  // CTC + boundary heads
+     DumpLevel dump_level   = DumpLevel::None;
+@@ -66,5 +67,5 @@
+     // Outputs.
+     ggml_tensor * enc_dec_out = nullptr;  // [D, T_full]
+-    ggml_tensor * ctc_logits  = nullptr;  // [n_classes, T_full] (heads)
++    ggml_tensor * ctc_logits  = nullptr;  // [compact_ctc ? d : n_classes, T_full] (heads)
+     ggml_tensor * wbh_logits  = nullptr;  // [2, L] (heads)
+
 --- a/src/arch/cohere_v2/encoder.cpp
 +++ b/src/arch/cohere_v2/encoder.cpp
-@@ -8,2 +8,3 @@
- #include "ggml.h"
-+#include "cohere_vnni.h"
- #include "transcribe-debug.h"
-@@ -131,3 +132,3 @@
+@@ -4,4 +4,5 @@
+
+ #include "encoder.h"
++#include "cohere_mel.h"
+
+ #include "conformer/conformer.h"
+@@ -130,5 +131,5 @@
+
      ggml_tensor * linear(ggml_tensor * x, ggml_tensor * w, ggml_tensor * b) {
 -        ggml_tensor * y = ggml_mul_mat(ctx, w, x);
-+        ggml_tensor * y = lgr::mul(ctx,w,x,cfg.gpu);
++        ggml_tensor * y = lgr::mul(ctx, w, x, cfg.gpu);
          if (b != nullptr) {
-@@ -334,3 +335,3 @@
+             y = ggml_add(ctx, y, b);
+@@ -230,27 +231,37 @@
+     // conv0 -> mask -> act. Every Conv2d output is masked in time to the
+     // valid length (pointwise convs keep the length), before the activation.
+-    x           = conv2d_n1(ctx, w.pre_encode.conv0_w, x, s, pad);
+-    x           = conf::add_conv_bias(ctx, x, w.pre_encode.conv0_b);
+     t_full      = subsample_stage(t_full, hp);
+     t_valid     = subsample_stage(t_valid, hp);
+     bd.new_sub_mask(0, t_full, t_valid);
+-    x = bd.time_mask(x, 0);
+-    x = ggml_silu(ctx, x);
++    ggml_tensor * first = nullptr;
++    if (hp.sub_n_stages >= 2) {
++        bd.new_sub_mask(1, subsample_stage(t_full, hp), subsample_stage(t_valid, hp));
++        if (!cfg.gpu && cfg.dw_direct && s == 2 && hp.sub_kernel == 3) {
++            first = lgr::mel::subsample(ctx, x, w.pre_encode.conv0_w, w.pre_encode.conv0_b,
++                                        w.pre_encode.dw_w[0], w.pre_encode.dw_b[0], w.pre_encode.pw_w[0],
++                                        eg.sub_masks[0], eg.sub_masks[1]);
++        }
++    }
++    if (!first) {
++        x = conv2d_n1(ctx, w.pre_encode.conv0_w, x, s, pad);
++        x = conf::add_conv_bias(ctx, x, w.pre_encode.conv0_b);
++        x = bd.time_mask(x, 0);
++        x = ggml_silu(ctx, x);
++    }
+     for (int st = 0; st + 1 < hp.sub_n_stages; ++st) {
+-        // Direct depthwise op (one pass over all channels) on GPUs and, on the
+-        // CPU, for quantized files (CPU wall time -1..-13%, nano Q8_0 most).
+-        // BF16 / F16 / F32 files on the CPU keep the im2col form (the C
+-        // channels as C single-channel images, vec_dot over K = 9): the
+-        // reference-dtype parity path the tolerances are measured on; the
+-        // direct op rounds differently (as accurate vs a float64 evaluation,
+-        // but a different draw at the ill-conditioned frames).
+-        x       = cfg.dw_direct ? ggml_conv_2d_dw_direct(ctx, w.pre_encode.dw_w[st], x, s, s, pad, pad, 1, 1) :
+-                                  conf::conv_2d_dw_f32(ctx, w.pre_encode.dw_w[st], x, s, s, pad, pad, 1, 1);
+-        x       = conf::add_conv_bias(ctx, x, w.pre_encode.dw_b[st]);
+         t_full  = subsample_stage(t_full, hp);
+         t_valid = subsample_stage(t_valid, hp);
+-        bd.new_sub_mask(1 + 2 * st, t_full, t_valid);
+-        x = bd.time_mask(x, 1 + 2 * st);
+-        x = cfg.gpu ? pointwise_n1(ctx, w.pre_encode.pw_w[st], x) : conv2d_n1(ctx, w.pre_encode.pw_w[st], x, 1, 0);
++        if (st > 0) {
++            bd.new_sub_mask(1 + 2 * st, t_full, t_valid);
++        }
++        if (first && st == 0) {
++            x = first;
++        } else {
++            x = cfg.dw_direct ? ggml_conv_2d_dw_direct(ctx, w.pre_encode.dw_w[st], x, s, s, pad, pad, 1, 1) :
++                                conf::conv_2d_dw_f32(ctx, w.pre_encode.dw_w[st], x, s, s, pad, pad, 1, 1);
++            x = conf::add_conv_bias(ctx, x, w.pre_encode.dw_b[st]);
++            x = bd.time_mask(x, 1 + 2 * st);
++            x = cfg.gpu ? pointwise_n1(ctx, w.pre_encode.pw_w[st], x) : conv2d_n1(ctx, w.pre_encode.pw_w[st], x, 1, 0);
++        }
+         x = conf::add_conv_bias(ctx, x, w.pre_encode.pw_b[st]);
+         bd.new_sub_mask(2 + 2 * st, t_full, t_valid);
+@@ -333,5 +344,5 @@
+             if (b.attn_qkv_w != nullptr) {
                  // One matmul over q || k || v, then strided views per part.
 -                ggml_tensor * qkv = ggml_mul_mat(ctx, b.attn_qkv_w, h);  // [3d, T]
-+                ggml_tensor * qkv = lgr::mul(ctx,b.attn_qkv_w,h,cfg.gpu);  // [3d, T]
++                ggml_tensor * qkv = lgr::mul(ctx, b.attn_qkv_w, h, cfg.gpu);  // [3d, T]
                  const size_t  es  = ggml_element_size(qkv);
-@@ -425,3 +426,3 @@
+                 q                 = ggml_view_3d(ctx, qkv, hd, nh, T, hd * es, qkv->nb[1], 0);
+@@ -346,12 +357,15 @@
+             k = bd.rope(bd.rms(k, b.attn_k_norm), cos3, sin3);
+
+-            ggml_tensor * Q  = ggml_permute(ctx, q, 0, 2, 1, 3);                  // [hd, T, H]
+-            ggml_tensor * K  = ggml_permute(ctx, k, 0, 2, 1, 3);                  // [hd, T, H]
+-            ggml_tensor * Vt = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3));  // [T, hd, H]
+-            ggml_tensor * kq = ggml_mul_mat(ctx, K, Q);                           // [T_k, T_q, H]
+-            kq               = ggml_soft_max_ext(ctx, kq, eg.attn_mask, kq_scale, 0.0f);
+-            ggml_tensor * o  = ggml_mul_mat(ctx, Vt, kq);                         // [hd, T_q, H]
+-            o                = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));  // [hd, H, T]
+-            o                = ggml_reshape_2d(ctx, o, d, T);
++            ggml_tensor * o = lgr::mha::attention(ctx, q, k, v, eg.attn_mask, cfg.gpu);
++            if (!o) {
++                ggml_tensor * Q  = ggml_permute(ctx, q, 0, 2, 1, 3);                  // [hd, T, H]
++                ggml_tensor * K  = ggml_permute(ctx, k, 0, 2, 1, 3);                  // [hd, T, H]
++                ggml_tensor * Vt = ggml_cont(ctx, ggml_permute(ctx, v, 1, 2, 0, 3));  // [T, hd, H]
++                ggml_tensor * kq = ggml_mul_mat(ctx, K, Q);                           // [T_k, T_q, H]
++                kq               = ggml_soft_max_ext(ctx, kq, eg.attn_mask, kq_scale, 0.0f);
++                o  = ggml_mul_mat(ctx, Vt, kq);                         // [hd, T_q, H]
++                o                = ggml_cont(ctx, ggml_permute(ctx, o, 0, 2, 1, 3));  // [hd, H, T]
++                o                = ggml_reshape_2d(ctx, o, d, T);
++            }
+             o                = bd.linear(o, b.attn_out_w, b.attn_out_b);
+             if (det) {
+@@ -368,25 +382,29 @@
+             }
+             ggml_tensor * c  = bd.linear(h, b.conv_pw1_w, b.conv_pw1_b);  // [2d, T]
+-            // GLU over channels: first half * sigmoid(second half).
+-            ggml_tensor * ca = ggml_view_2d(ctx, c, d, T, c->nb[1], 0);
+-            ggml_tensor * cb = ggml_view_2d(ctx, c, d, T, c->nb[1], static_cast<size_t>(d) * c->nb[0]);
+-            c                = ggml_mul(ctx, ca, ggml_sigmoid(ctx, cb));  // [d, T]
+-            if (eg.conv_mask != nullptr) {
+-                c = ggml_mul(ctx, c, eg.conv_mask);                       // masked_fill of the padding frame
++            ggml_tensor * y = lgr::dw::convolution(ctx, c, b.conv_dw_w, b.conv_dw_b,
++                                                   b.conv_bn_alpha, b.conv_bn_beta, eg.conv_mask, cfg.gpu);
++            if (!y) {
++                // GLU over channels: first half * sigmoid(second half).
++                ggml_tensor * ca = ggml_view_2d(ctx, c, d, T, c->nb[1], 0);
++                ggml_tensor * cb = ggml_view_2d(ctx, c, d, T, c->nb[1], static_cast<size_t>(d) * c->nb[0]);
++                c                = ggml_mul(ctx, ca, ggml_sigmoid(ctx, cb));  // [d, T]
++                if (eg.conv_mask != nullptr) {
++                    c = ggml_mul(ctx, c, eg.conv_mask);                       // masked_fill of the padding frame
++                }
++                // Depthwise conv1d (k, pad (k-1)/2, groups = d) as ssm_conv over the
++                // time-major, zero-padded input: out[c, t] = sum_j xpad[t + j, c] * w[c, j].
++                const int     kp = (hp.enc_conv_kernel - 1) / 2;
++                ggml_tensor * ct = ggml_cont(ctx, ggml_transpose(ctx, c));  // [T, d]
++                ct               = ggml_pad_ext(ctx, ct, kp, kp, 0, 0, 0, 0, 0, 0);
++                ct               = ggml_reshape_3d(ctx, ct, T + 2 * kp, d, 1);
++                y = ggml_ssm_conv(ctx, ct, ggml_reshape_2d(ctx, b.conv_dw_w, hp.enc_conv_kernel, d));
++                y                = ggml_reshape_2d(ctx, y, d, T);
++                if (b.conv_dw_b != nullptr) {
++                    y = ggml_add(ctx, y, b.conv_dw_b);
++                }
++                // BatchNorm1d (eval): x * alpha + beta.
++                y = ggml_add(ctx, ggml_mul(ctx, y, b.conv_bn_alpha), b.conv_bn_beta);
++                y = ggml_silu(ctx, y);
+             }
+-            // Depthwise conv1d (k, pad (k-1)/2, groups = d) as ssm_conv over the
+-            // time-major, zero-padded input: out[c, t] = sum_j xpad[t + j, c] * w[c, j].
+-            const int     kp = (hp.enc_conv_kernel - 1) / 2;
+-            ggml_tensor * ct = ggml_cont(ctx, ggml_transpose(ctx, c));  // [T, d]
+-            ct               = ggml_pad_ext(ctx, ct, kp, kp, 0, 0, 0, 0, 0, 0);
+-            ct               = ggml_reshape_3d(ctx, ct, T + 2 * kp, d, 1);
+-            ggml_tensor * y  = ggml_ssm_conv(ctx, ct, ggml_reshape_2d(ctx, b.conv_dw_w, hp.enc_conv_kernel, d));
+-            y                = ggml_reshape_2d(ctx, y, d, T);
+-            if (b.conv_dw_b != nullptr) {
+-                y = ggml_add(ctx, y, b.conv_dw_b);
+-            }
+-            // BatchNorm1d (eval): x * alpha + beta.
+-            y = ggml_add(ctx, ggml_mul(ctx, y, b.conv_bn_alpha), b.conv_bn_beta);
+-            y = ggml_silu(ctx, y);
+             y = bd.linear(y, b.conv_pw2_w, b.conv_pw2_b);
+             if (det) {
+@@ -424,5 +442,5 @@
+         bd.dump(fin, "enc.final");
      }
 -    eg.enc_dec_out = ggml_mul_mat(ctx, w.enc_dec_proj, fin);  // [D, T_full]
-+    eg.enc_dec_out = lgr::mul(ctx,w.enc_dec_proj,fin,cfg.gpu);  // [D, T_full]
++    eg.enc_dec_out = lgr::mul(ctx, w.enc_dec_proj, fin, cfg.gpu);  // [D, T_full]
      if (bd.keep(DumpLevel::Light)) {
+         bd.dump(eg.enc_dec_out, "enc_dec_proj.out");
+@@ -435,5 +453,5 @@
+         // CTC head (M _word_timestamp_logits, CohereAsrV2EncoderCTCHead: a
+         // kernel-1 Conv1d) on block ctc_layer's output, all T_full frames.
+-        eg.ctc_logits      = bd.linear(ctc_src, w.ctc_w, w.ctc_b);  // [n_classes, T_full]
++        eg.ctc_logits      = cfg.compact_ctc ? ggml_cont(ctx, ctc_src) : bd.linear(ctc_src, w.ctc_w, w.ctc_b);
+         if (bd.keep(DumpLevel::Light) || lf_dump) {
+             bd.dump(eg.ctc_logits, "ctc.logits");
+--- a/src/arch/cohere_v2/model.cpp
++++ b/src/arch/cohere_v2/model.cpp
+@@ -8,4 +8,5 @@
+
+ #include "align.h"
++#include "cohere_ctc.h"
+ #include "cohere_v2.h"
+ #include "decoder.h"
+@@ -654,5 +655,6 @@
+     int                T_valid     = 0;
+     std::vector<float> enc_dec;  // [T_valid, D] row-major
+-    std::vector<float> ctc;      // [T_full, n_classes] (heads)
++    std::vector<float> ctc;      // [T_full, compact_ctc ? d : n_classes] (heads)
++    bool compact_ctc = false;
+     std::vector<float> wbh;      // [L, 2] (heads)
+     int64_t            mel_us = 0;
+@@ -745,4 +747,12 @@
+     }
+     cfg.dw_direct   = cfg.gpu || m->quantized_weights;
++    cfg.compact_ctc = opt.heads && opt.dump == DumpLevel::None &&
++                      m->plan.primary_kind == transcribe::BackendKind::Cpu && lgr::compact_ctc_enabled() &&
++                      m->weights.ctc_w && m->weights.ctc_b && ggml_is_contiguous(m->weights.ctc_w) &&
++                      ggml_is_contiguous(m->weights.ctc_b) && m->weights.ctc_w->type == GGML_TYPE_F32 &&
++                      m->weights.ctc_b->type == GGML_TYPE_F32 && m->weights.ctc_w->buffer && m->weights.ctc_b->buffer &&
++                      ggml_backend_buffer_is_host(m->weights.ctc_w->buffer) &&
++                      ggml_backend_buffer_is_host(m->weights.ctc_b->buffer);
++    out.compact_ctc = cfg.compact_ctc;
+     EncoderGraph eg = build_encoder_graph(s->compute_ctx, m->weights, hp, cfg);
+     out.T_full      = eg.T_full;
+@@ -780,5 +790,5 @@
+     ggml_backend_tensor_get(eg.enc_dec_out, out.enc_dec.data(), 0, out.enc_dec.size() * sizeof(float));
+     if (opt.heads) {
+-        out.ctc.resize(static_cast<size_t>(hp.ctc_n_classes) * out.T_full);
++        out.ctc.resize(static_cast<size_t>(cfg.compact_ctc ? hp.enc_d_model : hp.ctc_n_classes) * out.T_full);
+         ggml_backend_tensor_get(eg.ctc_logits, out.ctc.data(), 0, out.ctc.size() * sizeof(float));
+         out.wbh.resize(static_cast<size_t>(2) * out.n_mel_valid);
+@@ -1119,5 +1129,25 @@
+     ap.penalty             = hp.ts_penalty;
+     ap.min_duration_frames = hp.ts_min_duration;
+-    AlignOutput ao         = align_row(words, label_error, e.ctc.data(), e.T_full, hp.ctc_n_classes, hp.ctc_blank_id,
++    const float * logits = e.ctc.data();
++    int classes = hp.ctc_n_classes;
++    int blank = hp.ctc_blank_id;
++    std::vector<float> reduced;
++    if (e.compact_ctc && !label_error) {
++        std::vector<int> rows;
++        if (!lgr::ctc_labels(words, classes, blank, rows)) {
++            pr.align_error = "invalid alignment labels";
++            return;
++        }
++        // Only normal CPU inference takes this branch. The decoder already
++        // returned the text, so compact frame scores never escape the aligner.
++        classes = static_cast<int>(rows.size());
++        blank = 0;
++        reduced.resize(static_cast<size_t>(e.T_full) * classes);
++        lgr::ctc_rows(e.ctc.data(), e.T_full, hp.enc_d_model,
++                      static_cast<const float *>(m->weights.ctc_w->data),
++                      static_cast<const float *>(m->weights.ctc_b->data), rows, reduced.data());
++        logits = reduced.data();
++    }
++    AlignOutput ao         = align_row(words, label_error, logits, e.T_full, classes, blank,
+                                        e.wbh.data(), e.n_mel_valid, ap);
+     pr.words               = std::move(ao.words);

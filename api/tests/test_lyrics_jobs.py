@@ -331,7 +331,13 @@ class RecognitionTests(unittest.TestCase):
             job.report_progress({"stage": "unknown"})
 
     def test_karaoke_and_lyrics_pass_model_paths_but_no_api_credentials(self):
+        overrides = {
+            "LGR_ASR_DISABLE_" + name: "1"
+            for name in ("VNNI", "ATTENTION", "CTC", "CONV", "SUBSAMPLE")
+        }
         variables = {
+            **overrides,
+            "LGR_ASR_DISABLE_UNRELATED": "test",
             "PYTHONPATH": "/opt/asr/python",
             "KARAOKE_ASR_MODEL": "/opt/asr/model",
             "KARAOKE_LYRICS_NCNN": "/opt/asr/inst.ncnn.param",
@@ -346,6 +352,7 @@ class RecognitionTests(unittest.TestCase):
         with patch.dict(os.environ, variables, clear=True):
             for lookup in (True, False):
                 env = service.worker_environment(reference_lookup=lookup)
+                self.assertTrue(overrides.items() <= env.items())
                 self.assertEqual(env["KARAOKE_ASR_MODEL"], "/opt/asr/model")
                 self.assertEqual(env["KARAOKE_LYRICS_NCNN"], "/opt/asr/inst.ncnn.param")
                 self.assertEqual(env["VK_DRIVER_FILES"], "/etc/vulkan/driver.json")

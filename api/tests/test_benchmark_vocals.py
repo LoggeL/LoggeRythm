@@ -6,10 +6,45 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scripts.benchmark_vocals import distance, read_reference, score, summarize, tokens
+from scripts.benchmark_vocals import (
+    configure_kernels,
+    distance,
+    read_reference,
+    score,
+    summarize,
+    tokens,
+)
 
 
 class VocalMetricsTests(unittest.TestCase):
+    def test_isolated_kernel_choices_are_reproducible(self) -> None:
+        env = {}
+        self.assertEqual(
+            configure_kernels("fast", ["ctc", "conv", "ctc"], env), ["conv", "ctc"]
+        )
+        self.assertEqual(env, {"LGR_ASR_DISABLE_CONV": "1", "LGR_ASR_DISABLE_CTC": "1"})
+        for mode in ("stock", "control", "batched"):
+            with self.subTest(mode=mode):
+                flags = {}
+                self.assertEqual(
+                    set(configure_kernels(mode, [], flags)),
+                    {"vnni", "attention", "ctc", "conv", "subsample"},
+                )
+                self.assertIn("LGR_ASR_DISABLE_VNNI", flags)
+                with self.assertRaises(ValueError):
+                    configure_kernels(mode, ["conv"], {})
+
+    def test_refuses_ambiguous_kernel_reports(self) -> None:
+        for variable in ("VNNI", "ATTENTION", "CTC", "CONV", "SUBSAMPLE"):
+            with self.subTest(variable=variable), self.assertRaises(ValueError):
+                configure_kernels("fast", [], {"LGR_ASR_DISABLE_" + variable: "0"})
+        gpu = {"KARAOKE_ASR_BACKEND": "vulkan"}
+        self.assertEqual(configure_kernels("fast", [], gpu), [])
+        with self.assertRaises(ValueError):
+            configure_kernels("stock", [], gpu)
+        with self.assertRaises(ValueError):
+            configure_kernels("lyrics", ["subsample"], gpu)
+
     def test_scoring_normalizes_spelling_and_keeps_repeated_tokens(self) -> None:
         self.assertEqual(
             tokens("WÄR'S, wär’s. １２ _ Blüten!"), ["wärs", "wärs", "12", "blüten"]
