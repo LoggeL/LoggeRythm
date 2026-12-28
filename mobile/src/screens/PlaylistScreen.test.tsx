@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('../api/client', () => ({ captureSessionGuard: async () => () => true }));
 vi.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: vi.fn() },
   ActivityIndicator: 'ActivityIndicator',
@@ -326,5 +327,7 @@ describe('Playlist offline orchestration', () => {
       .toBe(libraryStrings.playlist.offlineError(2));
     expect(offlineControlCopy('remove').error(progress))
       .toBe(libraryStrings.playlist.offlineRemoveError);
+    expect(offlineControlCopy('changed').error(progress))
+      .toBe(libraryStrings.playlist.offlineChanged);
   });
 });

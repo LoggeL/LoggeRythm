@@ -182,7 +182,9 @@ export function offlineControlCopy(
       ? libraryStrings.playlist.offlineRemoveError
       : failure === 'wifi-required'
         ? strings.profile.wifiRequiredError
-        : libraryStrings.playlist.offlineError(completedTracks),
+        : failure === 'changed'
+          ? libraryStrings.playlist.offlineChanged
+          : libraryStrings.playlist.offlineError(completedTracks),
     progress: ({ percent }) => libraryStrings.playlist.offlineProgress(percent),
     downloadAction: libraryStrings.playlist.downloadAction,
     downloadingAction: libraryStrings.playlist.downloadingAction,
@@ -269,6 +271,10 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     scope,
     props.kind === 'playlist' ? props.playlistId : null,
     remoteDetail ?? offlineDetail?.playlist,
+    (latest) => {
+      const key = musicQueries.playlist(scope, latest.id).queryKey;
+      queryClient.setQueryData(key, (existing) => existing === remoteDetail ? latest : existing);
+    },
   );
   const localFallback = props.kind === 'playlist'
     && remoteDetail === undefined

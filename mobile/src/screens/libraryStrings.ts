@@ -130,6 +130,7 @@ const catalogs = {
         `Downloads werden entfernt: ${removed} von ${total}.`,
       offlineError: (downloaded: number) =>
         `Download fehlgeschlagen; ${downloaded} Titel bleiben verfügbar.`,
+      offlineChanged: 'Die Playlist hat sich erneut geändert. Starte den Download noch einmal.',
       offlineRemoveError:
         'Der Offline-Download konnte nicht vollständig entfernt werden. Versuche das Entfernen erneut.',
       offlineProgress: (percent: number) => `${percent} Prozent`,
@@ -447,6 +448,7 @@ const catalogs = {
         `Removing downloads: ${removed} of ${total}.`,
       offlineError: (downloaded: number) =>
         `Download failed; ${downloaded} tracks remain available.`,
+      offlineChanged: 'The playlist changed again. Restart the download.',
       offlineRemoveError:
         'The offline download could not be fully removed. Try removing it again.',
       offlineProgress: (percent: number) => `${percent} percent`,

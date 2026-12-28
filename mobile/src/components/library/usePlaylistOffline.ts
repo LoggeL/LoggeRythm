@@ -1,8 +1,9 @@
 import { downloadOrQueue } from '../../offline/wifiQueue';
 import { useState } from 'react';
+import { captureSessionGuard } from '../../api/client';
 import type { Playlist } from '../../api/types';
 import { WifiOnlyDownloadError } from '../../offline/downloadSettings';
-import { syncPlaylistWithManifest } from '../../offline/playlistSync';
+import { PlaylistSyncConflict, syncPlaylistWithManifest } from '../../offline/playlistSync';
 import { removeOfflinePlaylist } from '../../offline/runtime';
 import { runOfflinePlaylistScreenAction } from '../../screens/offlineScreenActions';
 import type {
@@ -29,6 +30,7 @@ export function usePlaylistOffline(
   scope: string,
   playlistId: number | null,
   source: Playlist | undefined,
+  onRefresh: (playlist: Playlist) => void,
 ): PlaylistOfflineActions {
   const [operation, setOperation] = useState<OfflineScreenOperation>(null);
   const [failure, setFailure] = useState<OfflineScreenFailure>(null);
@@ -46,11 +48,13 @@ export function usePlaylistOffline(
       setOperation('downloading');
       void downloadOrQueue(
         { kind: 'playlist', scope, id: playlistId },
-        () => syncPlaylistWithManifest(scope, source),
+        async () => syncPlaylistWithManifest(scope, source, await captureSessionGuard(), onRefresh),
       ).then((result) => result === 'downloaded' ? refreshOfflineAutoBrowse() : undefined)
-        .catch((cause: unknown) =>
-          setFailure(cause instanceof WifiOnlyDownloadError ? 'wifi-required' : 'download'),
-        )
+        .catch((cause: unknown) => {
+          if (cause instanceof WifiOnlyDownloadError) setFailure('wifi-required');
+          else if (cause instanceof PlaylistSyncConflict) setFailure('changed');
+          else setFailure('download');
+        })
         .finally(() => setOperation(null));
     },
     remove: () => {
