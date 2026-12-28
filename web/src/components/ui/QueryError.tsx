@@ -1,6 +1,9 @@
 "use client";
 
+import { useCallback, useSyncExternalStore } from "react";
+import { formatGermanList, isRateLimitError, retryAfterSeconds, subscribeCountdown, type RateLimitErrorLike } from "@/lib/rateLimit";
 import { userMessage } from "@/lib/userMessage";
+
 /** The slice of a TanStack query needed to report a failure and retry it. */
 export interface RetryableQuery {
   error: Error | null;
@@ -9,84 +12,99 @@ export interface RetryableQuery {
   refetch: () => Promise<unknown>;
 }
 
-type RateLimitErrorShape = Error & {
-  status?: unknown;
-  retryAfterSec?: unknown;
-  retryAfterAt?: unknown;
-};
+interface Source { label: string; query: RetryableQuery }
+interface Presentation { className?: string; pageTitle?: string }
 
-function rateLimitMessage(label: string, error: Error | null): string | null {
-  const err = error as RateLimitErrorShape | null;
-  if (!err || err.status !== 429) return null;
-  let waitSec: number | null = null;
-  if (typeof err.retryAfterAt === "number" && Number.isFinite(err.retryAfterAt)) {
-    waitSec = Math.max(0, Math.ceil((err.retryAfterAt - Date.now()) / 1000));
-  } else if (typeof err.retryAfterSec === "number" && Number.isFinite(err.retryAfterSec) && err.retryAfterSec >= 0) {
-    waitSec = Math.ceil(err.retryAfterSec);
-  }
-  if (waitSec !== null && waitSec > 0) {
-    const unit = waitSec === 1 ? "Sekunde" : "Sekunden";
-    return `${label}: Anfragelimit erreicht – bitte in ${waitSec} ${unit} erneut versuchen.`;
-  }
-  return `${label}: Anfragelimit erreicht – bitte kurz warten und erneut versuchen.`;
+function deadline({ query }: Source): number | null {
+  const at = (query.error as RateLimitErrorLike | null)?.retryAfterAt;
+  return isRateLimitError(query.error) && typeof at === "number" && Number.isFinite(at) ? at : null;
 }
 
-/**
- * Inline failure notice with a retry action. Renders nothing while the query
- * is healthy, so it can sit unconditionally above the content it belongs to.
- * `label` names what failed, e.g. "Deine Mixe" → "Deine Mixe konnten nicht
- * geladen werden: …". Surfaces HTTP 429 rate limits with `Retry-After` guidance.
- */
-export default function QueryError({ label, query, className = "" }: { label: string; query: RetryableQuery; className?: string }) {
-  if (!query.isError) return null;
-  const rateLimited = rateLimitMessage(label, query.error);
+function reason(error: Error | null) {
+  return isRateLimitError(error) ? "Zu viele Anfragen in kurzer Zeit." : userMessage(error);
+}
+
+function retryButton(failed: Source[], primary: boolean, wait = 0) {
+  const fetching = failed.some(({ query }) => query.isFetching);
+  function retry() {
+    // A mixed failure must not cause another request to an endpoint
+    // still cooling down. Re-check the deadlines at click time.
+    for (const source of failed) {
+      const until = deadline(source);
+      if (!source.query.isFetching && (until === null || until <= Date.now())) {
+        void source.query.refetch();
+      }
+    }
+  }
   return (
-    <div role="alert" className={`error-panel flex flex-wrap items-center justify-between gap-3 ${className}`}>
-      <p className="min-w-0 [overflow-wrap:anywhere]">
-        {rateLimited ?? `${label} konnten nicht geladen werden: ${userMessage(query.error)}`}
-      </p>
-      <button type="button" className="action-secondary min-h-9 px-4 text-xs" onClick={() => void query.refetch()} disabled={query.isFetching}>
-        {query.isFetching ? "Wird geladen…" : "Erneut versuchen"}
-      </button>
-    </div>
+    <button
+      type="button"
+      className={`${primary ? "action-primary" : "action-secondary px-4 text-xs"} min-h-11 shrink-0 tabular-nums`}
+      onClick={retry}
+      disabled={fetching || wait > 0}
+    >
+      {fetching ? "Wird geladen…" : wait > 0 ? `Erneut versuchen (${wait} s)` : "Erneut versuchen"}
+    </button>
   );
 }
 
-/**
- * One notice for several queries of the same page or section. Every failed
- * query stays listed with its cause (areas with the same cause share a line),
- * and one button retries exactly those that failed.
- */
-export function QueryErrors({ sources, className = "" }: { sources: { label: string; query: RetryableQuery }[]; className?: string }) {
-  const failed = sources.filter(({ query }) => query.isError);
+function TimedRetry({ failed, primary, at }: { failed: Source[]; primary: boolean; at: number }) {
+  const subscribe = useCallback((tick: () => void) => subscribeCountdown(at, tick), [at]);
+  const remaining = useSyncExternalStore(
+    subscribe,
+    () => retryAfterSeconds({ status: 429, retryAfterAt: at }),
+    () => null,
+  );
+  return retryButton(failed, primary, remaining ?? 0);
+}
+
+/** One action for all failed sources. Other sections stay readable. */
+function notice(failed: Source[], { pageTitle, className = "" }: Presentation) {
   if (failed.length === 0) return null;
-  if (failed.length === 1) return <QueryError {...failed[0]} className={className} />;
   const causes = new Map<string, string[]>();
   for (const { label, query } of failed) {
-    const cause = userMessage(query.error);
+    const cause = reason(query.error);
     causes.set(cause, [...(causes.get(cause) ?? []), label]);
   }
-  const fetching = failed.some(({ query }) => query.isFetching);
+  const firstDeadline = Math.min(...failed.map((source) => deadline(source) ?? 0));
+  const retry = firstDeadline > 0
+    ? <TimedRetry at={firstDeadline} failed={failed} primary={!!pageTitle} />
+    : retryButton(failed, !!pageTitle);
+  const items = [...causes].map(([cause, labels]) => (
+    <li key={cause}>{labels.join(", ")}: {cause}</li>
+  ));
+  if (pageTitle) {
+    return (
+      <section className={`mx-auto flex max-w-lg flex-col items-center px-2 py-12 text-center sm:py-20 ${className}`}>
+        <div role="alert" className="mb-5 min-w-0 max-w-full [overflow-wrap:anywhere]">
+          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">{pageTitle} gerade nicht verfügbar</h1>
+          <div className="mt-2 text-sm leading-relaxed text-muted">
+            {causes.size === 1 ? <p>{reason(failed[0].query.error)}</p> : <ul>{items}</ul>}
+            {causes.size === 1 && failed.length > 1 && (
+              <p>{formatGermanList(failed.map(({ label }) => label))} fehlen.</p>
+            )}
+          </div>
+        </div>
+        {retry}
+      </section>
+    );
+  }
   return (
-    <div role="alert" className={`error-panel flex flex-wrap items-center justify-between gap-3 ${className}`}>
-      <div className="min-w-0 [overflow-wrap:anywhere]">
-        <p className="font-semibold">Das konnte nicht geladen werden:</p>
-        <ul className="mt-1">
-          {[...causes].map(([cause, labels]) => (
-            <li key={cause}>
-              {labels.join(", ")}: {cause}
-            </li>
-          ))}
-        </ul>
+    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-border bg-white/[0.035] p-4 text-sm ${className}`}>
+      <div role="alert" className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
+        {failed.length === 1
+          ? <p>{`${failed[0].label} konnten nicht geladen werden: ${reason(failed[0].query.error)}`}</p>
+          : <ul className="space-y-1">{items}</ul>}
       </div>
-      <button
-        type="button"
-        className="action-secondary min-h-9 px-4 text-xs"
-        onClick={() => failed.forEach(({ query }) => void query.refetch())}
-        disabled={fetching}
-      >
-        {fetching ? "Wird geladen…" : "Erneut versuchen"}
-      </button>
+      {retry}
     </div>
   );
+}
+
+export default function QueryError({ label, query, ...presentation }: Source & Presentation) {
+  return query.isError ? notice([{ label, query }], presentation) : null;
+}
+
+export function QueryErrors({ sources, ...presentation }: { sources: Source[] } & Presentation) {
+  return notice(sources.filter(({ query }) => query.isError), presentation);
 }

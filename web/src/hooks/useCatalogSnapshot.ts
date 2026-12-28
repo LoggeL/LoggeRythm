@@ -42,14 +42,14 @@ export function useCatalogSnapshot<T>(queryKey: QueryKey, load: LoadCatalog<T>, 
   const data = state?.items ?? undefined;
   const problem = state?.error || (state?.state === "failed" ? "Die Aktualisierung ist fehlgeschlagen." : null);
   const error = query.error ?? (problem ? new Error(problem) : null);
-  const running = enabled && (query.isFetching || (!error && state?.state === "loading"));
+  const running = enabled && !query.isPaused && (query.isFetching || (!error && state?.state === "loading"));
   const refetch = () => refreshCatalog(client, queryKey, load).then(
     (data) => ({ data, error: null }),
     (error: Error) => ({ data: undefined, error }),
   );
   return {
     data, error, missing: state?.missing ?? [], isError: error !== null, isSuccess: state?.state === "ready" && !error,
-    isLoading: running && data === undefined, isFetching: running,
+    isLoading: running && data === undefined, isFetching: running, isPaused: query.isPaused,
     running, updatedAt: state?.updated_at, completed: state?.completed, total: state?.total,
     refetch, refresh: () => { void refetch(); },
   };

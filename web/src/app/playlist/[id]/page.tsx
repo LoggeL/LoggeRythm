@@ -81,7 +81,7 @@ export default function PlaylistPage({ params }: { params: Promise<{ id: string 
   const playlist = usePlaylist(id);
 
   return (
-    <CollectionPageState query={playlist} label="Die Playlist-Daten" missing="Playlist nicht gefunden">
+    <CollectionPageState pageTitle="Playlist" query={playlist} label="Die Playlist-Daten" missing="Playlist nicht gefunden">
       {(data) => <PlaylistView id={id} slug={slug} playlist={data} />}
     </CollectionPageState>
   );

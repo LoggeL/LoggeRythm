@@ -79,6 +79,30 @@ test("several failed queries share one panel, keep every cause and retry only th
   assert.equal(QueryErrors({ sources: sources.slice(3) }), null);
 });
 
+test("a full-page failure names the view, groups a shared cause and respects individual retry deadlines", () => {
+  const retried = [];
+  const failure = (label, error) => ({
+    label,
+    query: { isError: true, isFetching: false, error, refetch: async () => retried.push(label) },
+  });
+  const timeout = new Error("Deezer: HTTPSConnectionPool Read timed out");
+  const sources = [failure("Profil", timeout), failure("Alben", timeout)];
+  const html = renderToStaticMarkup(h(QueryErrors, { sources, pageTitle: "Künstler" }));
+  assert.match(html, /<h1[^>]*>Künstler gerade nicht verfügbar<\/h1>/);
+  assert.equal(html.match(/Deezer hat nicht rechtzeitig geantwortet/g).length, 1);
+  assert.match(html, /Profil und Alben fehlen/);
+  assert.doesNotMatch(html, /HTTPSConnectionPool/);
+
+  const limited = Object.assign(new Error("HTTP 429"), { status: 429, retryAfterAt: Date.now() + 60_000 });
+  sources[0] = failure("Profil", limited);
+  const button = find(QueryErrors({ sources }), "button");
+  button.props.onClick();
+  assert.deepEqual(retried, ["Alben"]);
+  limited.retryAfterAt = Date.now() - 1;
+  button.props.onClick();
+  assert.deepEqual(retried, ["Alben", "Profil", "Alben"]);
+});
+
 test("a playback error gets a toast only when its inline line cannot be seen", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const toasts = (globalThis.__sharedToasts = []);

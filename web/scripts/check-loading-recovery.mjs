@@ -257,6 +257,7 @@ async function checkPlayback(context) {
   await player.getByRole("button", { name: "Pause", exact: true }).click();
   await checkVocalUpgrade(context, page, player);
   await checkPageRecovery(page);
+  await checkCatalogCooldown(page);
 }
 
 async function checkVocalUpgrade(context, page, player) {
@@ -341,6 +342,36 @@ async function checkPageRecovery(page) {
   await page.locator("main").getByText(track.title, { exact: true }).first().waitFor();
   assert.ok(await page.locator('[data-queue-index="1"]').isVisible());
   console.log("PASS page retry replaces a bad chart, root cache recovery preserves the queue");
+}
+
+async function checkCatalogCooldown(page) {
+  const calls = [];
+  let ready = false;
+  await page.route("**/api/genres/2/*", (route) => {
+    const section = new URL(route.request().url()).pathname.split("/").at(-1);
+    calls.push(section);
+    if (!ready) {
+      return route.fulfill({ status: 429, headers: { "Retry-After": "3" }, json: { detail: diagnostic } });
+    }
+    return route.fulfill({ json: section === "profile"
+      ? { id: "2", name: "Livemusik", picture: "" }
+      : { tracks: [track], albums: [], artists: [] } });
+  });
+  await page.goto(new URL("/genre/2", url).href, { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "Genre gerade nicht verfügbar", level: 1 }).waitFor();
+  const retry = page.locator("main").getByRole("button", { name: /Erneut versuchen/ });
+  await retry.filter({ hasText: /\d+ s/ }).waitFor();
+  assert.ok(await retry.isDisabled());
+  assert.doesNotMatch(await page.locator("main").innerText(), /HTTPSConnectionPool|Read timed out/);
+  assert.deepEqual([...calls].sort(), ["chart", "profile"]);
+  ready = true;
+  // Wait for the server deadline even if the request handler is ready earlier.
+  await retry.filter({ hasText: /^Erneut versuchen$/ }).waitFor();
+  await retry.click();
+  await page.getByRole("heading", { name: "Livemusik", level: 1 }).waitFor();
+  await page.locator("main").getByText(track.title, { exact: true }).first().waitFor();
+  assert.deepEqual(calls.sort(), ["chart", "chart", "profile", "profile"]);
+  console.log("PASS catalog failure has one heading and a shared retry countdown");
 }
 
 function silentWave(seconds) {

@@ -50,11 +50,18 @@ export default function MixPage({ params }: { params: Promise<{ key: string }> }
   const loading = useLoadingPlaceholder(account.isLoading || mixes.isLoading);
   if (loading) return <CollectionSkeleton />;
 
+  if ((!me && account.isPaused) || (me && mixes.isPaused && mixes.data === undefined)) {
+    return (
+      <EmptyState heading title="Keine Verbindung">
+        Dein Mix wird geladen, sobald du wieder online bist.
+      </EmptyState>
+    );
+  }
   if (!me) {
     // A failed account lookup is not the same as being signed out.
-    if (account.isError) return <QueryError label="Deine Kontodaten" query={account} />;
+    if (account.isError) return <QueryError pageTitle="Mix" label="Deine Kontodaten" query={account} />;
     return (
-      <EmptyState
+      <EmptyState heading
         title="Melde dich an, um deine Mixe zu hören"
         action={
           <Link href="/login" className="action-primary">
@@ -67,12 +74,12 @@ export default function MixPage({ params }: { params: Promise<{ key: string }> }
     );
   }
 
-  if (mixes.data === undefined) return <QueryError label={source.label} query={mixes} />;
+  if (mixes.data === undefined) return <QueryError pageTitle="Mix" label={source.label} query={mixes} />;
 
   const mix = mixes.data.find((candidate) => candidate.key === key);
   if (!mix) {
     return (
-      <EmptyState
+      <EmptyState heading
         title="Playlist nicht gefunden"
         action={
           <Link href="/" className="action-secondary">

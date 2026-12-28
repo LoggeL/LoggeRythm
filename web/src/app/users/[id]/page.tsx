@@ -34,7 +34,7 @@ export default function UserProfilePage({ params }: { params: Promise<{ id: stri
   });
 
   return (
-    <CollectionPageState query={profile} label="Die Profildaten" missing="Profil nicht gefunden" skeleton={<ProfileSkeleton />}>
+    <CollectionPageState pageTitle="Profil" query={profile} label="Die Profildaten" missing="Profil nicht gefunden" skeleton={<ProfileSkeleton />}>
       {(data) => <ProfileView profile={data} />}
     </CollectionPageState>
   );

@@ -62,6 +62,8 @@ const iconsUrl = moduleUrl(
 // Shared primitives render for real so the pages' error and empty states are
 // asserted on their actual markup.
 const queryErrorUrl = await compileRoute("../src/components/ui/QueryError.tsx", {
+  react: reactUrl,
+  "@/lib/rateLimit": new URL("../src/lib/rateLimit.ts", import.meta.url).href,
   "react/jsx-runtime": jsxUrl,
 });
 const emptyStateUrl = await compileRoute("../src/components/ui/EmptyState.tsx", {
@@ -216,6 +218,24 @@ test("personalized detail pages keep account failures distinct from a signed-out
       html,
       /href="\/login"|Noch keine frischen|Playlist nicht gefunden/,
     );
+  }
+});
+
+test("paused account and catalog requests don't show a login prompt, blank page or empty collection", () => {
+  for (const stage of ["account", "catalog"]) {
+    reset();
+    const paused = { ...success(undefined), isPaused: true };
+    if (stage === "account") fixture.account = paused;
+    else {
+      fixture.mixes = paused;
+      fixture.radar = paused;
+    }
+    for (const screen of [mixScreen, radarScreen]) {
+      const html = screen();
+      assert.match(html, /Keine Verbindung/);
+      assert.match(html, /wieder online/);
+      assert.doesNotMatch(html, /href="\/login"|Playlist nicht gefunden|Noch keine frischen/);
+    }
   }
 });
 

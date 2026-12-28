@@ -95,6 +95,7 @@ function ArtistView({ id }: { id: string }) {
   if (!identity && profile.isError && [top, discography, similar].every((query) => query.data === undefined)) {
     return (
       <QueryErrors
+        pageTitle="Künstler"
         sources={[
           { label: "Künstlerdaten", query: profile },
           { label: "Top-Titel", query: top },
@@ -107,7 +108,7 @@ function ArtistView({ id }: { id: string }) {
 
   return (
     <>
-      <CollectionPageState query={{ ...profile, data: identity, isLoading: !identity && profile.isLoading }} label="Die Künstlerdaten" missing="Künstler nicht gefunden" skeleton={<ArtistSkeleton />}>
+      <CollectionPageState pageTitle="Künstler" query={{ ...profile, data: identity, isLoading: !identity && profile.isLoading }} label="Die Künstlerdaten" missing="Künstler nicht gefunden" skeleton={<ArtistSkeleton />}>
         {(artist) => <ArtistHero
         name={artist.name}
         picture={artist.picture}

@@ -46,16 +46,13 @@ function GenreView({ id }: { id: string }) {
   // The whole page failed: one notice with both causes.
   if (profile.isError && !profile.data && chart.isError && !chart.data) {
     return (
-      <div>
-        <h1 className="page-title mb-5">Genre</h1>
-        <QueryErrors sources={[{ label: "Genredaten", query: profile }, { label: "Genre-Charts", query: chart }]} />
-      </div>
+      <QueryErrors pageTitle="Genre" sources={[{ label: "Genredaten", query: profile }, { label: "Genre-Charts", query: chart }]} />
     );
   }
 
   return (
     <>
-      <CollectionPageState query={profile} label="Die Genredaten" missing="Genre nicht gefunden" skeleton={<div className="skeleton h-32 rounded" />}>
+      <CollectionPageState pageTitle="Genre" query={profile} label="Die Genredaten" missing="Genre nicht gefunden" skeleton={<div className="skeleton h-32 rounded" />}>
         {(genre) => <CollectionHero
         eyebrow="Genre"
         title={genre.name}

@@ -17,6 +17,10 @@ const REAL_MODULES = { "@/lib/userMessage": "src/lib/userMessage.ts" };
  */
 export async function compileSource(path, givenStubs, label = "route") {
   const stubs = { ...givenStubs };
+  if (path === "src/components/ui/QueryError.tsx") {
+    stubs.react = import.meta.resolve("react");
+    stubs["@/lib/rateLimit"] = new URL("src/lib/rateLimit.ts", webRoot).href;
+  }
   for (const [name, file] of Object.entries(REAL_MODULES)) if (file !== path) stubs[name] ??= await compileSource(file, {}, label);
   const source = await readFile(new URL(path, webRoot), "utf8");
   const compiled = ts

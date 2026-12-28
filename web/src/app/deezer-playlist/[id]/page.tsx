@@ -27,7 +27,7 @@ export default function DeezerPlaylistPage({ params }: { params: Promise<{ id: s
   });
 
   return (
-    <CollectionPageState query={playlist} label="Die Playlistdaten" missing="Playlist nicht gefunden">
+    <CollectionPageState pageTitle="Playlist" query={playlist} label="Die Playlistdaten" missing="Playlist nicht gefunden">
       {(data) => <DeezerPlaylistView playlist={data} />}
     </CollectionPageState>
   );

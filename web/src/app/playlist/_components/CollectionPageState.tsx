@@ -73,6 +73,7 @@ export interface CollectionQuery<T> extends RetryableQuery {
  */
 export default function CollectionPageState<T>({
   query,
+  pageTitle,
   label,
   missing,
   round = false,
@@ -80,6 +81,7 @@ export default function CollectionPageState<T>({
   children,
 }: {
   query: CollectionQuery<T>;
+  pageTitle: string;
   label: string;
   missing: string;
   round?: boolean;
@@ -92,11 +94,11 @@ export default function CollectionPageState<T>({
   if (loading && !placeholderShown) setPlaceholderShown(true);
   if (loading) return skeleton === undefined ? <CollectionSkeleton round={round} /> : skeleton;
   if (query.data === undefined) {
-    if (query.isError) return <QueryError label={label} query={query} />;
+    if (query.isError) return <QueryError pageTitle={pageTitle} label={label} query={query} />;
     if (query.fetchStatus === "paused") {
       return (
         <EmptyState
-          title="Keine Verbindung"
+          title="Keine Verbindung" heading
           action={
             <button type="button" className="action-secondary" onClick={() => void query.refetch()}>
               Erneut versuchen
@@ -109,7 +111,7 @@ export default function CollectionPageState<T>({
     }
     return (
       <EmptyState
-        title={missing}
+        title={missing} heading
         action={
           <Link href="/" className="action-secondary">
             Zur Startseite

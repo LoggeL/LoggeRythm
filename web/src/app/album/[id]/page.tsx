@@ -29,7 +29,7 @@ export default function AlbumPage({ params }: { params: Promise<{ id: string }> 
   });
 
   return (
-    <CollectionPageState query={album} label="Die Albumdaten" missing="Album nicht gefunden">
+    <CollectionPageState pageTitle="Album" query={album} label="Die Albumdaten" missing="Album nicht gefunden">
       {(data) => <AlbumView album={data} />}
     </CollectionPageState>
   );

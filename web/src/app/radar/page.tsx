@@ -49,6 +49,7 @@ export default function RadarPage() {
   const savePlaylist = useSaveAsPlaylistItem(RADAR_TITLE, tracks, RADAR_RULE);
   // Deferred, so the loaded titles cross-fade in instead of replacing the placeholder rows at once.
   const loading = useLoadingPlaceholder(account.isLoading || radar.isLoading);
+  const offline = (!me && account.isPaused) || (me && radar.isPaused && radar.data === undefined);
   const { markVisibleTracksSeen } = useReleaseRadarSeen(me?.id, tracks);
 
   useEffect(() => {
@@ -62,7 +63,7 @@ export default function RadarPage() {
         title={RADAR_TITLE}
         description={RADAR_RULE}
         clampDescription={false}
-        metadata={loading ? "Wird geladen…" : tracksSummary(tracks)}
+        metadata={offline ? "Offline" : loading ? "Wird geladen…" : tracksSummary(tracks)}
         coverUrl={cover}
         artwork={<Cover src={cover} eager />}
         actions={
@@ -75,7 +76,7 @@ export default function RadarPage() {
             <button
               type="button"
               onClick={() => radar.refresh()}
-              disabled={!me || radar.running}
+              disabled={!me || radar.running || radar.isPaused}
               aria-busy={radar.running}
               aria-label="Release Radar aktualisieren"
               title="Release Radar aktualisieren"
@@ -104,6 +105,10 @@ export default function RadarPage() {
       <CollectionTracks count={loading ? 0 : tracks.length} noteLabel="Warum im Radar">
         {loading ? (
           <RowListSkeleton />
+        ) : offline ? (
+          <EmptyState title="Keine Verbindung">
+            Der Release Radar wird geladen, sobald du wieder online bist.
+          </EmptyState>
         ) : !me ? (
           // A failed account lookup is reported above; only a signed-out
           // session is asked to sign in.
