@@ -295,6 +295,20 @@ def _outdated(source: str) -> bool:
     return source.startswith(("groq", "karaoke-groq-", "karaoke-cohere2-")) and source != ASR_SOURCE
 
 
+def _transcript_extent(lines: list[dict]) -> tuple[int, float]:
+    """Estimate the previous word count and final onset, including line-only caches."""
+    count = 0
+    last = 0.0
+    for line in lines:
+        if words := line.get("words"):
+            count += len(words)
+            last = max(last, float(words[-1]["t"]))
+        elif text := line.get("text", "").strip():
+            count += len(text.split())
+            last = max(last, float(line["t"]))
+    return count, last
+
+
 def _check_upgrade(lines: list[dict], previous: dict | None) -> None:
     """Reject malformed timing or a cut-off transcript before the DB write."""
     if not _has_text(lines):
@@ -315,8 +329,8 @@ def _check_upgrade(lines: list[dict], previous: dict | None) -> None:
     if not any(char.isalnum() for line in lines for char in line["text"]):
         raise lyrics_jobs.RecognitionFailure("Es war kein deutlicher Gesang zu erkennen.")
     if previous:
-        old = [w for line in previous["lines"] for w in line.get("words") or []]
-        if len(old) >= 50 and count * 2 < len(old) and last_start < float(old[-1]["t"]) * 0.75:
+        old_count, old_last = _transcript_extent(previous["lines"])
+        if old_count >= 50 and count * 2 < old_count and last_start < old_last * 0.75:
             raise lyrics_jobs.RecognitionFailure("Die neue Fassung wirkt unvollständig. Der bisherige Text bleibt erhalten.")
 
 

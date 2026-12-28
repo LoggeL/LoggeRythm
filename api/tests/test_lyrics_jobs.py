@@ -203,6 +203,50 @@ class AsyncLyricsTests(unittest.TestCase):
         with self.sessions() as db:
             self.assertEqual(db.get(StoredLyrics, "1").source, "groq-word-v4")
 
+    def test_short_upgrade_keeps_legacy_transcript_with_only_line_times(self):
+        old = [{"text": "eins zwei drei vier fünf", "t": 10.0 * t} for t in range(12)]
+        raw = json.dumps(old)
+        with self.sessions.begin() as db:
+            db.add(
+                StoredLyrics(
+                    deezer_id="1",
+                    synced=True,
+                    lines_json=raw,
+                    ai_generated=True,
+                    source="groq-word-v2",
+                )
+            )
+        self.assertEqual(self.get()["lines"], old)
+        self.assertTrue(self.started.wait(5))
+        done = threading.Event()
+        self.runs[0].future.add_done_callback(lambda future: done.set())
+        with self.assertLogs(jobs.log, "ERROR"):
+            self.release.set()
+            self.assertTrue(done.wait(5))
+        result = self.get(action="poll")
+        self.assertEqual(result["lines"], old)
+        self.assertEqual(result["transcription"]["state"], "failed")
+        self.assertIn("unvollständig", result["transcription"]["message"])
+        with self.sessions() as db:
+            row = db.get(StoredLyrics, "1")
+            self.assertEqual((row.source, row.lines_json), ("groq-word-v2", raw))
+
+    def test_cutoff_guard_counts_mixed_timings_and_ignores_blank_outro(self):
+        previous = {
+            "lines": [
+                {"words": [{"t": t} for t in range(40)]},
+                {"text": "Test " * 12, "t": 90.0},
+                {"text": "  ", "t": 200.0},
+            ]
+        }
+        with self.assertRaisesRegex(jobs.RecognitionFailure, "unvollständig"):
+            lyrics._check_upgrade(NEW, previous)
+        # A shorter but full-length result can be a valid correction.
+        end = {"t": 91.0, "end": 92.0, "text": "Ende"}
+        lyrics._check_upgrade(
+            [*NEW, {"t": 91.0, "text": "Ende", "words": [end]}], previous
+        )
+
     def test_bad_upgrade_is_never_an_empty_or_partial_success(self):
         for bad in [
             [],
