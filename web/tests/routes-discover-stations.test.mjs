@@ -147,12 +147,23 @@ test("the shelves are ordinary links and never fetch audio or claim playback", (
   assert.deepEqual(links.map((link) => link.props.href), [
     "/radio/song/43", "/radio/mood/chill", "/radio/mood/focus", "/radio/mood/workout", "/radio/mood/party", "/radio/genre/7",
   ]);
-  assert.match(links[0].props["aria-label"], /Song 43.*öffnen/);
+  assert.match(renderToStaticMarkup(links[0]), /Song 43.*öffnen/);
   links[0].props.onClick();
   assert.deepEqual(fixture.calls, [[["radio-song", "43"], track("43")]]);
   for (const link of links.slice(1)) assert.equal(link.props.onClick, undefined);
   assert.equal(fixture.player.radioSession, 0);
   assert.doesNotMatch(screen(), /Radio starten|Wird gestartet|Start fehlgeschlagen|Radio aus/);
+});
+
+test("radio links expose their visible title, hint and status to voice control", () => {
+  const links = elements(render(), "a").filter(link => link.props.href.startsWith("/radio/"));
+  const label = link => link.props["aria-label"] ?? renderToStaticMarkup(link).replace(/<[^>]*>/g, " ").replace(/\s+/g," ").trim();
+  assert.match(label(links[1]), /Chill-Radio Zurücklehnen und durchatmen Radio öffnen/);
+  assert.match(label(links[0]), /Song 43 Radio · Artist/);
+  assert.match(label(links.at(-1)), /Radio Rock/);
+  fixture.player = { radioActive:true, isPlaying:false, queueContext:"Chill-Radio", radioStation:"/radio/mood/chill" };
+  const chill = elements(render(), "a").find(link => link.props.href === "/radio/mood/chill" && label(link).includes("Zurücklehnen"));
+  assert.match(label(chill), /Chill-Radio Zurücklehnen und durchatmen Pausiert/);
 });
 
 test("on-air indicators follow the station identity, including pause and matching titles", () => {

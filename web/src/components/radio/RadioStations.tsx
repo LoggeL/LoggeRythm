@@ -13,7 +13,7 @@ import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
 import type { Genre } from "@/types";
-import { MOOD_STATIONS, radioHref, rememberRadioSong, stationLabel } from "@/lib/radioStation";
+import { MOOD_STATIONS, radioHref, rememberRadioSong } from "@/lib/radioStation";
 
 const GENRE_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] sm:gap-3";
 
@@ -90,7 +90,6 @@ export function PersonalStations() {
               <Link
                 key={track.id}
                 href={href}
-                aria-label={`Radio mit ${track.title} von ${trackArtistLabel(track)} öffnen`}
                 onClick={() => rememberRadioSong(client, track)}
                 className="music-card group block w-full p-1.5 text-left sm:p-2"
               >
@@ -102,6 +101,7 @@ export function PersonalStations() {
                 <span className={`mt-[0.2rem] block truncate text-[0.8125rem] leading-[1.35] ${live ? "text-accent-soft" : "text-muted"}`}>
                   {live ? onAir.playing ? "Läuft gerade" : "Pausiert" : `Radio · ${trackArtistLabel(track)}`}
                 </span>
+                <span className="sr-only">{live ? `Radio mit ${trackArtistLabel(track)} öffnen` : "öffnen"}</span>
               </Link>
             );
           })}
@@ -124,7 +124,6 @@ export function MoodStations() {
             <Link
               key={station.tag}
               href={href}
-              aria-label={`${station.title} öffnen`}
               className={`group press relative flex min-h-32 flex-col items-start overflow-hidden rounded-xl p-3.5 text-left sm:p-4 ${station.tone} ${live ? "ring-2 ring-accent-soft" : ""}`}
             >
               <span aria-hidden="true" className="absolute -right-5 -top-5 text-foreground/[0.07] transition-transform duration-300 group-hover:rotate-6">
@@ -163,7 +162,6 @@ function GenreStationCard({ genre, index, active, playing }: { genre: Genre; ind
     <li className="relative transition-transform duration-200 ease-out hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
       <Link
         href={href}
-        aria-label={`${stationLabel.genre(genre)} öffnen`}
         className={`group/station relative flex h-32 w-full flex-col items-start overflow-hidden rounded-[var(--radius-card)] p-3.5 text-left shadow-[0_10px_26px_rgb(0_0_0/0.28)] sm:h-40 sm:p-4 ${BROWSE_TONES[index % BROWSE_TONES.length]} ${live ? "ring-2 ring-accent-soft" : ""}`}
       >
         {genre.picture ? (
@@ -186,6 +184,7 @@ function GenreStationCard({ genre, index, active, playing }: { genre: Genre; ind
         <span title={genre.name} className="font-display relative mt-0.5 line-clamp-2 max-w-full pr-10 text-lg font-extrabold leading-tight tracking-[-0.03em] sm:pr-8 sm:text-[1.375rem]">
           <TileTitleWords title={genre.name} />
         </span>
+        <span className="sr-only">{live ? "Radio öffnen" : "öffnen"}</span>
         <span aria-hidden="true" className="relative mt-auto grid h-9 w-9 place-items-center rounded-full bg-black/25">
           {live && playing ? <EqualizerBars className="h-4" /> : <RadioIcon width={19} height={19} />}
         </span>

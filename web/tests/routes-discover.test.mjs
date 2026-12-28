@@ -143,7 +143,9 @@ test("genres render as radio cards that also link to their pages, and charts, re
   const html = screen();
   const genres = html.match(/<section id="genre-radios"[\s\S]*?<\/section>/)?.[0];
   assert.ok(genres);
-  assert.match(genres, /<a(?=[^>]*href="\/radio\/genre\/152")(?=[^>]*aria-label="Rock-Radio öffnen")/);
+  const station = genres.match(/<a[^>]*href="\/radio\/genre\/152"[^>]*>([\s\S]*?)<\/a>/);
+  assert.ok(station);
+  assert.equal(station[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(), "Radio Rock öffnen");
   assert.match(genres, /<a(?=[^>]*href="\/genre\/152")(?=[^>]*aria-label="Genre Rock öffnen")/);
   assert.match(genres, /src="rock.jpg"/);
   assert.match(html, /data-shelf="Charts"/);
