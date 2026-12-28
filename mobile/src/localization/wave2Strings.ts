@@ -333,7 +333,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       separating: 'Gesang wird isoliert…',
       separated: (percent) => `Gesang wird isoliert · ${percent} %`,
       transcribing: 'Gesang wird erkannt…',
-      wordsFailed: 'Der Text läuft nur zeilenweise mit, die Wortzeiten sind fehlgeschlagen.',
+      wordsFailed: 'Wortzeiten nicht aktualisiert.',
     },
     visualizer: {
       openButton: 'Visualizer',
@@ -614,7 +614,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       separating: 'Isolating vocals…',
       separated: (percent) => `Isolating vocals · ${percent}%`,
       transcribing: 'Recognizing vocals…',
-      wordsFailed: 'The text follows line by line only, timing the words failed.',
+      wordsFailed: 'Couldn’t update word timing.',
     },
     visualizer: {
       openButton: 'Visualizer',

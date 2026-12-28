@@ -45,13 +45,12 @@ import {
   activeLyricIndex,
   lyricLineKey,
   lyricsFollowTarget,
-  needsWordTimings,
   resolveLyricsTranslation,
   resolveLyricsVisualState,
   type LyricsFollowIdentity,
   type LyricsTranslationView,
 } from '../../screens/lyricsModel';
-import { getConnectivitySnapshot, subscribeConnectivity } from '../../connectivity/store';
+import { useTrackLyrics } from './lyrics/useTrackLyrics';
 import { LyricsHeader, LyricsSourceLine } from './lyrics/LyricsHeader';
 import { LyricsNotices } from './lyrics/LyricsNotices';
 
@@ -634,31 +633,18 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
   const [shareError, setShareError] = useState<string | null>(null);
   const variant: LyricsVariant =
     variantState.trackId === track.id ? variantState.variant : 'default';
-  const lookup = { album: track.album, durationSec: track.duration_sec };
-  const standard = useQuery(musicQueries.lyrics(track.artist, track.title, track.id, 'default', lookup));
+  const { standard, words, wantWords, lookup, offline } = useTrackLyrics(track, variant);
   const ai = useQuery({
     ...musicQueries.lyrics(track.artist, track.title, track.id, 'ai', lookup),
-    enabled: variant === 'ai',
+    enabled: variant === 'ai' && !offline,
   });
   const query = variant === 'ai' ? ai : standard;
   const showingStandardForAi = variant === 'ai' && !!standard.data?.lines?.length &&
     !ai.data?.lines?.length && !ai.data?.instrumental;
-  // The server transcribes the track once to time the provider's words.
-  const connectivity = useSyncExternalStore(
-    subscribeConnectivity,
-    getConnectivitySnapshot,
-    getConnectivitySnapshot,
-  );
-  const wantWords =
-    variant === 'default' && DEEZER_TRACK_ID.test(track.id) && needsWordTimings(standard.data);
-  const words = useQuery({
-    ...musicQueries.lyrics(track.artist, track.title, track.id, 'words', lookup),
-    enabled: wantWords && connectivity.status !== 'offline',
-  });
   const wordTimed = wantWords && words.data?.lines?.length ? words.data : undefined;
   const response = showingStandardForAi ? standard.data : (wordTimed ?? query.data);
   const task = wantWords ? words : query;
-  const { recognition, taskError } = recognitionState(task, connectivity.status === 'offline');
+  const { recognition, taskError } = recognitionState(task, offline);
   const wordsPending = wantWords && (words.isFetching || recognition !== null);
   const wordsError = wantWords && !wordsPending && taskError ? errorDetail(taskError) : null;
   useEffect(() => {
@@ -903,7 +889,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       isPending={query.isPending}
       isFetching={query.isFetching}
       isStale={query.isStale}
-      fetchStatus={query.fetchStatus}
+      fetchStatus={offline && (!response || (response.transcription && !lines.length)) ? 'paused' : query.fetchStatus}
       activeIndex={activeIndex}
       positionSource={positionSource}
       onSeek={handleSeek}
@@ -913,7 +899,8 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       onUserScrollStart={handleUserScrollStart}
       onSyncToCurrent={handleSyncToCurrent}
       variant={variant}
-      onToggleVariant={standard.data?.lines?.length && !standard.data.ai_generated && !standard.data.instrumental
+      onToggleVariant={(!offline || variant === 'ai' || ai.data?.lines?.length) &&
+        standard.data?.lines?.length && !standard.data.ai_generated && !standard.data.instrumental
         ? handleToggleVariant : undefined}
       onStartSelection={handleStartSelection}
       selectionMode={selectionMode}

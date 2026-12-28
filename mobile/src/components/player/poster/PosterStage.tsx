@@ -1,13 +1,11 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
 import type { LyricsResponse, Track } from '../../../api/types';
 import { trackArtistLabel } from '../../../api/trackArtists';
 import { useEffectiveProgress } from '../../../connect/effectivePlaybackState';
-import { getConnectivitySnapshot, subscribeConnectivity } from '../../../connectivity/store';
-import { musicQueries } from '../../../data';
+import { useTrackLyrics } from '../lyrics/useTrackLyrics';
 import { posterStrings } from '../../../localization/posterStrings';
-import { activeLyricIndex, needsWordTimings } from '../../../screens/lyricsModel';
+import { activeLyricIndex } from '../../../screens/lyricsModel';
 import { recognitionState } from '../lyrics/recognition';
 import {
   countInDots,
@@ -20,8 +18,6 @@ import { PosterButton } from './PosterButton';
 import { useSmoothPosition } from './posterHooks';
 import { POSTER_FONT, PosterType, type PosterTypeWord } from './PosterType';
 
-/** Word times and queries exist for Deezer tracks only. */
-const DEEZER_TRACK_ID = /^\d+$/;
 /** A word starts to fill this much before its timestamp, like the lyrics panel. */
 const WORD_LEAD_SEC = 0.12;
 const MAX_LINE_SIZE = 128;
@@ -37,20 +33,9 @@ interface StageLyrics {
 
 /** The same queries as the lyrics panel, so both share one cache. */
 function useStageLyrics(track: Track): StageLyrics {
-  const lookup = { album: track.album, durationSec: track.duration_sec };
-  const standard = useQuery(musicQueries.lyrics(track.artist, track.title, track.id, 'default', lookup));
-  const connectivity = useSyncExternalStore(
-    subscribeConnectivity,
-    getConnectivitySnapshot,
-    getConnectivitySnapshot,
-  );
-  const wantWords = DEEZER_TRACK_ID.test(track.id) && needsWordTimings(standard.data);
-  const words = useQuery({
-    ...musicQueries.lyrics(track.artist, track.title, track.id, 'words', lookup),
-    enabled: wantWords && connectivity.status !== 'offline',
-  });
+  const { standard, words, wantWords, offline: disconnected } = useTrackLyrics(track);
   const task = wantWords ? words : standard;
-  const offline = connectivity.status === 'offline' || task.fetchStatus === 'paused';
+  const offline = disconnected || task.fetchStatus === 'paused';
   const { recognition, taskError } = recognitionState(task, offline);
   const error = !task.isFetching && taskError ? String(taskError) : null;
   useEffect(() => {

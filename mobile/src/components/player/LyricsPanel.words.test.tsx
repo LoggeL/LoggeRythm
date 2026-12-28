@@ -14,7 +14,7 @@ import { PosterStage } from './poster/PosterStage';
  */
 const mocks = vi.hoisted(() => ({
   queries: new Map<string, Record<string, unknown>>(),
-  enabled: new Map<string, boolean | undefined>(),
+  enabled: new Map<string, boolean | ((q: { state: { status: string } }) => boolean) | undefined>(),
   connectivity: 'online' as 'online' | 'offline',
 }));
 
@@ -66,7 +66,7 @@ vi.mock('../../data', () => ({
   },
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: { queryKey: string[]; enabled?: boolean }) => {
+  useQuery: (options: { queryKey: string[]; enabled?: boolean | ((q: { state: { status: string } }) => boolean) }) => {
     const key = options.queryKey[0];
     mocks.enabled.set(key, options.enabled);
     return mocks.queries.get(key) ?? query(undefined);
@@ -191,6 +191,34 @@ describe('LyricsPanel word timing', () => {
     expect(props.onToggleVariant).toBeUndefined();
     mocks.queries.set('default', query({ ...previous, transcription: { state: 'failed', message: 'Test' } }));
     expect(shown().error).toMatchObject({ message: 'Test' });
+  });
+
+  it('pauses primary polls on phone and TV, keeps readable text, and resumes on reconnect', () => {
+    const pending: LyricsResponse = {
+      ...timed, source: 'groq-word-v4', ai_generated: true,
+      transcription: { state: 'processing', stage: 'separating', stage_percent: 47 },
+    };
+    mocks.queries.set('default', query(pending));
+    mocks.connectivity = 'offline';
+    const phone = shown();
+    expect(phone.response).toBe(pending);
+    expect(phone.recognition).toBeNull();
+    expect(mocks.enabled.get('ai')).toBe(false);
+    for (const render of [shown, poster]) {
+      render();
+      const enabled = mocks.enabled.get('default');
+      if (typeof enabled !== 'function') throw new Error('Expected only the initial local lookup');
+      expect(enabled({ state: { status: 'pending' } })).toBe(true);
+      expect(enabled({ state: { status: 'success' } })).toBe(false);
+      expect(enabled({ state: { status: 'error' } })).toBe(false);
+    }
+    mocks.queries.set('default', query({ ...pending, lines: null }));
+    expect(shown().fetchStatus).toBe('paused');
+    mocks.connectivity = 'online';
+    expect(shown().recognition).toContain('47');
+    expect(mocks.enabled.get('default')).toBe(true);
+    poster();
+    expect(mocks.enabled.get('default')).toBe(true);
   });
 
   it('shows the word-timed text once it has arrived', () => {
