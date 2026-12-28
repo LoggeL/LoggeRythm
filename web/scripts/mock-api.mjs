@@ -802,7 +802,7 @@ async function handle(req, res) {
       items, updated_at: new Date().toISOString(), error: null, missing: [],
     } : items);
   }
-  if (is("GET", "/home/mood/[^/]+")) return send(res, 200, pick(hash(seg[2]) % TRACKS.length, 30, 5));
+  if (is("GET", "/home/mood/.+")) return send(res, 200, pick(hash(path.slice("/home/mood/".length)) % TRACKS.length, 30, 5));
   if (is("GET", "/genres")) return send(res, 200, GENRES);
   if (is("GET", "/genres/[^/]+(/profile|/chart)?")) {
     const genre = GENRES.find((entry) => entry.id === seg[1]);
