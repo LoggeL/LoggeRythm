@@ -66,7 +66,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
             onClick={() => setTranslateOn((on) => !on)}
             aria-pressed={translateOn}
             title={translateOn ? "Übersetzung ausblenden" : "Übersetzung unter jeder Zeile anzeigen"}
-            className={`rounded-full border bg-[#0f0e11]/80 px-2 py-0.5 text-[10px] font-bold transition-colors ${
+            className={`min-h-8 rounded-full border bg-[#0f0e11]/80 px-2.5 py-1 text-[11px] font-bold transition-colors ${
               translateOn ? "border-accent/40 text-accent-soft" : "border-white/14 text-foreground/80 hover:text-foreground"
             } ${translation.status === "loading" ? "animate-pulse motion-reduce:animate-none" : ""}`}
           >
@@ -78,10 +78,11 @@ export default function LyricsPanel({ track }: { track: Track }) {
             <button
               type="button"
               onClick={translation.retry}
+              aria-label={`${translationNotice} · Erneut versuchen`}
               title={translation.error ? `${userMessage(translation.error)} – erneut versuchen` : "Erneut versuchen"}
-              className="rounded-full bg-[#1a1114]/88 px-2.5 py-0.5 text-[11px] text-danger underline-offset-2 hover:underline"
+              className="min-h-8 rounded-full bg-[#1a1114]/88 px-2.5 py-1 text-[11px] text-danger underline-offset-2 hover:underline"
             >
-              {translationNotice} · Erneut versuchen
+              <span className={styles.translationFailure}>{translationNotice} · </span>Erneut versuchen
             </button>
           ) : (
             <span role="status" className="rounded-full bg-[#0f0e11]/80 px-2.5 py-0.5 text-[11px] text-foreground/80">

@@ -385,6 +385,39 @@ async function checkInstrumentalLabel(page, player) {
   await panel.getByText("Gesprochener Test", { exact: true }).waitFor();
   assert.equal(calls.length, 3);
   console.log("PASS landscape source controls remain reachable above the instrumental notice");
+
+  const variants = [];
+  await page.route("**/api/lyrics/translation?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    variants.push(params.get("variant"));
+    if (variants.length === 1) return route.fulfill({
+      status: 500, json: { detail: "Die Übersetzung ist gerade nicht möglich." },
+    });
+    return route.fulfill({ json: {
+      deezer_id: params.get("deezer_id"), variant: "ai", language: "de",
+      source_language: "en", already_in_target: false, cached: false, model: "fixture",
+      lines: [{ t: 0, text: "Gesprochener Test", translation: "Übersetzter Test" }],
+    } });
+  });
+  await page.setViewportSize({ width: 320, height: 620 });
+  await panel.getByRole("button", { name: "Übersetzen", exact: true }).click();
+  const retry = panel.getByRole("button", { name: /Erneut versuchen/ });
+  await retry.waitFor();
+  // A wrapped toolbar once painted under the invisible top of the lyric scroller.
+  assert.ok(await retry.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }), "The lyric scroller covers the translation retry");
+  await retry.click();
+  const translated = panel.getByText("Übersetzter Test", { exact: true });
+  await translated.waitFor();
+  await panel.getByRole("button", { name: "Original", exact: true }).click();
+  await translated.waitFor({ state: "hidden" });
+  await panel.getByRole("button", { name: "KI", exact: true }).click();
+  await translated.waitFor();
+  assert.deepEqual(variants, ["ai", "ai"]);
+  assert.equal(calls.length, 3);
+  console.log("PASS translation retry stays clickable on narrow screens and uses the selected AI text");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 900 });
   await queueDock.waitFor();

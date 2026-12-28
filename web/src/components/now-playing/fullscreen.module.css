@@ -367,6 +367,10 @@
   justify-content: center;
   gap: 0.5em;
   min-height: 2em;
+  flex: none;
+  max-height: max(2em, 100cqh - 3.25rem);
+  overflow: auto;
+  overscroll-behavior: contain;
   transition: opacity 0.5s ease;
 }
 .readingMessage {
@@ -409,12 +413,26 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* At least as deep as the fades, or the first and last line lie in them. */
-  padding-block: 13cqh 15cqh;
+  /* Keep the scroll space inside the list. Block padding on a shrinking
+     flex item can push its hit area over a second row of controls. */
   mask-image: linear-gradient(to bottom, transparent, black 12%, black 86%, transparent);
 }
-/* Room to centre the first and last line, measured on this stage. */
-.verses[data-timed="true"] { padding-block: min(38cqh, calc(50cqh - 2.5rem)); }
+.verses::before,
+.verses::after {
+  content: "";
+  display: block;
+  height: 15%;
+}
+/* The visible list gets shorter as the toolbar wraps. */
+.verses[data-timed="true"]::before,
+.verses[data-timed="true"]::after {
+  height: clamp(0px, calc(50% - 1.5rem), 46%);
+}
+@container stage (max-height: 170px) {
+  .readingTools { gap: .25em; }
+  .translationFailure { display: none; }
+  .verses { mask-image: none; }
+}
 .verse {
   display: flex;
   flex-direction: column;
