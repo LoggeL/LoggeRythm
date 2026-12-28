@@ -192,6 +192,91 @@ class VocalRecognitionTests(unittest.TestCase):
                 Truncated,
             )
 
+    @staticmethod
+    def _phrase(*tokens, delay=100):
+        return SimpleNamespace(
+            text=" ".join(tokens),
+            words=[
+                SimpleNamespace(
+                    text=text, t0_ms=delay + 1000 * i, t1_ms=delay + 1000 * i + 300
+                )
+                for i, text in enumerate(tokens)
+            ],
+        )
+
+    def test_recovers_a_sustained_gap_only_where_two_cuts_agree(self):
+        audio = np.full(SR * 10, 0.075, dtype=np.float32)
+        words = [
+            {"t": 0.0, "end": 1.0, "text": "vor"},
+            {"t": 9.0, "end": 9.8, "text": "nach"},
+        ]
+        session = Mock()
+        session.run.return_value = self._phrase("A,", "B", "C", "D", "E", "F", "G", "H")
+        session.run_batch.return_value = [
+            self._phrase("a", "b", "c", "d"),
+            self._phrase("e", "f", "g", "x"),
+        ]
+        asr._recover_gaps(session, audio, words, Truncated)
+        self.assertEqual(
+            [w["text"] for w in words],
+            ["vor", "A,", "B", "C", "D", "E", "F", "G", "H", "nach"],
+        )
+        self.assertAlmostEqual(words[1]["t"], 1.1)
+        self.assertAlmostEqual(words[-2]["end"], 8.4)
+        self.assertTrue(np.shares_memory(audio, session.run.call_args.args[0]))
+        self.assertEqual(
+            [len(x) for x in session.run_batch.call_args.args[0]], [4 * SR, 4 * SR]
+        )
+
+    def test_ignores_silence_low_bleed_intros_outros_and_timestamp_spikes(self):
+        samples = np.ones(72 * SR, np.float32)
+        samples[10 * SR : 18 * SR] = 0.04
+        samples[19 * SR : 28 * SR] = 0
+        # A forward spike has a later word inside the apparent gap.
+        words = [
+            {"t": t, "end": t + 1, "text": "A"} for t in (9, 18, 28, 40, 30, 31, 61)
+        ]
+        for wave in (samples, np.full_like(samples, 0.0001)):
+            self.assertEqual(asr._active_gaps(wave, words), [])
+
+    def test_does_not_add_spurious_gaps_on_inconsistent_timing_wording_or_loops(self):
+        audio = np.ones(10 * SR, np.float32)
+        words = [
+            {"t": 0.0, "end": 1.0, "text": "vor"},
+            {"t": 9.0, "end": 9.8, "text": "nach"},
+        ]
+        phrase = self._phrase
+        whole = phrase("a", "b", "c", "d", "e", "f", "g", "h")
+        for first, left, right in [
+            (whole, phrase("m", "n", "o", "p"), phrase("w", "x", "y", "z")),
+            (
+                whole,
+                phrase("a", "b", "c", delay=1100),
+                phrase("e", "f", "g", delay=1100),
+            ),
+            (phrase(*("a",) * 8), phrase(*("a",) * 4), phrase(*("a",) * 4)),
+            (phrase(), phrase("a", "b"), phrase("f", "g")),
+        ]:
+            session = Mock()
+            session.run.return_value = first
+            session.run_batch.return_value = [left, right]
+            asr._recover_gaps(session, audio, words, Truncated)
+            self.assertEqual(len(words), 2)
+        session.run_batch.assert_not_called()
+
+    def test_gap_check_bounds_extra_work_and_reports_runtime_errors(self):
+        audio = np.ones(60 * SR, np.float32)
+        words = [{"t": t, "end": t + 1, "text": "A"} for t in (0, 10, 26, 38, 47)]
+        session = Mock()
+        session.run.return_value = self._phrase()
+        asr._recover_gaps(session, audio, words, Truncated)
+        self.assertEqual(
+            sorted(len(c.args[0]) // SR for c in session.run.call_args_list), [11, 15]
+        )
+        session.run.side_effect = RuntimeError("device lost")
+        with self.assertRaisesRegex(RuntimeError, "device lost"):
+            asr._recover_gaps(session, audio, words, Truncated)
+
     def test_rejects_bad_audio_or_missing_weights_before_loading_libraries(self):
         with patch.object(asr, "model_path", return_value=""):
             for audio in [

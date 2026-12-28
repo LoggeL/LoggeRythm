@@ -85,6 +85,15 @@ repetitions stay intact. A run of 32 identical consecutive tokens triggers
 the same check even with plausible timestamps. If repair fails, the
 previous text is preserved.
 
+Two adjacent windows can both miss part of the same sung phrase. After
+decoding, the same session checks at most two internal gaps of 8 to 28
+seconds in the packed audio. At least 60% of their 20 ms frames must be
+above -48 dBFS and within 18 dB of the 95th percentile. A whole-gap decode
+must agree with two shorter cuts on at least 55% of the longer word list,
+including three distinct words and word starts within 800 ms. Sparse
+results, intros, outros and timestamp spikes stay untouched. No provider
+or older transcription supplies words to this check.
+
 The optional x86 encoder kernel reuses each block of 16 output channels
 across eight frames, quantizes activations once, corrects the unsigned
 offset in the integer dot product and accumulates scaled blocks in FP32.

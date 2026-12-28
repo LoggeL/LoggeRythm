@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,10 @@ class _InvalidSegment(KaraokeTranscriptionError):
     """A local decode failure eligible for a shorter re-decode."""
 
 
+def _word_key(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
 def _words(result: Any, start: int, end: int) -> list[dict[str, Any]]:
     duration = (end - start) / ASR_SR
     if not result.words and result.text.strip():
@@ -69,7 +74,7 @@ def _words(result: Any, start: int, end: int) -> list[dict[str, Any]]:
             raise _InvalidSegment("Invalid or runaway token")
         # A loop can carry perfectly valid word timestamps. Ask the model
         # again with less context instead of deleting repeated syllables.
-        token = "".join(c for c in text.casefold() if c.isalnum())
+        token = _word_key(text)
         run = run + 1 if token and token == previous else 1
         previous = token
         if run >= _RECHECK_RUN:
@@ -143,6 +148,81 @@ def _decode(
     return words
 
 
+def _active_gaps(
+    audio: np.ndarray, words: list[dict[str, Any]]
+) -> list[tuple[int, int, int]]:
+    """Internal, sustained audio between timed words, bounded to two checks."""
+    gaps = []
+    previous_end = 0.0
+    for i, word in enumerate(words):
+        start = math.ceil(previous_end * ASR_SR)
+        end = math.floor(word["t"] * ASR_SR)
+        # A decoder timestamp spike can jump over words that follow.
+        if (
+            i
+            and 8 * ASR_SR <= end - start <= _MAX_SECONDS * ASR_SR
+            and previous_end == words[i - 1]["end"]
+            and all(w["t"] >= word["t"] for w in words[i + 1 :])
+        ):
+            gaps.append((i, start, end))
+        previous_end = max(previous_end, word["end"])
+    if not gaps:
+        return []
+    # At least 60% of the 20 ms frames must be within 18 dB of the
+    # 95th percentile and above -48 dBFS. Compare power before logs.
+    hop = ASR_SR // 50
+    frames = audio[: len(audio) // hop * hop].reshape(-1, hop)
+    power = np.einsum("ij,ij->i", frames, frames) / hop
+    threshold = max(10 ** (-48 / 10), np.percentile(power, 95) * 10 ** (-18 / 10))
+    active = power > threshold
+    gaps = [(i, a, b) for i, a, b in gaps if active[a // hop : b // hop].mean() >= 0.60]
+    return sorted(gaps, key=lambda gap: gap[2] - gap[1], reverse=True)[:2]
+
+
+def _agree(
+    whole: list[dict[str, Any]], halves: list[dict[str, Any]], duration: float
+) -> bool:
+    """Require two different cuts to match in both wording and time."""
+    if min(len(whole), len(halves)) < max(4, duration / 2):
+        return False
+    if whole[-1]["end"] - whole[0]["t"] < 0.55 * duration:
+        return False
+    left = [_word_key(w["text"]) for w in whole]
+    right = [_word_key(w["text"]) for w in halves]
+    blocks = SequenceMatcher(None, left, right, autojunk=False).get_matching_blocks()
+    matched = [
+        left[i + k]
+        for i, j, count in blocks
+        for k in range(count)
+        if left[i + k] and abs(whole[i + k]["t"] - halves[j + k]["t"]) <= 0.8
+    ]
+    return len(set(matched)) >= 3 and len(matched) >= 0.55 * max(len(left), len(right))
+
+
+def _recover_gaps(
+    session: Any,
+    audio: np.ndarray,
+    words: list[dict[str, Any]],
+    truncated: type[Exception],
+) -> None:
+    # Insert right to left so earlier indices keep pointing at the same words.
+    for i, start, end in sorted(_active_gaps(audio, words), reverse=True):
+        log.info(
+            "Checking %.2fs of active vocals for missed words", (end - start) / ASR_SR
+        )
+        mid = (start + end) // 2
+        whole = _decode(session, audio, [(start, end)], truncated)
+        duration = (end - start) / ASR_SR
+        if len(whole) < max(4, duration / 2):
+            continue
+        halves = _decode(session, audio, [(start, mid), (mid, end)], truncated)
+        if _agree(whole, halves, duration):
+            words[i:i] = whole
+            log.info(
+                "Recovered %d words in %.2fs of active vocals", len(whole), duration
+            )
+
+
 def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
     if audio.ndim != 1 or not audio.size or not np.isfinite(audio).all():
         raise KaraokeTranscriptionError(
@@ -184,4 +264,5 @@ def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
                         transcribe_cpp.OutputTruncated,
                     )
                 )
+            _recover_gaps(session, audio, words, transcribe_cpp.OutputTruncated)
     return words
