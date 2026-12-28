@@ -1,6 +1,6 @@
 import { ApiError, api, streamUrl } from "@/lib/api";
-import { clearOfflineLyricsCache, deleteOfflineLyrics } from "@/lib/offlineLyrics";
-import type { Track } from "@/types";
+import { cacheOfflineLyricsMap, clearOfflineLyricsCache, deleteOfflineLyrics } from "@/lib/offlineLyrics";
+import type { LyricsResponse, Track } from "@/types";
 import { userMessage } from "@/lib/userMessage";
 
 const AUDIO_CACHE = "sf-audio";
@@ -79,6 +79,32 @@ export function hasOfflineDownloadsSnapshot(): boolean {
  */
 export async function withDownloadLock<T>(task: () => Promise<T>): Promise<T> {
   return await navigator.locks.request("sf-downloads", task);
+}
+
+/** An open lyrics view can finish a new transcript long after a playlist was
+ * downloaded. Recheck both the index and the audio under the same lock as
+ * removal. An alternate AI text must never replace a downloaded original. */
+export async function refreshDownloadedLyrics(
+  id: string,
+  response: LyricsResponse,
+  variant?: "ai" | "words",
+): Promise<void> {
+  if (variant === "ai" || response.transcription || !response.lines?.length) return;
+  // A line-only provider response is followed by the word timing request.
+  // Do not discard existing word times during that intermediate step.
+  if (!response.ai_generated && !response.word_alignment) return;
+  if (typeof caches === "undefined" || window.localStorage.getItem(DOWNLOADS_STORAGE_KEY) === null) return;
+  await withDownloadLock(async () => {
+    const raw = window.localStorage.getItem(DOWNLOADS_STORAGE_KEY);
+    if (raw === null) return;
+    const downloads: unknown = JSON.parse(raw);
+    assertDownloadEntries(downloads);
+    const indexed = Object.values(downloads).some((entry) =>
+      entry.trackIds?.includes(id) ?? entry.tracks?.some((track) => String(track.id) === id)
+    );
+    if (!indexed || !(await (await caches.open(AUDIO_CACHE)).match(streamUrl(id)))) return;
+    await cacheOfflineLyricsMap({ [id]: response });
+  });
 }
 
 /**

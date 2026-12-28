@@ -3,10 +3,12 @@
 import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import { create } from "zustand";
 import { api } from "@/lib/api";
+import { refreshDownloadedLyrics } from "@/lib/offlineDownloads";
 import { readOfflineLyrics } from "@/lib/offlineLyrics";
 import { useMe } from "@/hooks/useAuth";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { usePlayerStore } from "@/store/player";
+import { toast } from "@/store/toast";
 import { findLyricsSuspicion } from "@/lib/lyricsQuality";
 import { lineStartsAt } from "@/lib/poster";
 import { retryAfterSeconds } from "@/lib/rateLimit";
@@ -133,14 +135,23 @@ export function useLyrics(
         : undefined;
 
   const lookup = (variant?: "ai" | "words") =>
-    ({ client, queryKey, signal }: QueryFunctionContext) => {
+    async ({ client, queryKey, signal }: QueryFunctionContext) => {
       const job = client.getQueryData<LyricsResponse>(queryKey)?.transcription;
-      return api.lyrics(artist, title, catalogId, variant, {
+      const response = await api.lyrics(artist, title, catalogId, variant, {
         album: options?.album,
         duration_sec: effectiveDuration,
         action: job?.state === "failed" ? "retry" : job ? "poll" : undefined,
         signal,
       });
+      if (catalogId && !signal.aborted) {
+        // A long download can hold the write lock. Do not delay the
+        // readable online result or turn a disk error into a failed lookup.
+        void refreshDownloadedLyrics(catalogId, response, variant).catch((cause) => {
+          console.error("Could not update downloaded lyrics", cause);
+          toast.error("Der neue Songtext konnte nicht offline gespeichert werden.");
+        });
+      }
+      return response;
     };
   const primary = useQuery<LyricsResponse | null>({
     ...lyricsRetryPolicy,

@@ -4,7 +4,7 @@ import { readLocalJsonSnapshot, writeLocalJsonValue } from "../src/hooks/useLoca
 import { resolveSourceImports } from "./support/resolve.mjs";
 
 const resolver = resolveSourceImports();
-const { assertDownloadEntries, cachePlaylistTracks, clearOfflineCaches, legacyPlaylistTracks, pruneDownloadCovers, removePlaylistAudio, resolveLegacyDownloadEntries, withDownloadLock } = await import("../src/lib/offlineDownloads.ts");
+const { assertDownloadEntries, cachePlaylistTracks, clearOfflineCaches, legacyPlaylistTracks, pruneDownloadCovers, refreshDownloadedLyrics, removePlaylistAudio, resolveLegacyDownloadEntries, withDownloadLock } = await import("../src/lib/offlineDownloads.ts");
 const { useDownloadedTracks, reportTrackCacheFailure } = await import("../src/store/downloads.ts");
 const { api, ApiError } = await import("../src/lib/api.ts");
 const { useToastStore } = await import("../src/store/toast.ts");
@@ -79,6 +79,42 @@ function cacheFixture() {
 }
 
 const track = (id, cover = "") => ({ id, title: `Track ${id}`, cover });
+
+test("only complete primary transcripts or aligned originals update a downloaded track", async () => {
+  const cached = cacheFixture();
+  const writes = [];
+  cached.handles["sf-lyrics"] = { put: async (key, value) => writes.push([key, await value.json()]) };
+  const lyrics = { synced: true, ai_generated: true, lines: [{ t: 1, text: "Neu" }] };
+  const original = { ...lyrics, ai_generated: false };
+  saved.set("sf_downloads", JSON.stringify({ a: { name: "A", total: 2, trackIds: ["1", "2"] } }));
+  cached.audio.set("/api/tracks/1/stream", new Response("downloaded"));
+  cached.audio.set("/api/tracks/3/stream", new Response("incomplete download"));
+  await refreshDownloadedLyrics("1", lyrics, "ai");
+  await refreshDownloadedLyrics("1", original);
+  for (const state of ["queued", "processing", "failed"]) {
+    await refreshDownloadedLyrics("1", { ...lyrics, transcription: { state } });
+  }
+  await refreshDownloadedLyrics("2", lyrics);
+  await refreshDownloadedLyrics("3", lyrics);
+  assert.deepEqual(writes, []);
+  await refreshDownloadedLyrics("1", lyrics);
+  const aligned = { ...original, word_alignment: { text_lines: 1, aligned_lines: 1 } };
+  await refreshDownloadedLyrics("1", aligned, "words");
+  assert.deepEqual(writes, [["/offline-lyrics/1", lyrics], ["/offline-lyrics/1", aligned]]);
+});
+
+test("a delayed lyrics write cannot bring back a removed download", async () => {
+  const cached = cacheFixture();
+  saved.set("sf_downloads", JSON.stringify({ a: { name: "A", total: 1, trackIds: ["1"] } }));
+  cached.audio.set("/api/tracks/1/stream", new Response("downloaded"));
+  let write;
+  await withDownloadLock(async () => {
+    write = refreshDownloadedLyrics("1", { synced: true, ai_generated: true, lines: [{ t: 2, text: "Neu" }] });
+    saved.delete("sf_downloads");
+  });
+  await write;
+  assert.equal(Object.hasOwn(cached.handles, "sf-lyrics"), false);
+});
 
 test("offline retries reuse completed audio and covers instead of fetching them again", async (t) => {
   const cached = cacheFixture();

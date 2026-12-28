@@ -307,6 +307,21 @@ async function checkLyricScroll(page) {
 async function checkVocalUpgrade(context, page, player) {
   const calls = [];
   let phase = "pending";
+  await page.evaluate(async () => {
+    const downloads = JSON.parse(localStorage.getItem("sf_downloads"));
+    downloads.other = { name: "Zugfahrt", total: 1, trackIds: ["6003"] };
+    localStorage.setItem("sf_downloads", JSON.stringify(downloads));
+    const audio = await caches.open("sf-audio");
+    await audio.put("/api/tracks/6003/stream", new Response("cached"));
+    const lyrics = await caches.open("sf-lyrics");
+    await lyrics.put("/offline-lyrics/6003", Response.json({
+      synced: true, source: "groq-word-v4", ai_generated: true,
+      lines: [{ t: 0, text: "Bisherige Fassung" }],
+    }));
+  });
+  const cachedText = () => page.evaluate(async () =>
+    (await (await caches.match("/offline-lyrics/6003", { cacheName: "sf-lyrics" })).json()).lines[0].text
+  );
   await page.route("**/api/lyrics?*", (route) => {
     const headers = route.request().headers();
     calls.push([headers.prefer, headers["x-lyrics-action"]]);
@@ -333,6 +348,7 @@ async function checkVocalUpgrade(context, page, player) {
   const retry = dock.getByRole("button", { name: /Text erneut prüfen/ });
   await retry.waitFor();
   assert.ok(await old.isVisible());
+  assert.equal(await cachedText(), "Bisherige Fassung");
   assert.deepEqual(calls.at(-1), ["respond-async", "poll"]);
   const beforePoster = calls.length;
   await page.getByRole("button", { name: "Jetzt läuft öffnen" }).first().click();
@@ -362,6 +378,9 @@ async function checkVocalUpgrade(context, page, player) {
   await button.click();
   await dock.getByText("Neue Fassung", { exact: true }).waitFor();
   assert.equal(calls.filter(([, action]) => action === "retry").length, 1);
+  await page.evaluate(() => navigator.locks.request("sf-downloads", () => null));
+  assert.equal(await cachedText(), "Neue Fassung");
+  console.log("PASS downloaded lyrics only change once the new transcript is complete");
   console.log("PASS readable old lyrics, offline interruption, polling and one shared retry from the poster");
 }
 

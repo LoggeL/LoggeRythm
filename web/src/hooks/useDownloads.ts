@@ -163,11 +163,13 @@ export function useDownloads() {
           return next;
         });
       }
-      await removePlaylistAudio(id, readLocalJsonSnapshot(DOWNLOADS_STORAGE_KEY, EMPTY));
-      setDownloads((current) => {
-        const next = { ...current };
-        delete next[id];
-        return next;
+      await withDownloadLock(async () => {
+        await removePlaylistAudio(id, readLocalJsonSnapshot(DOWNLOADS_STORAGE_KEY, EMPTY));
+        setDownloads((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
       });
       await refreshDownloadedTracks();
     } catch (cause) {
@@ -182,7 +184,7 @@ export function useDownloads() {
     if (!supported) throw new Error("Dieser Browser unterstützt keine Offline-Downloads.");
     activeOperation.current = true;
     try {
-      await clearOfflineCaches(() => setDownloads({}));
+      await withDownloadLock(() => clearOfflineCaches(() => setDownloads({})));
       await refreshDownloadedTracks();
     } catch (cause) {
       await refreshAfterFailure(cause);

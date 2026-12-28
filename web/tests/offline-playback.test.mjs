@@ -20,6 +20,8 @@ const { useLyrics: collectLyricsOptions } = await import(await compileSource("sr
   "@/hooks/useBrowserOnline": moduleUrl("export const useBrowserOnline = () => false;"),
   "@/hooks/useAuth": moduleUrl("export const useMe = () => ({ data: { is_approved: true } });"),
   "@/lib/offlineLyrics": new URL("../src/lib/offlineLyrics.ts", import.meta.url).href,
+  "@/lib/offlineDownloads": moduleUrl("export async function refreshDownloadedLyrics() { throw new Error('Offline write'); }"),
+  "@/store/toast": moduleUrl("export const toast = { error(message) { throw new Error(message); } };"),
   "@/store/player": moduleUrl("export const usePlayerStore = (select) => select({ duration: 60 });"),
   "@/lib/lyricsQuality": moduleUrl("export const findLyricsSuspicion = () => null;"),
   "@/lib/poster": moduleUrl("export const lineStartsAt = (line) => line.t;"),
