@@ -193,12 +193,28 @@ const mixScreen = () =>
   renderToStaticMarkup(createElement(MixPage, { params: { key: "mix" } }));
 const radarScreen = () => renderToStaticMarkup(createElement(RadarPage));
 
+test("deep links keep one named heading while the collection is loading", async () => {
+  const { default: CollectionPageState } = await import(pageStateUrl);
+  for (const skeleton of [undefined, createElement("div", { role: "status" })]) {
+    const html = renderToStaticMarkup(createElement(CollectionPageState, {
+      pageTitle: "Playlist",
+      query: { isLoading: true },
+      label: "Die Playlist-Daten",
+      missing: "Playlist nicht gefunden",
+      skeleton,
+    }, () => assert.fail("Cannot render a collection before loading")));
+    assert.match(html, /<h1[^>]*>Playlist<\/h1>/);
+    assert.equal(html.match(/<h1\b/g)?.length, 1);
+  }
+});
+
 test("personalized detail pages wait for account lookup before choosing an empty state", () => {
   reset();
   fixture.account = { ...success(undefined), isLoading: true };
   for (const screen of [mixScreen, radarScreen]) {
     const html = screen();
     assert.match(html, /data-testid="tracks-loading"/);
+    if (screen === mixScreen) assert.match(html, /<h1[^>]*>Mix<\/h1>/);
     assert.doesNotMatch(
       html,
       /Playlist nicht gefunden|Noch keine frischen|href="\/login"/,

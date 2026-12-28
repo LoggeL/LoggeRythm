@@ -48,7 +48,7 @@ export default function MixPage({ params }: { params: Promise<{ key: string }> }
   });
 
   const loading = useLoadingPlaceholder(account.isLoading || mixes.isLoading);
-  if (loading) return <CollectionSkeleton />;
+  if (loading) return <CollectionSkeleton pageTitle="Mix" />;
 
   if ((!me && account.isPaused) || (me && mixes.isPaused && mixes.data === undefined)) {
     return (

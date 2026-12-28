@@ -14,7 +14,7 @@ import EmptyState from "@/components/ui/EmptyState";
  * it already shows that card's artwork and title in the real header, so both
  * can travel over from the card and stay in place once the data arrives.
  */
-export function CollectionSkeleton({ round = false }: { round?: boolean }) {
+export function CollectionSkeleton({ pageTitle, round = false }: { pageTitle: string; round?: boolean }) {
   const seed = useMorphSeed();
   return (
     <div>
@@ -36,7 +36,10 @@ export function CollectionSkeleton({ round = false }: { round?: boolean }) {
           />
         </div>
       ) : (
-        <DetailHeaderSkeleton round={round} />
+        <>
+          <h1 className="sr-only">{pageTitle}</h1>
+          <DetailHeaderSkeleton round={round} />
+        </>
       )}
       <RowListSkeleton />
     </div>
@@ -92,7 +95,15 @@ export default function CollectionPageState<T>({
   // A hero that replaces the placeholder's must not rise in a second time.
   const [placeholderShown, setPlaceholderShown] = useState(loading);
   if (loading && !placeholderShown) setPlaceholderShown(true);
-  if (loading) return skeleton === undefined ? <CollectionSkeleton round={round} /> : skeleton;
+  if (loading) {
+    if (skeleton === undefined) return <CollectionSkeleton pageTitle={pageTitle} round={round} />;
+    return (
+      <>
+        <h1 className="sr-only">{pageTitle}</h1>
+        {skeleton}
+      </>
+    );
+  }
   if (query.data === undefined) {
     if (query.isError) return <QueryError pageTitle={pageTitle} label={label} query={query} />;
     if (query.fetchStatus === "paused") {
