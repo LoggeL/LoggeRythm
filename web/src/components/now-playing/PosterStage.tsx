@@ -30,7 +30,7 @@ function posterNote(lyrics: LyricsData): string | null {
   if (lyrics.isPaused) return "Songtext wartet auf Verbindung.";
   if (lyrics.progress && !lyrics.lines.length) return lyrics.progress;
   if (lyrics.isLoading) return "Songtext wird geladen…";
-  if (lyrics.instrumental) return "Instrumental";
+  if (lyrics.instrumental) return "Als instrumental markiert";
   if (!lyrics.lines.length) {
     return lyrics.offlineMode ? "Kein Songtext auf diesem Gerät gespeichert" : "Kein Songtext zu diesem Titel";
   }

@@ -323,7 +323,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
     },
     lyrics: {
       instrumentalTitle: 'Instrumental',
-      instrumentalBody: 'Dieser Titel enthält keinen Gesangstext.',
+      instrumentalBody: 'Der Anbieter hat diesen Titel als instrumental markiert.',
       unsyncedHint: 'Text ohne Zeitstempel',
       wordLines: (aligned, total) => `${aligned} von ${total} Zeilen Wort für Wort`,
       lineByLine: 'läuft zeilenweise mit',
@@ -604,7 +604,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
     },
     lyrics: {
       instrumentalTitle: 'Instrumental',
-      instrumentalBody: 'This track has no vocal lyrics.',
+      instrumentalBody: 'The provider marked this track as instrumental.',
       unsyncedHint: 'Unsynced lyrics',
       wordLines: (aligned, total) => `${aligned} of ${total} lines word by word`,
       lineByLine: 'follows line by line',

@@ -43,6 +43,7 @@ import {
 } from '../ui';
 import {
   activeLyricIndex,
+  canSelectAi,
   lineStartsAt,
   lyricLineKey,
   lyricsFollowTarget,
@@ -903,7 +904,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       onSyncToCurrent={handleSyncToCurrent}
       variant={variant}
       onToggleVariant={(!offline || variant === 'ai' || ai.data?.lines?.length) &&
-        standard.data?.lines?.length && !standard.data.ai_generated && !standard.data.instrumental
+        canSelectAi(standard.data, track.id)
         ? handleToggleVariant : undefined}
       onStartSelection={handleStartSelection}
       selectionMode={selectionMode}

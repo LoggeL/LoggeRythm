@@ -126,7 +126,7 @@ export default function Lyrics() {
                   <span className="skeleton h-3.5 w-1/2 rounded" />
                 </span>
               ) : instrumental ? (
-                <p className="truncate text-sm font-medium text-accent">Instrumental</p>
+                <p className="text-sm font-medium text-muted">Als instrumental markiert</p>
               ) : (
                 <p className="text-sm text-muted">
                   {lyrics.offlineMode ? "Für diesen Titel ist kein Songtext gespeichert." : "Für diesen Titel gibt es keinen Songtext."}

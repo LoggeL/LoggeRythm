@@ -102,6 +102,30 @@ class AsyncLyricsTests(unittest.TestCase):
                 row.whisper_source = "groq-word-v4"
             db.add(row)
 
+    def test_explicit_ai_can_check_instrumental_without_changing_provider_label(self):
+        self.fetch.return_value = {
+            "lines": [],
+            "synced": False,
+            "source": "lrclib",
+            "instrumental": True,
+            "ai_generated": False,
+        }
+        self.assertTrue(self.get()["instrumental"])
+        self.assertTrue(self.get()["instrumental"])
+        self.worker.assert_not_called()
+        self.assertIn("transcription", self.get("ai"))
+        self.assertTrue(self.started.wait(5))
+        self.assertTrue(self.get()["instrumental"])
+        self.release.set()
+        self.runs[0].future.result(timeout=5)
+        self.assertEqual(self.get("ai", "poll")["lines"], NEW)
+        result = self.get()
+        self.assertTrue(result["instrumental"])
+        self.assertEqual(result["source"], "lrclib")
+        self.assertEqual(result["lines"], [])
+        self.fetch.assert_called_once()
+        self.worker.assert_called_once()
+
     def test_cold_miss_poll_and_ai_share_one_job_without_db_or_provider_traffic(self):
         r = self.get()
         self.assertIsNone(r["lines"])

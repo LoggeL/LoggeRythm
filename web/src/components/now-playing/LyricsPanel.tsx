@@ -156,7 +156,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
           })}
         </div>
       ) : (
-        <div className={`${styles.dark} flex min-h-0 flex-1 items-center justify-center`}>
+        <div className={`${styles.dark} ${styles.readingMessage}`}>
           <LyricsStatus lyrics={lyrics} />
         </div>
       )}

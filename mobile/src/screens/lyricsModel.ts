@@ -48,6 +48,15 @@ export function lineStartsAt(line: LyricsLine): number {
   return Math.max(line.t - MAX_EARLY_START_SECONDS, Math.min(line.t, line.words[0].t));
 }
 
+/** The provider's instrumental flag may miss speech or sampled vocals.
+ * Offer the same explicit alternative, without requesting it on open. */
+export function canSelectAi(response: LyricsResponse | undefined, trackId: string): boolean {
+  return /^\d{1,32}$/.test(trackId)
+    && response !== undefined
+    && !response.ai_generated
+    && (response.instrumental === true || !!response.lines?.length);
+}
+
 /**
  * Timed provider lyrics whose words the server has not timed yet. Providers time
  * line by line only; the server puts a transcription's word times under them.

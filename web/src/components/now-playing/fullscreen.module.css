@@ -369,6 +369,39 @@
   min-height: 2em;
   transition: opacity 0.5s ease;
 }
+.readingMessage {
+  /* Limit status and retry content to the remaining stage. A centred,
+     oversized card could otherwise cover the tabs and source buttons. */
+  container: lyric-message / size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.readingMessage > * { flex: none; margin-block: auto; }
+@container lyric-message (max-height: 190px) {
+  .messageCard { padding: .5rem 1rem; }
+  .messageArt { display: none; }
+}
+@container lyric-message (max-height: 128px) {
+  .messageError { padding: .3rem .6rem; }
+  .messageError > p { display: none; }
+  .messageError > div {
+    margin-top: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .messageError button { flex-shrink: 0; }
+}
+@container lyric-message (max-height: 88px) {
+  .messageCard { padding-block: .25rem; }
+  .messageHelp { display: none; }
+  .messageSkeleton > span:nth-child(n + 2) { display: none; }
+}
 .verses {
   position: relative;
   flex: 1;

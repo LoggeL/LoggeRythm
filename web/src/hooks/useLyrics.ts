@@ -121,12 +121,15 @@ function selectSource(
   override: LyricsVariant | null,
   duration: number,
 ) {
-  const canToggle = !!catalogId && !!primary?.lines?.length && !primary.ai_generated && !primary.instrumental;
-  const suspicion = canToggle && primary?.synced && primary.lines
+  // Some instrumental labels cover tracks with spoken or sampled voices.
+  // Leave them alone unless the listener explicitly requests recognition.
+  const hasText = !!primary?.lines?.length && !primary.instrumental;
+  const canToggle = !!catalogId && !!primary && !primary.ai_generated && (hasText || !!primary.instrumental);
+  const suspicion = canToggle && hasText && primary.synced && primary.lines
     ? findLyricsSuspicion(primary.lines, duration)
     : null;
   const wantAi = canToggle && (override ?? (suspicion ? "ai" : "normal")) === "ai";
-  const canUseWords = canToggle && primary?.synced === true && !primary.word_alignment;
+  const canUseWords = canToggle && hasText && primary.synced === true && !primary.word_alignment;
   return { canToggle, suspicion, wantAi, canUseWords };
 }
 
@@ -207,7 +210,6 @@ export function useLyrics(
   });
   const { data } = primary;
 
-  const instrumental = Boolean(data?.instrumental);
   const selection = selectSource(data, offlineMode ? undefined : catalogId, overrideVariant, duration);
   const { canToggle, suspicion, wantAi } = selection;
 
@@ -229,6 +231,7 @@ export function useLyrics(
   });
 
   const activePayload = visibleText(data, selection, aiQuery.data, wordsQuery.data);
+  const instrumental = !!data?.instrumental && !wantAi;
   const lines = instrumental ? [] : (activePayload?.lines ?? []);
   const variant: LyricsVariant = activePayload?.ai_generated || (wantAi && aiQuery.data?.lines?.length) ? "ai" : "normal";
 

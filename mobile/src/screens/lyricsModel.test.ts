@@ -3,6 +3,7 @@ import { ApiError } from '../api/error';
 import type { LyricsLine, LyricsResponse, LyricsTranslationResponse } from '../api/types';
 import {
   activeLyricIndex,
+  canSelectAi,
   lyricLineKey,
   lyricsFollowTarget,
   lyricsSourceKind,
@@ -26,6 +27,17 @@ const response = (overrides: Partial<LyricsResponse> = {}): LyricsResponse => ({
 });
 
 describe('lyrics timing model', () => {
+  it('only offers a manual AI choice for instrumentals, never an automatic word lookup', () => {
+    const flagged = response({ lines: [], instrumental: true, synced: false });
+    expect(canSelectAi(flagged, '42')).toBe(true);
+    expect(needsWordTimings(flagged)).toBe(false);
+    expect(canSelectAi(flagged, 'local-voice')).toBe(false);
+    expect(canSelectAi(response({ lines: [] }), '42')).toBe(false);
+    expect(canSelectAi(response(), '42')).toBe(true);
+    expect(canSelectAi(response({ ai_generated: true }), '42')).toBe(false);
+    expect(canSelectAi(undefined, '42')).toBe(false);
+  });
+
   it('matches the web 150 ms lead at every active-line boundary', () => {
     expect(activeLyricIndex(lines, 9.84)).toBe(-1);
     expect(activeLyricIndex(lines, 9.85)).toBe(0);
