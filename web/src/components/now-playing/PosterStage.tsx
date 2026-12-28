@@ -1,11 +1,12 @@
 "use client";
 
 import { usePlayerStore } from "@/store/player";
-import LyricsRetry from "@/components/LyricsRetry";
+import LyricsRetry, { useLyricsWait } from "@/components/LyricsRetry";
 import { useLyrics, type LyricsData } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import { countInDots, posterWords, sungUntil } from "@/lib/poster";
 import { trackArtistLabel } from "@/lib/trackArtists";
+import { userMessage } from "@/lib/userMessage";
 import type { Track } from "@/types";
 import InkedWord from "./InkedWord";
 import PosterType from "./PosterType";
@@ -48,6 +49,7 @@ export default function PosterStage({
     duration_sec: track.duration_sec,
   });
   const { lines, active, hasTimedLines, instrumental } = lyrics;
+  const retryWait = useLyricsWait(lyrics.updateError);
   const timed = !unsynced && !lyrics.isError && !instrumental && hasTimedLines;
 
   const current = timed && active >= 0 ? lines[active] : null;
@@ -97,7 +99,12 @@ export default function PosterStage({
         {lyrics.progress && lyrics.lines.length > 0 && <span role="status" className={styles.note}>{lyrics.progress}</span>}
         {lyrics.isAiGenerated && !lyrics.progress && !lyrics.updateError && words && <span className={styles.note}>KI-Transkription</span>}
         {lyrics.updateError && (
-          <span role="status" className={styles.note}>Aktualisierung fehlgeschlagen. Unter „Text“ erneut versuchen.</span>
+          <span role="status" className={styles.refresh}>
+            <span>Aktualisierung fehlgeschlagen</span>
+            <button type="button" disabled={!!retryWait} onClick={lyrics.retry} title={userMessage(lyrics.updateError)}>
+              {retryWait ? `Erneut in ${retryWait}` : "Text erneut prüfen"}
+            </button>
+          </span>
         )}
       </div>
     </div>

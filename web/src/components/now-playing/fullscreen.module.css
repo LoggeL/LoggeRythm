@@ -226,6 +226,10 @@
 }
 
 .cue {
+  /* The condensed face's transparent hit area extends below the last
+     printed line on large screens. Keep seek and retry above it. */
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -259,6 +263,24 @@
   color: var(--paper);
 }
 .problem button { min-height: 40px; padding: 0 1em; border: 2px solid currentColor; border-radius: 999px; font-weight: 700; }
+.refresh {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25em 0.85em;
+  font-size: 0.9em;
+}
+.refresh button {
+  min-height: 40px;
+  padding: 0 0.9em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.refresh button:enabled:hover { background: var(--ink); color: var(--paper); }
 
 .countIn { display: flex; gap: 0.45em; }
 .countIn span {
@@ -947,6 +969,12 @@ a.actTitle:hover { text-decoration: underline; }
 }
 
 /* A phone held sideways: the name line and controls move closer together. */
+@media (max-width: 369px), (max-height: 520px) and (max-width: 659px) {
+  .rail { column-gap: 0.3em; }
+  .tabs { gap: 0; }
+  .tabs button { font-size: 1em; padding-inline: 0.45em; }
+}
+
 @media (max-height: 520px) {
   .rail { padding-block: 0.2em; }
   .meta { padding-block: 0; }
@@ -960,6 +988,30 @@ a.actTitle:hover { text-decoration: underline; }
   .root:not(.kiosk) .source { display: none; }
   .root:not(.kiosk) .controls { grid-template-columns: auto minmax(0, 1fr); }
   .root:not(.kiosk) .controls .side:first-child { order: 0; justify-content: flex-start; }
+}
+
+/* Preserve the current line on a short stage. The artist is already in
+   the track bar, and the next line must share a row with the retry. */
+@container stage (max-height: 170px) {
+  .poster { padding-block: 0.2em; }
+  .copy { gap: 0.15em; }
+  .poster .byline { display: none; }
+  .cue { min-height: 0; flex-wrap: nowrap; gap: 0.6em; }
+  .cue:empty { display: none; }
+  .nextLine { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .refresh { flex-shrink: 0; }
+  .refresh > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (max-height: 400px) {
+  .deck { padding-bottom: 0.2em; }
+  .controls :global(.play-fab) { width: 48px; height: 48px; }
 }
 
 @keyframes breathe {

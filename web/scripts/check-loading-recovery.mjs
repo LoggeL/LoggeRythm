@@ -334,8 +334,27 @@ async function checkVocalUpgrade(context, page, player) {
   await retry.waitFor();
   assert.ok(await old.isVisible());
   assert.deepEqual(calls.at(-1), ["respond-async", "poll"]);
+  const beforePoster = calls.length;
+  await page.getByRole("button", { name: "Jetzt läuft öffnen" }).first().click();
+  const poster = page.getByRole("dialog", { name: "Vollbildplayer" });
+  const posterRetry = poster.getByRole("button", { name: "Text erneut prüfen", exact: true });
+  await posterRetry.waitFor();
+  assert.equal(calls.length, beforePoster, "the poster must share the failed job");
+  await posterRetry.click({ trial: true });
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const printed = await poster.locator('p[aria-label="Bisherige Fassung"]').boundingBox();
+  assert.ok(printed && printed.height > 24, "a sideways phone must have space for the actual verse");
+  const tabs = poster.getByRole("tablist", { name: "Playeransicht" });
+  assert.ok(await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "all four tabs must fit");
+  await posterRetry.click({ trial: true });
+  await page.setViewportSize(originalViewport);
   phase = "ready";
-  await retry.click();
+  await posterRetry.click();
+  await posterRetry.waitFor({ state: "hidden" });
+  await page.keyboard.press("Escape");
+  await poster.waitFor({ state: "hidden" });
   await dock.getByText("Neue Fassung", { exact: true }).waitFor();
   assert.equal(await old.count(), 0);
   assert.deepEqual(calls.at(-1), ["respond-async", "retry"]);
@@ -343,7 +362,7 @@ async function checkVocalUpgrade(context, page, player) {
   await button.click();
   await dock.getByText("Neue Fassung", { exact: true }).waitFor();
   assert.equal(calls.filter(([, action]) => action === "retry").length, 1);
-  console.log("PASS readable old lyrics, offline interruption, job polling and explicit retry");
+  console.log("PASS readable old lyrics, offline interruption, polling and one shared retry from the poster");
 }
 
 async function checkPageRecovery(page) {
