@@ -12,6 +12,7 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const sent = (globalThis.__profileEdits = []);
 const nothing = (...names) => moduleUrl(`${names.map((name) => `export const ${name} = () => null;`).join("")} export default () => null;`);
 const stubs = {
+  "@/lib/androidRelease": new URL("../src/lib/androidRelease.ts", import.meta.url).href,
   react: import.meta.resolve("react"),
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "@tanstack/react-query": import.meta.resolve("@tanstack/react-query"),

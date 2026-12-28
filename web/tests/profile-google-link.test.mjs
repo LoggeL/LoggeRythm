@@ -17,6 +17,7 @@ const svgStub = (names) =>
   `);
 
 const stubs = {
+  "@/lib/androidRelease": new URL("../src/lib/androidRelease.ts", import.meta.url).href,
   react: reactUrl,
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "@tanstack/react-query": moduleUrl(`

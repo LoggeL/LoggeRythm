@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { playbackSettingsWriter } from "@/lib/playbackSettings";
 import { useAuthProviders, useLogout } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
+import { fetchLatestApk } from "@/lib/androidRelease";
 import { toast } from "@/store/toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { GoogleMark } from "@/components/GoogleAuthButton";
@@ -19,37 +20,8 @@ import Switch from "@/components/ui/Switch";
 import { SectionError, SettingsCard, SettingsRow } from "./presentation";
 
 const FORM_ID = "edit-profile-form";
-const LATEST_RELEASE_API = "https://api.github.com/repos/LoggeL/LoggeRythm/releases/latest";
-
-type AndroidApk = { version: string; url: string; sizeBytes: number };
-
-/** Resolve the APK attached to the newest GitHub release. Throws with the cause
- *  when GitHub is unreachable or the release carries no APK. */
-async function fetchLatestApk(): Promise<AndroidApk> {
-  const response = await fetch(LATEST_RELEASE_API, { headers: { Accept: "application/vnd.github+json" } });
-  if (!response.ok) {
-    throw new Error(`GitHub antwortet mit HTTP ${response.status} auf die Release-Abfrage.`);
-  }
-  const release = (await response.json()) as {
-    tag_name?: unknown;
-    assets?: { name?: unknown; browser_download_url?: unknown; size?: unknown }[];
-  };
-  if (typeof release.tag_name !== "string" || !Array.isArray(release.assets)) {
-    throw new Error("Die Release-Antwort von GitHub hat ein unerwartetes Format.");
-  }
-  const apks = release.assets.filter((asset) => typeof asset.name === "string" && asset.name.endsWith(".apk"));
-  if (apks.length !== 1) {
-    throw new Error(`Release ${release.tag_name} enthält ${apks.length} APK-Dateien statt genau einer.`);
-  }
-  const [apk] = apks;
-  if (typeof apk.browser_download_url !== "string" || typeof apk.size !== "number") {
-    throw new Error(`Die APK in Release ${release.tag_name} hat keine gültige Download-Adresse.`);
-  }
-  return { version: release.tag_name.replace(/^v/, ""), url: apk.browser_download_url, sizeBytes: apk.size };
-}
-
 function AndroidAppCard() {
-  const apk = useQuery({ queryKey: ["android-apk"], queryFn: fetchLatestApk, staleTime: 60 * 60 * 1000, retry: 1 });
+  const apk = useQuery({ queryKey: ["android-apk"], queryFn: fetchLatestApk, staleTime: 60 * 60 * 1000, retry: false });
 
   return (
     <SettingsCard
@@ -62,8 +34,13 @@ function AndroidAppCard() {
             <DownloadIcon width={16} height={16} /> APK herunterladen
           </a>
         ) : (
-          <button type="button" disabled className="action-primary">
-            <DownloadIcon width={16} height={16} /> {apk.isPending ? "Lädt…" : "APK herunterladen"}
+          <button
+            type="button"
+            onClick={() => void apk.refetch()}
+            disabled={apk.isFetching || apk.isPaused}
+            className="action-secondary"
+          >
+            {apk.isPaused ? "Wartet auf Verbindung…" : apk.isFetching ? "Version wird geladen…" : "Erneut versuchen"}
           </button>
         )
       }
@@ -75,7 +52,7 @@ function AndroidAppCard() {
       )}
       {apk.error && (
         <p role="alert" className="error-panel">
-          APK-Download nicht verfügbar: {userMessage(apk.error)}
+          {apk.data ? "Die angezeigte Version konnte nicht aktualisiert werden." : userMessage(apk.error)}
         </p>
       )}
     </SettingsCard>
