@@ -232,6 +232,59 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
         self.assertFalse(response.json()["cached"])
         translate.assert_called_once()
 
+    def test_instrumental_provider_allows_translation_of_explicit_ai_text(self) -> None:
+        with self.SessionFactory.begin() as db:
+            row = db.get(StoredLyrics, "1001")
+            row.instrumental = True
+            row.lines_json = "[]"
+            row.whisper_source = "karaoke-cohere2-q8-v1-vocal"
+            row.whisper_lines_json = json.dumps([{"t": 2.5, "text": "Test message"}])
+        with (
+            patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
+            patch.object(
+                lyrics_translation,
+                "translate_lines",
+                return_value=lyrics_translation.LyricsTranslation(
+                    "en", False, ["Testnachricht"], "test-model"
+                ),
+            ) as translate,
+        ):
+            self.assertEqual(self._get(deezer_id="1001").status_code, 404)
+            translate.assert_not_called()
+            first = self._get(deezer_id="1001", variant="ai")
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(first.json()["lines"][0]["translation"], "Testnachricht")
+            self.assertEqual(first.json()["lines"][0]["t"], 2.5)
+            self.assertTrue(self._get(deezer_id="1001", variant="ai").json()["cached"])
+            translate.assert_called_once_with(["Test message"], "de")
+        with self.SessionFactory() as db:
+            row = db.get(StoredLyrics, "1001")
+            self.assertTrue(row.instrumental)
+            self.assertEqual(row.lines_json, "[]")
+
+    def test_flagged_ai_changes_during_translation_are_rejected(self) -> None:
+        with self.SessionFactory.begin() as db:
+            row = db.get(StoredLyrics, "1001")
+            row.instrumental = True
+            row.lines_json = "[]"
+            row.whisper_source = "groq-word-v4"
+            row.whisper_lines_json = json.dumps([{"t": 1.0, "text": "Old test"}])
+
+        def upgrade(*_args):
+            with self.SessionFactory.begin() as db:
+                row = db.get(StoredLyrics, "1001")
+                row.whisper_source = "karaoke-cohere2-q8-v1-vocal"
+                row.whisper_lines_json = json.dumps([{"t": 2.0, "text": "New test"}])
+            return lyrics_translation.LyricsTranslation("en", False, ["Alt"], "mock")
+
+        with (
+            patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
+            patch.object(lyrics_translation, "translate_lines", side_effect=upgrade),
+        ):
+            self.assertEqual(self._get(deezer_id="1001", variant="ai").status_code, 409)
+        with self.SessionFactory() as db:
+            self.assertIsNone(db.get(StoredLyricsTranslation, ("1001", "de", "ai")))
+
     def test_missing_groq_key_answers_503(self) -> None:
         with patch.object(lyrics_translation, "GROQ_API_KEY", ""):
             response = self._get(deezer_id="1001", lang="de")
@@ -251,6 +304,29 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
     def test_unsupported_language_is_rejected(self) -> None:
         response = self._get(deezer_id="1001", lang="xx")
         self.assertEqual(response.status_code, 422)
+
+    def test_translation_keeps_provider_diagnostics_out_of_the_response(self) -> None:
+        for message in (
+            "Groq translation returned HTTP 429: private diagnostic text",
+            "Groq translation request failed: HTTPSConnectionPool(host='private')",
+        ):
+            with (
+                self.subTest(message=message),
+                patch.object(lyrics_translation, "GROQ_API_KEY", "test-key"),
+                patch.object(
+                    lyrics_translation,
+                    "translate_lines",
+                    side_effect=lyrics_translation.GroqTranslationError(message),
+                ),
+            ):
+                response = self._get(deezer_id="1001", lang="de")
+                self.assertEqual(response.status_code, 500)
+                detail = response.json()["detail"]
+                self.assertIn("Übersetzung", detail)
+                self.assertNotIn("private", detail)
+                self.assertNotIn("HTTPSConnectionPool", detail)
+                if "429" in message:
+                    self.assertIn("HTTP 429", detail)
 
     def test_groq_failure_surfaces_cause(self) -> None:
         with (

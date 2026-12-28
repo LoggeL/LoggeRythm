@@ -666,6 +666,14 @@ def lyrics_translation_endpoint(
     )
 
 
+def _translation_blocked(row: StoredLyrics, variant: LyricsVariant) -> bool:
+    # The instrumental flag belongs to the provider. A listener can have
+    # explicitly requested a separate transcript containing speech or vocals.
+    return bool(row.instrumental) and not (
+        variant == "ai" and not row.ai_generated and row.whisper_lines_json
+    )
+
+
 def _load_translation(
     deezer_id: str, lang: TranslationLanguage, variant: LyricsVariant, db: Session,
 ) -> LyricsTranslationResponse:
@@ -675,10 +683,9 @@ def _load_translation(
             status_code=404,
             detail=f"No lyrics stored for track {deezer_id}; load /api/lyrics first.",
         )
-    if row.instrumental:
+    if _translation_blocked(row, variant):
         raise HTTPException(
-            status_code=404,
-            detail=f"Track {deezer_id} is instrumental; there is nothing to translate.",
+            status_code=404, detail="Für diese Fassung gibt es keinen Text zum Übersetzen.",
         )
     source_lines = _stored_source_lines(row, variant)
     texts = [str(line.get("text") or "") for line in source_lines]
@@ -710,20 +717,25 @@ def _load_translation(
     try:
         result = lyrics_translation.translate_lines(texts, lang)
     except lyrics_translation.GroqTranslationError as exc:
-        print(
-            f"Groq lyrics translation failed for deezer_id={deezer_id} "
-            f"lang={lang} variant={variant}: {exc}"
-        )
-        raise HTTPException(
-            status_code=UPSTREAM_FAILURE_STATUS,
-            detail=f"Groq lyrics translation failed: {exc}",
+        # Provider messages can contain submitted text and connection details.
+        # Only pass on the numeric HTTP status for diagnosis.
+        status = re.search(r"\bHTTP ([45][0-9]{2})\b", str(exc))
+        detail = "Die Übersetzung ist gerade nicht möglich. Versuch es später erneut."
+        if status:
+            detail += f" (HTTP {status[1]})"
+        raise UpstreamFailure(
+            detail, log_detail=f"Translation failed for track={deezer_id}, language={lang}, variant={variant}",
         ) from exc
 
     with lyrics_write_lock(deezer_id):
         # Karaoke may have upgraded the lines while the translation ran.
         # Don't publish a response indexed against obsolete source text.
         row = db.get(StoredLyrics, deezer_id, populate_existing=True)
-        if row is None or row.instrumental or _stored_source_lines(row, variant) != source_lines:
+        if (
+            row is None
+            or _translation_blocked(row, variant)
+            or _stored_source_lines(row, variant) != source_lines
+        ):
             raise HTTPException(status_code=409, detail="Der Songtext hat sich inzwischen geändert.")
         entry = db.merge(
             StoredLyricsTranslation(
