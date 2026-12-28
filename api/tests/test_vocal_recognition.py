@@ -284,6 +284,68 @@ class VocalRecognitionTests(unittest.TestCase):
             self.assertEqual(len(words), 2)
         session.run_batch.assert_not_called()
 
+    def test_recovers_both_ends_only_after_repeating_with_vocal_context(self):
+        audio = np.full(SR * 24, 0.07, dtype=np.float32)
+        middle = [{"t": t, "end": t + 1, "text": "OK"} for t in range(8, 16)]
+        words = middle.copy()
+        session = Mock()
+        ending = self._phrase("A", "B", "C", "D", delay=2600)
+        ending.words.insert(0, result("OK").words[0])
+        opening = self._phrase("E", "F", "G", "H")
+        opening.words.append(result("OK", a=8100, b=8500).words[0])
+        session.run.side_effect = [
+            self._phrase("a", "b", "c", "d!"),
+            ending,
+            self._phrase("e", "f", "g", "h"),
+            opening,
+        ]
+        asr._recover_gaps(session, audio, words, Truncated)
+        self.assertEqual(words[4:-4], middle)
+        self.assertEqual([w["text"] for w in words[:4]], ["e", "f", "g", "h"])
+        self.assertEqual([w["t"] for w in words[:4]], [0.1, 1.1, 2.1, 3.1])
+        self.assertEqual([w["text"] for w in words[-4:]], ["a", "b", "c", "d!"])
+        self.assertEqual([w["t"] for w in words[-4:]], [16.1, 17.1, 18.1, 19.1])
+        self.assertEqual(
+            [len(c.args[0]) / SR for c in session.run.call_args_list],
+            [8, 10.5, 8, 10.5],
+        )
+        session.run_batch.assert_not_called()
+
+    def test_instrumental_edges_require_distinct_words_and_matching_times(self):
+        audio = np.ones(16 * SR, np.float32)
+        original = [{"t": t, "end": t + 1, "text": "ok"} for t in range(8)]
+        phrase = self._phrase("a", "b", "c", "d")
+        short = self._phrase("a", "b", "c", "d")
+        for w in short.words:
+            w.t0_ms /= 5
+            w.t1_ms /= 5
+        for calls in (
+            [self._phrase()],
+            [short],
+            [self._phrase("a", "b", "a", "b")],
+            [phrase, self._phrase("a", "b", "c", "z", delay=2600)],
+            [phrase, self._phrase("a", "b", "c", "d", delay=3400)],
+        ):
+            session = Mock()
+            session.run.side_effect = calls
+            words = original.copy()
+            asr._recover_gaps(session, audio, words, Truncated)
+            self.assertEqual(words, original)
+            self.assertEqual(session.run.call_count, len(calls))
+
+    def test_edge_probes_are_local_and_do_not_displace_internal_gaps(self):
+        audio = np.ones(100 * SR, np.float32)
+        times = (20, 21, 33, 35, 54, 55, 66, 67, 68, 69)
+        words = [{"t": t, "end": t + 1, "text": "ok"} for t in times]
+        spans = asr._active_gaps(audio, words)
+        self.assertEqual(
+            [(i, s / SR, e / SR) for i, s, e in spans],
+            [(4, 36, 54), (2, 22, 33), (0, 10, 20), (10, 70, 80)],
+        )
+        audio[10 * SR : 20 * SR] = 0.03
+        audio[70 * SR : 80 * SR] = 0
+        self.assertEqual(asr._active_gaps(audio, words), spans[:2])
+
     def test_gap_check_bounds_extra_work_and_reports_runtime_errors(self):
         audio = np.ones(60 * SR, np.float32)
         words = [{"t": t, "end": t + 1, "text": "A"} for t in (0, 10, 26, 38, 47)]

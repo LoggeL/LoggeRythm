@@ -91,8 +91,15 @@ seconds in the packed audio. At least 60% of their 20 ms frames must be
 above -48 dBFS and within 18 dB of the 95th percentile. A whole-gap decode
 must agree with two shorter cuts on at least 55% of the longer word list,
 including three distinct words and word starts within 800 ms. Sparse
-results, intros, outros and timestamp spikes stay untouched. No provider
-or older transcription supplies words to this check.
+results and timestamp spikes stay untouched.
+
+If there are at least eight decoded words, each edge can add one check
+of the 5 to 10 seconds next to the first or last word. It requires the
+same energy threshold on at least 65% of frames. A second decode with
+2.5 seconds of adjacent context must reproduce the normalized words in
+order, including four distinct words over at least 1.2 seconds. At least
+80% of start times must agree within 400 ms. These checks do not replace
+any decoded words. No provider or older transcription supplies words.
 
 The optional x86 encoder kernel reuses each block of 16 output channels
 across eight frames, quantizes activations once, corrects the unsigned

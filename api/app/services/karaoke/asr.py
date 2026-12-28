@@ -150,7 +150,7 @@ def _decode(
 def _active_gaps(
     audio: np.ndarray, words: list[dict[str, Any]]
 ) -> list[tuple[int, int, int]]:
-    """Internal, sustained audio between timed words, bounded to two checks."""
+    """Check up to two internal gaps and the two edges of the vocal track."""
     gaps = []
     previous_end = 0.0
     for i, word in enumerate(words):
@@ -165,6 +165,16 @@ def _active_gaps(
         ):
             gaps.append((i, start, end))
         previous_end = max(previous_end, word["end"])
+    # A window can lose the last or first phrase as well. Limit the
+    # search to the ten seconds next to a reliable boundary. Don't look
+    # far into an instrumental intro/outro or a clip with few clear words.
+    if len(words) >= 8:
+        first = math.floor(words[0]["t"] * ASR_SR)
+        if first >= 5 * ASR_SR and all(w["t"] >= words[0]["t"] for w in words):
+            gaps.append((0, max(0, first - 10 * ASR_SR), first))
+        last = math.ceil(previous_end * ASR_SR)
+        if previous_end == words[-1]["end"] and len(audio) - last >= 5 * ASR_SR:
+            gaps.append((len(words), last, min(len(audio), last + 10 * ASR_SR)))
     if not gaps:
         return []
     # At least 60% of the 20 ms frames must be within 18 dB of the
@@ -174,8 +184,13 @@ def _active_gaps(
     power = np.einsum("ij,ij->i", frames, frames) / hop
     threshold = max(10 ** (-48 / 10), np.percentile(power, 95) * 10 ** (-18 / 10))
     active = power > threshold
-    gaps = [(i, a, b) for i, a, b in gaps if active[a // hop : b // hop].mean() >= 0.60]
-    return sorted(gaps, key=lambda gap: gap[2] - gap[1], reverse=True)[:2]
+    inner, edges = [], []
+    for i, start, end in gaps:
+        edge = i in (0, len(words))
+        if active[start // hop : end // hop].mean() >= (0.65 if edge else 0.60):
+            (edges if edge else inner).append((i, start, end))
+    inner.sort(key=lambda gap: gap[2] - gap[1], reverse=True)
+    return inner[:2] + edges
 
 
 def _agree(
@@ -198,6 +213,46 @@ def _agree(
     return len(set(matched)) >= 3 and len(matched) >= 0.55 * max(len(left), len(right))
 
 
+def _confirm_edge(
+    session: Any,
+    audio: np.ndarray,
+    start: int,
+    end: int,
+    at_start: bool,
+    phrase: list[dict[str, Any]],
+    truncated: type[Exception],
+) -> bool:
+    # No anchor on one side. Require the exact phrase to survive a second
+    # decode with 2.5 seconds of the adjacent vocal, including word times.
+    if not 4 <= len(phrase) <= 7 * (end - start) / ASR_SR:
+        return False
+    tokens = [_word_key(w["text"]) for w in phrase]
+    if (
+        phrase[-1]["end"] - phrase[0]["t"] < 1.2
+        or not all(tokens)
+        or len(set(tokens)) < 4
+        or any(b["t"] < a["t"] for a, b in zip(phrase, phrase[1:]))
+    ):
+        return False
+    context = 5 * ASR_SR // 2
+    span = (
+        (start, min(len(audio), end + context))
+        if at_start
+        else (max(0, start - context), end)
+    )
+    if span == (start, end):
+        return False
+    other = [
+        w
+        for w in _decode(session, audio, [span], truncated)
+        if w["t"] >= start / ASR_SR and w["end"] <= end / ASR_SR
+    ]
+    if tokens != [_word_key(w["text"]) for w in other]:
+        return False
+    close = sum(abs(a["t"] - b["t"]) <= 0.4 for a, b in zip(phrase, other, strict=True))
+    return close >= 0.8 * len(tokens)
+
+
 def _recover_gaps(
     session: Any,
     audio: np.ndarray,
@@ -209,13 +264,17 @@ def _recover_gaps(
         log.info(
             "Checking %.2fs of active vocals for missed words", (end - start) / ASR_SR
         )
-        mid = (start + end) // 2
         whole = _decode(session, audio, [(start, end)], truncated)
         duration = (end - start) / ASR_SR
-        if len(whole) < max(4, duration / 2):
-            continue
-        halves = _decode(session, audio, [(start, mid), (mid, end)], truncated)
-        if _agree(whole, halves, duration):
+        if i == 0 or i == len(words):
+            agreed = _confirm_edge(session, audio, start, end, i == 0, whole, truncated)
+        else:
+            if len(whole) < max(4, duration / 2):
+                continue
+            mid = (start + end) // 2
+            halves = _decode(session, audio, [(start, mid), (mid, end)], truncated)
+            agreed = _agree(whole, halves, duration)
+        if agreed:
             words[i:i] = whole
             log.info(
                 "Recovered %d words in %.2fs of active vocals", len(whole), duration
