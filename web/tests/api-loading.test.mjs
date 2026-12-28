@@ -14,6 +14,26 @@ test("JSON endpoints reject HTML and malformed success responses", async (t) => 
   await assert.rejects(api.me(), /ungültige oder leere JSON/);
 });
 
+test("invalid provider flags do not advertise unavailable sign-in methods", async (t) => {
+  const replies = [
+    { google: "false", passkey: false }, { google: false, passkey: 1 }, { google: true },
+    [], null, { google: true, passkey: false, more: true },
+  ];
+  t.mock.method(globalThis, "fetch", async () => Response.json(replies.shift()));
+  while (replies.length > 1) {
+    const raw = replies[0];
+    await assert.rejects(api.authProviders(), (err) => {
+      assert.ok(err instanceof ApiError);
+      assert.equal(err.status, 200);
+      assert.deepEqual(err.body, raw);
+      assert.match(err.message, /\/auth\/providers/);
+      assert.doesNotMatch(userMessage(err), /\/auth\/providers|\[object|\{/);
+      return true;
+    });
+  }
+  assert.deepEqual(await api.authProviders(), { google: true, passkey: false });
+});
+
 test("HTTP failures retain status and server detail", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Session expired" }, { status: 401 }));
   await assert.rejects(api.me(), (error) => error instanceof ApiError && error.status === 401 && error.message.includes("Session expired"));

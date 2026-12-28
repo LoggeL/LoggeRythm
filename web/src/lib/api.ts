@@ -335,7 +335,17 @@ export const api = {
     req<ArtistAbout>(`/artist-about?name=${encodeURIComponent(name)}`),
 
   // Auth
-  authProviders: () => req<AuthProviders>(`/auth/providers`),
+  authProviders: async (): Promise<AuthProviders> => {
+    const path = "/auth/providers";
+    return decodeOrThrow(path, await req<unknown>(path), (raw) => {
+      if (!raw || typeof raw !== "object" ||
+          !("google" in raw) || typeof raw.google !== "boolean" ||
+          !("passkey" in raw) || typeof raw.passkey !== "boolean") {
+        throw new Error("Der Server hat die Anmeldeoptionen nicht eindeutig angegeben.");
+      }
+      return { google: raw.google, passkey: raw.passkey };
+    });
+  },
   me: () => req<User>(`/auth/me`),
   login: (email: string, password: string) =>
     req<User>(`/auth/login`, {

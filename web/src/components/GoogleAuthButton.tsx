@@ -1,6 +1,7 @@
 "use client";
 
 import AuthDivider from "@/components/AuthDivider";
+import QueryError from "@/components/ui/QueryError";
 import { useAuthProviders } from "@/hooks/useAuth";
 import { buildGoogleAuthStartHref, type GoogleAuthOrigin } from "@/lib/googleAuth";
 
@@ -48,16 +49,12 @@ export default function GoogleAuthButton({
   disabled?: boolean;
   showDivider?: boolean;
 }) {
-  const { data, isError, error } = useAuthProviders();
+  const providers = useAuthProviders();
 
-  if (isError) {
-    return (
-      <p role="alert" className="error-panel mt-4">
-        Anmeldeoptionen (Google, Passkey) konnten nicht geprüft werden: {error instanceof Error ? error.message : String(error)}
-      </p>
-    );
+  if (providers.isError) {
+    return <QueryError label="Weitere Anmeldeoptionen" query={providers} className="mt-4" />;
   }
-  if (!data?.google) return null;
+  if (!providers.data?.google) return null;
 
   const href = buildGoogleAuthStartHref({ origin, nextPath, invite });
 

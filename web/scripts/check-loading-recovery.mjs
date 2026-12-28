@@ -145,12 +145,52 @@ try {
   console.log("PASS on-device match, offline pause, automatic reconnect and no uncaught browser errors");
   await page.close();
   await checkPlayback(context);
+  await checkSignInOptions();
   assert.deepEqual(errors, []);
 } catch (error) {
   console.error("Browser diagnostics", errors);
   throw error;
 } finally {
   await browser.close();
+}
+
+async function checkSignInOptions() {
+  for (const path of ["/login", "/register"]) {
+    const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 320, height: 680 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(7500);
+    page.on("pageerror", (e) => errors.push(e.message));
+    let attempts = 0;
+    let writes = 0;
+    await page.route("**/*", (route) => {
+      const { origin, pathname } = new URL(route.request().url());
+      if (origin !== url.origin) return route.abort();
+      if (!pathname.startsWith("/api/")) return route.continue();
+      if (route.request().method() !== "GET") writes++;
+      if (pathname !== "/api/auth/providers") return route.fulfill({ status: 401, json: {} });
+      if (++attempts === 1) {
+        return path === "/login"
+          ? route.fulfill({ status: 502, json: { detail: diagnostic } })
+          : route.fulfill({ json: { google: "false", passkey: false } });
+      }
+      return route.fulfill({ json: { google: true, passkey: false } });
+    });
+    await page.goto(new URL(path, url).href, { waitUntil: "domcontentloaded" });
+    const email = page.locator('input[type="email"]').first();
+    await email.fill("test@example.invalid");
+    const google = page.getByRole("link", { name: /Mit Google/ });
+    const retry = page.getByRole("button", { name: "Erneut versuchen", exact: true });
+    await retry.waitFor();
+    assert.equal(await google.count(), 0);
+    assert.doesNotMatch(await page.locator("body").innerText(), /HTTPSConnectionPool|Read timed out|\/auth\/providers/);
+    await retry.click();
+    await google.waitFor();
+    assert.equal(await email.inputValue(), "test@example.invalid");
+    assert.equal(attempts, 2);
+    assert.equal(writes, 0);
+    await context.close();
+  }
+  console.log("PASS sign-in and registration recover provider options without submitting or clearing the form");
 }
 
 // An actual media element plays silence in a muted browser. The next track's
