@@ -42,6 +42,7 @@ from app.services.karaoke import (
     NO_WORDS_EXIT_CODE,
     NoRecognizedWords,
 )
+from app.services.karaoke.eta import KaraokeEta
 
 # Stage weights across overall progress [0.02 .. 1.0] (downloading owns 0.00 .. 0.02).
 _STAGE_RANGES: dict[str, tuple[float, float]] = {
@@ -142,26 +143,29 @@ def run_pipeline(
             # 1. Reuse an existing vocal stem, extract only recognition audio,
             # or create both playable stems for a full karaoke request.
             current_stage = "separating"
+            from app.services.karaoke.accelerator import CHUNK
             from app.services.karaoke.separation import (
+                SEPARATION_SR,
                 decode_stereo_f32,
                 encode_stem_m4a,
                 separate_audio,
             )
 
             sep_started = time.perf_counter()
+            estimate = KaraokeEta(duration_sec, bool(artist and title)) if mode == "karaoke" else None
 
             def _on_sep_chunk(done: int, total: int) -> None:
                 frac = done / max(1, total)
                 elapsed = time.perf_counter() - sep_started
                 eta: float | None = None
-                if done > 0 and total > done:
-                    remaining_sep = (elapsed / done) * (total - done)
-                    # Add rough post-separation tail estimate (~6s) for lyrics+pitch+encode.
-                    eta = remaining_sep + 6.0
+                if estimate is not None:
+                    eta = estimate.window(done, total, elapsed, window_s=CHUNK / SEPARATION_SR, overlap=overlap)
+                elif done > 0 and total > done:
+                    eta = (elapsed / done) * (total - done) + 6.0
                 detail = (
-                    f"Stems trennen ({done}/{total})..."
+                    f"Gesang wird isoliert ({done}/{total})..."
                     if total > 0
-                    else "Stems trennen..."
+                    else "Gesang wird isoliert..."
                 )
                 emitter.progress("separating", frac, detail, eta_s=eta)
 
@@ -201,10 +205,19 @@ def run_pipeline(
             from app.services.karaoke.transcription import transcribe_vocals
 
             t_tr = time.perf_counter()
-            emitter.progress("transcribing", 0.0, "Gesangsspur wird ausgerichtet...", eta_s=6.0)
+            if estimate is not None:
+                assert sep is not None
+                estimate.duration_s = sep.duration_s
+            emitter.progress(
+                "transcribing", 0.0, "Gesangsspur wird ausgerichtet...",
+                eta_s=estimate.transcribing(0.0) if estimate is not None else 6.0,
+            )
 
             def _on_tr_progress(frac: float, detail: str) -> None:
-                emitter.progress("transcribing", frac, detail)
+                eta = None
+                if estimate is not None:
+                    eta = estimate.transcribing(time.perf_counter() - t_tr, complete=frac >= 1.0)
+                emitter.progress("transcribing", frac, detail, eta_s=eta)
 
             lyrics_payload = transcribe_vocals(
                 vocals,
@@ -224,30 +237,34 @@ def run_pipeline(
                 _write_json_atomic(path, lyrics_payload)
                 emitter.complete(path)
                 return path
-            assert sep is not None
+            assert sep is not None and estimate is not None
 
             # 3. SingStar vocal pitch extraction (in memory, word-aware note segmentation)
             current_stage = "extracting_pitch"
             from app.services.karaoke.pitch import extract_vocal_pitch, pitch_summary
 
             t_pitch = time.perf_counter()
-            emitter.progress("extracting_pitch", 0.1, "SingStar-Tonhöhen werden analysiert...", eta_s=2.0)
+            emitter.progress(
+                "extracting_pitch", 0.1, "SingStar-Tonhöhen werden analysiert...", eta_s=estimate.pitch_s,
+            )
             pitch_payload = extract_vocal_pitch(
                 sep.vocals,
                 sep.mix_sr,
                 lyrics_lines=lyrics_payload.get("lines"),
             )
             pitch_s = round(time.perf_counter() - t_pitch, 3)
-            emitter.progress("extracting_pitch", 1.0, "Tonhöhen extrahiert", eta_s=1.0)
+            emitter.progress("extracting_pitch", 1.0, "Tonhöhen extrahiert", eta_s=estimate.encoding_s)
 
             # 4. Atomic stem encoding (AAC-LC 192k +faststart) + JSON artifact writes
             current_stage = "encoding"
             t_enc = time.perf_counter()
-            emitter.progress("encoding", 0.1, "Instrumental-Stem wird kodiert...", eta_s=1.0)
+            emitter.progress("encoding", 0.1, "Instrumental-Spur wird kodiert...", eta_s=estimate.encoding_s)
             inst_path = out_dir / "instrumental.m4a"
             vocals_path = out_dir / "vocals.m4a"
             encode_stem_m4a(sep.instrumental, sep.mix_sr, inst_path)
-            emitter.progress("encoding", 0.55, "Gesangs-Stem wird kodiert...", eta_s=0.5)
+            emitter.progress(
+                "encoding", 0.55, "Gesangsspur wird kodiert...", eta_s=time.perf_counter() - t_enc,
+            )
             encode_stem_m4a(sep.vocals, sep.mix_sr, vocals_path)
             encode_s = round(time.perf_counter() - t_enc, 3)
 

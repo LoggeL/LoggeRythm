@@ -171,4 +171,33 @@ Two follow-up checks exposed issues after separation.
   on all 19 vocal files and 18 of 19 backing files. The remaining backing
   file lost 0.26 dB by this metric.
 
+We then repeated both complete paths on each of the 19 songs, pairing
+the old CPU with the new GPU implementation including both adjustments.
+The two additional runs used the same recordings as the main experiment.
+For the supplied lyrics case only the reference lookup was replaced with
+local text and line starts. The aligner computed every word onset.
+
+| One cold run per song and device | CPU | Radeon | Speedup |
+| --- | ---: | ---: | ---: |
+| Separation, local recognition | 127.91 s | 25.96 s | 4.93× |
+| Full worker, local recognition | 144.30 s | 43.46 s | 3.32× |
+| Separation, supplied lyrics | 127.28 s | 25.93 s | 4.91× |
+| Full worker, supplied lyrics | 149.23 s | 49.25 s | 3.03× |
+
+With supplied lyrics 7,091 of 7,179 onsets on the two devices fell
+within 20 ms of each other. 23 differed by more than 200 ms. The largest
+difference was 860 ms. Agreement between devices cannot establish which
+onset is closer to the singer.
+
+## Remaining time
+
+The worker estimates speed from intervals after the first window. Loading
+the model once used to inflate every predicted interval. For jobs with
+only one or two windows, the first useful estimate comes after separation.
+The budgets for recognition or alignment, pitch tracking and AAC scale
+with the song duration. They are calibrated on this host. Looking up
+external lyrics can add variable latency. If transcription runs past its
+budget the estimate becomes unknown until it finishes. Timing estimates
+only affect progress events.
+
 Recheck these properties on each different driver, encoder or model build.
