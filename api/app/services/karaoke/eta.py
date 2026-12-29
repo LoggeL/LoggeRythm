@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 # Approximate seconds of work per second of audio on the 8845HS. A supplied
 # text needs alignment. Until the lookup returns, budget for that path.
 _RECOGNIZE = 0.04
+_RECOGNIZE_RADEON = 0.016  # Includes opening a new model for free recognition.
 _ALIGN = 0.06
 _PITCH = 0.003
 _BOTH_AAC = 0.03
@@ -16,6 +17,7 @@ _BOTH_AAC = 0.03
 class KaraokeEta:
     duration_s: float | None
     reference_lookup: bool
+    accelerated_asr: bool = False
     _first_at: float | None = field(default=None, init=False)
 
     def window(self, done: int, total: int, now: float, *, window_s: float, overlap: float) -> float | None:
@@ -32,7 +34,9 @@ class KaraokeEta:
 
     @property
     def _text_rate(self) -> float:
-        return _ALIGN if self.reference_lookup else _RECOGNIZE
+        if self.reference_lookup:
+            return _ALIGN
+        return _RECOGNIZE_RADEON if self.accelerated_asr else _RECOGNIZE
 
     @property
     def _decoded_s(self) -> float:

@@ -27,6 +27,13 @@ class KaraokeEtaTests(unittest.TestCase):
                 self.report(eta, 1, start)
                 self.assertAlmostEqual(self.report(eta, 2, start + 1.25), 17 * 1.25 + 210 * 0.093)
 
+    def test_radeon_estimate_only_discounts_free_recognition(self):
+        fast = KaraokeEta(200, False, accelerated_asr=True)
+        reference = KaraokeEta(200, True, accelerated_asr=True)
+        self.assertAlmostEqual(fast.transcribing(1), 200 * 0.049 - 1)
+        self.assertAlmostEqual(reference.transcribing(1), 200 * 0.093 - 1)
+        self.assertEqual(fast.transcribing(4, complete=True), reference.pitch_s)
+
     def test_short_tracks_do_not_guess_a_rate(self):
         for total in (1, 2):
             eta = KaraokeEta(None, True)

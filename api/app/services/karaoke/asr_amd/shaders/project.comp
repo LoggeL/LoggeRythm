@@ -1,0 +1,108 @@
+#version 460
+#include "wave.glsl"
+
+// Input and weight blocks are contiguous 16x16 half tiles. One wave owns
+// M x N accumulator tiles. Fused paired projections share activation loads.
+layout(local_size_x=32*GM*GN) in;
+layout(push_constant) uniform Params {uint T, valid, ws, bs;} pc;
+layout(binding=0,std430) readonly buffer InputBlocks {uvec4 x[];};
+layout(binding=1,std430) readonly buffer Weights {uvec4 w[];};
+layout(binding=2,std430) readonly buffer Vectors {float b[];};
+#ifdef FF
+layout(binding=3,std430) writeonly buffer Hidden {float16_t y[];};
+#elif defined(QKV) || defined(GLU)
+layout(binding=3,std430) writeonly buffer Data {float y[];};
+#else
+layout(binding=3,std430) buffer Stream {float y[];};
+#endif
+
+#ifdef DOWN
+#define KIN 3840
+#else
+#define KIN 1280
+#endif
+#if defined(FF) || defined(GLU)
+#define PAIR 2
+#else
+#define PAIR 1
+#endif
+
+void main() {
+    uint lane=gl_SubgroupInvocationID;
+    uint c=lane&15u, z=lane/16u;
+#ifdef T_FIRST
+    uint ix=gl_WorkGroupID.y;
+    uint iy=gl_WorkGroupID.x;
+#else
+    uint ix=gl_WorkGroupID.x;
+    uint iy=gl_WorkGroupID.y;
+#endif
+    uint row=(iy*GM+gl_SubgroupID/GN)*M*16;
+    uint col=(ix*GN+gl_SubgroupID%GN)*(N/PAIR)*16;
+    if (row>=pc.T) return;
+    uint xb=row*(KIN/8);
+    uint wb=pc.ws+col*(KIN/8);
+    C s[M][N];
+    EACH (int i=0;i<M;i++) {
+        EACH (int j=0;j<N;j++)s[i][j]=C(0.);
+    }
+    for (uint k=0;k<KIN/16;k+=U) {
+        EACH (int u=0;u<U;u++){
+            A left[M];
+            B right[N];
+            EACH (int i=0;i<M;i++)
+                coopMatLoad(left[i],x,xb+i*2*KIN+(k+u)*32,2,ROW);
+            EACH (int j=0;j<N;j++) {
+#if defined(FF)
+                uint p=(j%2)*3840*(KIN/8)+(j/2)*2*KIN;
+#elif defined(GLU)
+                uint p=(j%2)*1280*(KIN/8)+(j/2)*2*KIN;
+#else
+                uint p=j*2*KIN;
+#endif
+                coopMatLoad(right[j],w,wb+p+(k+u)*32,2,COL);
+            }
+            EACH (int i=0;i<M;i++) {
+                EACH (int j=0;j<N;j++)
+                    s[i][j]=coopMatMulAdd(left[i],right[j],s[i][j]);
+            }
+        }
+    }
+
+    EACH (int i=0;i<M;i++) {
+        EACH (int j=0;j<N/PAIR;j++) {
+            uint t=row+i*16, o=col+j*16;
+#if defined(FF)
+            float gb=b[pc.bs+o+c], ub=b[pc.bs+3840+o+c];
+            uint offset=t*3840+o*16+z*16+c;
+            EACH (int r=0;r<8;r++) {
+                float gate=s[i][2*j][r]+gb;
+                float up=s[i][2*j+1][r]+ub;
+                y[offset+32*r]=float16_t(gate*up/(1.+exp2(-1.442695040889*gate)));
+            }
+#elif defined(GLU)
+            float ab=b[pc.bs+o+c], bb=b[pc.bs+1280+o+c];
+            EACH (int r=0;r<8;r++) {
+                uint fr=t+2*r+z;
+                float gate=s[i][2*j+1][r]+bb;
+                float v=s[i][2*j][r]+ab;
+                y[fr*1280+o+c]=fr<pc.valid?v/(1.+exp2(-1.442695040889*gate)):0.;
+            }
+#elif defined(QKV)
+            coopMatStore(s[i][j],y,t*3840+o,3840,ROW);
+#else
+            float bias=b[pc.bs+o+c];
+            C old;
+            coopMatLoad(old,y,t*1280+o,1280,ROW);
+            EACH (int r=0;r<8;r++) {
+#ifdef DOWN
+                s[i][j][r]=old[r]+0.5*(s[i][j][r]+bias);
+#else
+                s[i][j][r]=old[r]+(s[i][j][r]+bias);
+#endif
+            }
+            coopMatStore(s[i][j],y,t*1280+o,1280,ROW);
+#endif
+        }
+    }
+}

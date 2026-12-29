@@ -1,0 +1,43 @@
+#version 460
+#include "wave.glsl"
+
+// One query and key per wave. Normalize over the head before rotating the
+// two 80-wide halves. Query and key tiles are laid out time-major, value
+// tiles channel-major in the even/odd order used by the online softmax.
+layout(local_size_x=128) in;
+layout(binding=0,std430) readonly buffer Projections {float x[];};
+layout(binding=1,std430) readonly buffer Vectors {float b[];};
+layout(binding=2,std430) readonly buffer Angles {float trig[];};
+layout(binding=3,std430) writeonly buffer Queries {float16_t q[];};
+layout(binding=4,std430) writeonly buffer Keys {float16_t k[];};
+layout(binding=5,std430) writeonly buffer Values {float16_t v[];};
+layout(push_constant) uniform Params {uint T, valid, ws, bs;} pc;
+void main(){
+    uint t=gl_WorkGroupID.x*4+gl_SubgroupID;
+    uint h=gl_WorkGroupID.y;
+    uint lane=gl_SubgroupInvocationID;
+    uint f=t*3840+h*160;
+    uint base=(h*pc.T+(t&~15u))*160;
+    float q2=0.,k2=0.;
+    EACH (int j=0;j<5;j++) {
+        uint d=32*j+lane;
+        float a=x[f+d], e=x[f+1280+d];
+        q2+=a*a;
+        k2+=e*e;
+    }
+    float qs=inversesqrt(subgroupAdd(q2)*(1./160.)+2.44140625e-10);
+    float ks=inversesqrt(subgroupAdd(k2)*(1./160.)+2.44140625e-10);
+    EACH (int j=0;j<5;j++) {
+        uint d=32*j+lane;
+        uint pair=d<80?d+80:d-80;
+        float c=trig[t*160+d];
+        float s=trig[(t+448)*160+d]*(d<80?-1.:1.);
+        float qr=x[f+d]*b[pc.bs+d]*c+x[f+pair]*b[pc.bs+pair]*s;
+        float kr=x[f+1280+d]*b[pc.bs+160+d]*c+x[f+1280+pair]*b[pc.bs+160+pair]*s;
+        uint tile=base+(d>>4)*256;
+        uint loc=tile+(t&15u)*16+d%16;
+        q[loc]=float16_t(qr*qs);
+        k[loc]=float16_t(kr*ks);
+        v[tile+(d%16)*16+((t%16)>>1)+(t%2)*8]=float16_t(x[f+2560+d]);
+    }
+}

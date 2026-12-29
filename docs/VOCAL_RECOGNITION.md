@@ -139,6 +139,14 @@ startup to request the full GGML path. Individual switches are
 `0`, disables that optimization. Leave the variables unset in normal use.
 Different accumulation orders can change individual tokens and times.
 
+### Private Radeon worker
+
+On a Zen 4 and Radeon 780M host, the [private ASR worker](ASR_RADEON.md)
+can handle the shared recognition stage without a render node in the web
+service. It has a separate activation marker from the karaoke separator.
+The app keeps its standard CPU setting. Use the benchmark's explicit
+`--radeon-storage` option to measure the worker.
+
 ### Optional Radeon build
 
 The standard image runs without GPU access. On Linux x86-64, a container

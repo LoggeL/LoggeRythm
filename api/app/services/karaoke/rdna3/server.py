@@ -8,27 +8,21 @@ host. A failed Vulkan context is never reused for another song.
 
 from __future__ import annotations
 
-import fcntl
 import logging
-import os
-import select
 import signal
 import socket
-import stat
-import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .. import accelerator as wire
+from .. import private_worker
 
 if TYPE_CHECKING:
     import torch
 
     from .model import RoFormer
 
-IDLE_SECONDS = 90
 SOCKET_DIR = Path("/run/karaoke")
 log = logging.getLogger("karaoke-radeon")
 
@@ -93,61 +87,5 @@ def process(conn: socket.socket, session: Session) -> None:
     log.info("Processed %d windows in %.3f s", windows, time.monotonic() - start)
 
 
-def serve(listener: socket.socket) -> None:
-    signal.signal(signal.SIGALRM, signal.SIG_DFL)
-    os.nice(10)
-    session = Session()
-    try:
-        while select.select([listener], [], [], IDLE_SECONDS)[0]:
-            conn, _ = listener.accept()
-            with conn:
-                try:
-                    process(conn, session)
-                except (BrokenPipeError, ConnectionResetError):
-                    # Caller was cancelled. No work is queued after its current window.
-                    log.warning("Karaoke client disconnected during inference")
-                except Exception as exc:
-                    message = f"{type(exc).__name__}: {exc}".encode()[: wire.MAX_ERROR]
-                    try:
-                        conn.sendall(wire.HEADER.pack(wire.FAILURE, len(message)) + message)
-                    except OSError:
-                        log.exception("Client could not receive the inference error")
-                    raise
-    finally:
-        session.close()
-    log.info("Idle, releasing Radeon and model memory")
-
-
-def listen(directory: Path) -> None:
-    os.umask(0o077)
-    path = directory / wire.SOCKET_NAME
-    with (directory / "worker.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as listener:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        try:
-            current = path.lstat()
-        except FileNotFoundError:
-            current = None
-        if current is not None:
-            if not stat.S_ISSOCK(current.st_mode):
-                raise RuntimeError(f"Refusing to overwrite {path}")
-            path.unlink()
-        listener.bind(str(path))
-        listener.listen(2)
-        log.info("Listening on %s", path)
-        while True:
-            select.select([listener], [], [])
-            fd = listener.fileno()
-            subprocess.run(
-                [sys.executable, "-B", "-m", "app.services.karaoke.rdna3.server", str(fd)],
-                pass_fds=(fd,),
-                check=True,
-            )
-
-
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if len(sys.argv) == 1:
-        listen(SOCKET_DIR)
-    else:
-        with socket.socket(fileno=int(sys.argv[1])) as inherited:
-            serve(inherited)
+    private_worker.run(SOCKET_DIR, "app.services.karaoke.rdna3.server", Session, process)

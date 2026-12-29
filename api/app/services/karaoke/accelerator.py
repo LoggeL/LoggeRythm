@@ -34,6 +34,10 @@ class RadeonError(RuntimeError):
     """The configured accelerator could not return a valid prediction."""
 
 
+class PeerClosed(RadeonError):
+    """The peer closed the connection in the middle of a frame."""
+
+
 def endpoint(storage: Path | None, device: str) -> Path | None:
     if device not in ("auto", "cpu", "mps", "radeon"):
         raise ValueError("KARAOKE_SEPARATION_DEVICE must be auto, cpu, mps or radeon")
@@ -68,7 +72,7 @@ def read_exact(conn: socket.socket, buffer: memoryview, *, allow_end: bool = Fal
         if not n:
             if allow_end and len(rest) == buffer.nbytes:
                 return False
-            raise RadeonError(f"Radeon connection closed with {len(rest)} bytes outstanding")
+            raise PeerClosed(f"Radeon connection closed with {len(rest)} bytes outstanding")
         rest = rest[n:]
     return True
 

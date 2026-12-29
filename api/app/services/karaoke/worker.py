@@ -41,6 +41,7 @@ from app.services.karaoke import (
     KARAOKE_VERSION,
     NO_WORDS_EXIT_CODE,
     NoRecognizedWords,
+    recognition_backend,
 )
 from app.services.karaoke.eta import KaraokeEta
 
@@ -152,7 +153,13 @@ def run_pipeline(
             )
 
             sep_started = time.perf_counter()
-            estimate = KaraokeEta(duration_sec, bool(artist and title)) if mode == "karaoke" else None
+            estimate = None
+            if mode == "karaoke":
+                from app.services.karaoke.asr_amd import protocol
+
+                lookup = bool(artist and title)
+                accelerated = not lookup and protocol.endpoint(storage_dir, recognition_backend()) is not None
+                estimate = KaraokeEta(duration_sec, lookup, accelerated_asr=accelerated)
 
             def _on_sep_chunk(done: int, total: int) -> None:
                 frac = done / max(1, total)
@@ -229,6 +236,7 @@ def run_pipeline(
                 album=album,
                 duration_sec=duration_sec or (sep.duration_s if sep is not None else None),
                 threads=threads,
+                storage_dir=storage_dir,
                 progress_cb=_on_tr_progress,
             )
             transcription_s = round(time.perf_counter() - t_tr, 3)

@@ -1,0 +1,5 @@
+#version 460
+layout(local_size_x=128) in;
+layout(binding=0,std430) readonly buffer Input {vec4 x[];};
+layout(binding=1,std430) writeonly buffer Output {vec4 y[];};
+void main() {y[gl_GlobalInvocationID.x]=x[gl_GlobalInvocationID.x];}

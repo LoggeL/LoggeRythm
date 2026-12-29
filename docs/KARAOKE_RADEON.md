@@ -10,8 +10,8 @@ the whole job.
 
 Existing karaoke tracks keep their files and version. Reading a vocal stem
 and [isolating vocals for lyrics only](VOCAL_RECOGNITION.md) are separate
-paths. This worker does not change the recognizer or enable GPU access for
-the API server.
+paths. The [recognition worker](ASR_RADEON.md) has its own activation
+marker. Both workers keep the API server free of GPU devices.
 
 ## Device selection
 

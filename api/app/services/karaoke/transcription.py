@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -1405,9 +1406,10 @@ def _run_vocal_asr(
     packed: PackedAudio,
     *,
     threads: int = 8,
+    storage_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     """Run local ASR once and map packed timestamps back to the song."""
-    raw = asr.recognize(packed.audio_16k, threads=threads)
+    raw = asr.recognize(packed.audio_16k, threads=threads, storage_dir=storage_dir)
     words = []
     for word in _sanitize_asr_words(raw, max_dur=packed.packed_duration_s):
         start, end = packed.map_word(word["t"], word["end"])
@@ -1885,6 +1887,7 @@ def transcribe_vocals(
     album: str | None = None,
     duration_sec: float | None = None,
     threads: int = 8,
+    storage_dir: Path | None = None,
     progress_cb: Callable[[float, str], None] | None = None,
 ) -> dict[str, Any]:
     """Produce word-timed karaoke lyrics from an isolated vocal stem in memory.
@@ -1933,7 +1936,7 @@ def transcribe_vocals(
         if not ref.synced:
             _report(0.22, "Gesangsspur wird als Zeitanker analysiert...")
             packed = pack_voiced_audio(wav_16k, regions)
-            pre_asr_words, pre_asr_backend = _run_vocal_asr(packed, threads=threads)
+            pre_asr_words, pre_asr_backend = _run_vocal_asr(packed, threads=threads, storage_dir=storage_dir)
             if pre_asr_words:
                 _trim_and_clamp_words(pre_asr_words, mask, duration)
                 detailed = _align_reference_to_asr_detailed(ref, pre_asr_words, mask, duration)
@@ -1982,7 +1985,7 @@ def transcribe_vocals(
         _report(0.45, "Gesangsabschnitte werden gepackt...")
         packed = pack_voiced_audio(wav_16k, regions)
         _report(0.55, "Gesangsspur wird transkribiert...")
-        asr_words, backend_kind = _run_vocal_asr(packed, threads=threads)
+        asr_words, backend_kind = _run_vocal_asr(packed, threads=threads, storage_dir=storage_dir)
         if asr_words:
             _trim_and_clamp_words(asr_words, mask, duration)
 

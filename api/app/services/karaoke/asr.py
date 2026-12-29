@@ -1,7 +1,7 @@
 """Local word-timed inference for both the karaoke and lyrics workers.
 
 The API process never imports this module. The GGUF and its binding ship in
-the image, and each worker opens exactly one model and session for a song.
+the image. An enabled local Radeon worker reuses one session across songs.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from . import ASR_SR, KaraokeTranscriptionError, model_path, recognition_backend
+from .asr_amd import protocol
 
 log = logging.getLogger(__name__)
 _BATCH = 8
@@ -330,12 +331,41 @@ def _recover_gaps(
             )
 
 
-def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
+def _recognize(
+    session: Any,
+    audio: np.ndarray,
+    truncated: type[Exception],
+    batch: int,
+    *,
+    check_repeats: bool = False,
+) -> list[dict[str, Any]]:
+    spans = windows(audio)
+    words = []
+    for i in range(0, len(spans), batch):
+        words.extend(_decode(session, audio, spans[i : i + batch], truncated))
+    _recover_gaps(session, audio, words, truncated)
+    if check_repeats:
+        from .asr_amd.timing import verify_repeats
+
+        verify_repeats(session, audio, spans, words, truncated)
+    return words
+
+
+def recognize(
+    audio: np.ndarray, *, threads: int, storage_dir: Path | None = None
+) -> list[dict[str, Any]]:
     if audio.ndim != 1 or not audio.size or not np.isfinite(audio).all():
         raise KaraokeTranscriptionError(
             "Expected finite, non-empty mono vocals at 16 kHz"
         )
     backend = recognition_backend()
+    remote = protocol.endpoint(storage_dir, backend)
+    if remote is not None:
+        log.info("Vocal recognition on Radeon 780M and Zen 4")
+        with protocol.connect(remote) as session:
+            return _recognize(
+                session, audio, protocol.Truncated, protocol.BATCH, check_repeats=True
+            )
     path = model_path()
     if not path or not Path(path).is_file():
         raise KaraokeTranscriptionError(
@@ -353,8 +383,6 @@ def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
             f"The configured {backend} backend is unavailable. Check the native "
             "provider and device access for KARAOKE_ASR_BACKEND."
         )
-    spans = windows(audio)
-    words = []
     with transcribe_cpp.Model(path, backend=backend) as model:
         if model.device.kind != backend:
             raise KaraokeTranscriptionError(
@@ -362,14 +390,4 @@ def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
             )
         log.info("Vocal recognition on %s (%s)", backend, model.device.description)
         with model.session(n_threads=threads) as session:
-            for i in range(0, len(spans), _BATCH):
-                words.extend(
-                    _decode(
-                        session,
-                        audio,
-                        spans[i : i + _BATCH],
-                        transcribe_cpp.OutputTruncated,
-                    )
-                )
-            _recover_gaps(session, audio, words, transcribe_cpp.OutputTruncated)
-    return words
+            return _recognize(session, audio, transcribe_cpp.OutputTruncated, _BATCH)

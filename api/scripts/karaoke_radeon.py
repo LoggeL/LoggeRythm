@@ -51,10 +51,10 @@ def probe(path: Path) -> None:
             raise wire.RadeonError("Expected silence for a silent input window")
 
 
-def activate(marker: Path) -> None:
+def activate(marker: Path, version: bytes = wire.VERSION) -> None:
     # Install the complete version atomically, without replacing an existing file.
     with tempfile.NamedTemporaryFile(dir=marker.parent, prefix=".radeon-probe-") as tmp:
-        tmp.write(wire.VERSION + b"\n")
+        tmp.write(version + b"\n")
         tmp.flush()
         os.fsync(tmp.fileno())
         os.link(tmp.name, marker)

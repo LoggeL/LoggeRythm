@@ -1,0 +1,41 @@
+# Standalone speech recognition worker. The matching application container
+# supplies the verified GGUF and Python bindings. Only this image needs Vulkan.
+ARG APP_IMAGE=loggerythm:cpu
+FROM ${APP_IMAGE} AS tools
+USER 0:0
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    g++ cmake make ninja-build patch libvulkan-dev glslc spirv-tools \
+    && rm -rf /var/lib/apt/lists/* && glslc --version && spirv-val --version
+WORKDIR /build
+RUN curl -fsSL --retry 4 -o source.tar.gz \
+    https://codeload.github.com/handy-computer/transcribe.cpp/tar.gz/fcdf11ce393741db1bf7a84c9d3b6d74c6684866 \
+    && echo '2549f11a50447b95db742844b0c1f7c9eb4a9fa9408aa23ff800e34aa7a1a8a2  source.tar.gz' | sha256sum -c - \
+    && mkdir src && tar xzf source.tar.gz --strip-components=1 -C src
+
+FROM tools AS kernels
+COPY api/app/services/karaoke/native/ native/
+COPY api/app/services/karaoke/rdna3/device.hpp rdna3/
+COPY api/app/services/karaoke/asr_amd/ asr_amd/
+RUN bash asr_amd/build.sh src /opt/asr-amd
+
+FROM ${APP_IMAGE}
+USER 0:0
+RUN echo '5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca  /opt/asr/vocals.gguf' | sha256sum -c - \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
+    && rm -rf /var/lib/apt/lists/*
+ENV VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json \
+    MESA_SHADER_CACHE_DIR=/tmp/mesa OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp \
+    TRANSCRIBE_LIBRARY=/opt/asr-amd/lib/libtranscribe.so \
+    LGR_ASR_ZEN=1 LGR_ASR_PIPELINE=1 LGR_ASR_SHADERS=/opt/asr-amd/shaders
+WORKDIR /app/api
+COPY --from=kernels /opt/asr-amd /opt/asr-amd
+COPY api/app/services/karaoke/accelerator.py api/app/services/karaoke/private_worker.py app/services/karaoke/
+COPY api/app/services/karaoke/asr_amd/*.py app/services/karaoke/asr_amd/
+RUN chmod 0755 app/services/karaoke/asr_amd \
+    && chmod 0644 app/services/karaoke/accelerator.py app/services/karaoke/private_worker.py app/services/karaoke/asr_amd/*.py
+USER 65532:65532
+RUN test -r "$VK_DRIVER_FILES" && python -c "from app.services.karaoke.asr_amd.server import check_native; check_native()"
+ENTRYPOINT ["/usr/bin/tini", "-g", "--", "python", "-m", "app.services.karaoke.asr_amd.server"]
+CMD []

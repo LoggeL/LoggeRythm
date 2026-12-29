@@ -1,0 +1,46 @@
+#version 460
+#include "wave.glsl"
+layout(push_constant) uniform Params {uint T, valid, ws, bs;} pc;
+
+#ifdef NORM
+layout(local_size_x=160) in;
+layout(binding=0,std430) readonly buffer Stream {vec4 x[];};
+layout(binding=1,std430) readonly buffer Vectors {vec4 b[];};
+layout(binding=2,std430) writeonly buffer Results {uvec4 y[];};
+shared float sums[5];
+void main() {
+    uint t=gl_WorkGroupID.x;
+    uint i=gl_LocalInvocationID.x;
+    uint pos=t*320+i*2;
+    vec4 lo=x[pos], hi=x[pos+1];
+    float sum=subgroupAdd(dot(lo,lo)+dot(hi,hi));
+    if(subgroupElect()) sums[gl_SubgroupID]=sum;
+    barrier();
+    float sq=sums[0]+sums[1]+sums[2]+sums[3]+sums[4];
+    float inv=inversesqrt(sq*(1./1280.)+2.44140625e-10);
+    lo*=inv*b[pc.bs/4+2*i];
+    hi*=inv*b[pc.bs/4+2*i+1];
+    y[(t>>4)*2560+(i>>1)*32+(t%16)*2+(i&1)] =
+        uvec4(packHalf2x16(lo.xy),packHalf2x16(lo.zw),packHalf2x16(hi.xy),packHalf2x16(hi.zw));
+}
+#elif defined(CONV)
+// Nine taps, per-channel affine and SiLU. The GLU stage already zeroed the
+// optional padding frame. Dilation is one. The output is a matrix operand.
+layout(local_size_x=128) in;
+layout(binding=0,std430) readonly buffer Stream {vec4 x[];};
+layout(binding=1,std430) readonly buffer Vectors {vec4 b[];};
+layout(binding=2,std430) writeonly buffer Results {uvec2 y[];};
+void main() {
+    uint i=gl_GlobalInvocationID.x;
+    if(i>=320*pc.T)return;
+    uint t=i/320, c=i%320, base=pc.bs/4+c;
+    vec4 v=b[base+9*320];
+    EACH (int j=0;j<9;j++){
+        uint r=t+j-4;
+        if(r<pc.valid)v+=x[r*320+c]*b[base+320*j];
+    }
+    v=v*b[base+10*320]+b[base+11*320];
+    v/=1.+exp2(-1.442695040889*v);
+    y[(t>>4)*5120+(c>>2)*64+(t%16)*4+(c%4)] = uvec2(packHalf2x16(v.xy),packHalf2x16(v.zw));
+}
+#endif

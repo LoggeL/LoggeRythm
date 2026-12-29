@@ -1,0 +1,350 @@
+--- a/src/arch/cohere_v2/encoder.h
++++ b/src/arch/cohere_v2/encoder.h
+@@ -34,6 +34,7 @@
+ int subsample_length(int l, const HParams & hp);
+
+ struct EncoderConfig {
++    bool      radeon       = false;
+     int       n_mel_frames = 0;      // T_mel
+     int       n_mel_valid  = 0;      // L
+     bool      compact_ctc  = false;  // send features to the CPU aligner instead of all class logits
+@@ -51,6 +52,13 @@
+ };
+
+ struct EncoderGraph {
++    // Hybrid split: CPU subsampler, 48 Radeon blocks, CPU word heads.
++    ggml_cgraph * front       = nullptr;
++    ggml_tensor * features    = nullptr;
++    ggml_tensor * end_in      = nullptr;
++    ggml_tensor * ctc_in      = nullptr;
++    ggml_tensor * boundary_in = nullptr;
++    ggml_tensor * mel_again   = nullptr;
+     ggml_cgraph * graph = nullptr;
+
+     // Inputs (host-filled after allocation).
+--- a/src/arch/cohere_v2/cohere_v2.h
++++ b/src/arch/cohere_v2/cohere_v2.h
+@@ -98,7 +98,11 @@
+     ~CohereV2Model() override;
+ };
+
++struct Radeon;
++struct Zen;
+ struct CohereV2Session final : public transcribe_session {
++    std::shared_ptr<Radeon>               radeon;
++    std::shared_ptr<Zen>                  zen;
+     std::vector<float>                    mel_buf;
+     // Decoder caches, reused across runs / chunks (index = batch stream).
+     std::vector<std::unique_ptr<KvCache>> caches;
+--- a/src/arch/cohere_v2/encoder.cpp
++++ b/src/arch/cohere_v2/encoder.cpp
+@@ -210,7 +210,7 @@
+     const int nh    = hp.enc_n_heads;
+     const int hd    = hp.enc_head_dim;
+
+-    eg.graph = ggml_new_graph_custom(ctx, 32768, false);
++    eg.graph = ggml_new_graph_custom(ctx, cfg.radeon ? 1024 : 32768, false);
+
+     eg.mel_in = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, T_mel, hp.n_mels);
+     ggml_set_name(eg.mel_in, "enc.mel.in");
+@@ -294,7 +294,7 @@
+     ggml_set_input(eg.rope_sin);
+     ggml_tensor * cos3 = ggml_reshape_3d(ctx, eg.rope_cos, hd, 1, T);
+     ggml_tensor * sin3 = ggml_reshape_3d(ctx, eg.rope_sin, hd, 1, T);
+-    if (t_valid < T) {
++    if (!cfg.radeon && t_valid < T) {
+         // Key mask (create_bidirectional_mask over the subsampled attention
+         // mask) and the conv module's frame mask.
+         eg.attn_mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, T, T);
+@@ -314,7 +314,25 @@
+     ggml_tensor * ctc_src = nullptr;
+     ggml_tensor * wbh_src = nullptr;
+
+-    for (int il = 0; il < hp.enc_n_layers; ++il) {
++    if (cfg.radeon) {
++        eg.features = x;
++        eg.front    = ggml_new_graph_custom(ctx, 1024, false);
++        ggml_set_output(x);
++        ggml_build_forward_expand(eg.front, x);
++        auto input = [&](int width, int length) {
++            ggml_tensor * t = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, width, length);
++            ggml_set_input(t);
++            return t;
++        };
++        x = eg.end_in = input(d, T);
++        if (cfg.heads) {
++            ctc_src = eg.ctc_in = input(d, T);
++            wbh_src = eg.boundary_in = input(d, T);
++            eg.mel_again             = input(T_mel, hp.n_mels);
++        }
++    }
++
++    for (int il = 0; !cfg.radeon && il < hp.enc_n_layers; ++il) {
+         const EncBlock & b   = w.blocks[il];
+         const bool       det = detail[il] && bd.keep(DumpLevel::Full);
+         char             pfx[48];
+@@ -478,14 +496,14 @@
+             hs = ggml_view_2d(ctx, hs, H, L, hs->nb[1], 0);
+         }
+         // mel_projection: Conv1d(n_mels -> H, k, pad (k-1)/2) over mel[:, :L].
++        auto *        mel_src = cfg.radeon ? eg.mel_again : eg.mel_in;
+         ggml_tensor * mp = nullptr;
+         if (cfg.metal) {
+             ggml_tensor * mel_c = ggml_cont(
+-                ctx,
+-                ggml_transpose(ctx, ggml_view_2d(ctx, eg.mel_in, L, hp.n_mels, eg.mel_in->nb[1], 0)));  // [n_mels, L]
++                ctx, ggml_transpose(ctx, ggml_view_2d(ctx, mel_src, L, hp.n_mels, mel_src->nb[1], 0)));  // [n_mels, L]
+             mp = conv1d_taps(ctx, w.wbh_mel_proj_w, mel_c, (hp.wbh_mel_kernel - 1) / 2, 1);             // [H, L]
+         } else {
+-            ggml_tensor * mel_l = ggml_cont(ctx, ggml_view_2d(ctx, eg.mel_in, L, hp.n_mels, eg.mel_in->nb[1], 0));
++            ggml_tensor * mel_l = ggml_cont(ctx, ggml_view_2d(ctx, mel_src, L, hp.n_mels, mel_src->nb[1], 0));
+             mp = conf::conv_1d_f32(ctx, w.wbh_mel_proj_w, ggml_reshape_3d(ctx, mel_l, L, hp.n_mels, 1), 1,
+                                    (hp.wbh_mel_kernel - 1) / 2, 1);                    // [L, H, 1]
+             mp = ggml_cont(ctx, ggml_transpose(ctx, ggml_reshape_2d(ctx, mp, L, H)));  // [H, L]
+@@ -572,6 +590,9 @@
+         }
+         ggml_backend_tensor_set(m, v.data(), 0, v.size() * sizeof(float));
+     }
++    if (eg.front != nullptr) {
++        return;
++    }
+     const int T = eg.T_full;
+     if (eg.attn_mask != nullptr) {
+         std::vector<float> v(static_cast<size_t>(T) * T, 0.0f);
+--- a/src/arch/cohere_v2/model.cpp
++++ b/src/arch/cohere_v2/model.cpp
+@@ -9,6 +9,8 @@
+ #include "align.h"
+ #include "cohere_ctc.h"
+ #include "cohere_v2.h"
++#include "radeon.h"
++#include "zen.h"
+ #include "decoder.h"
+ #include "encoder.h"
+ #include "ggml-alloc.h"
+@@ -476,6 +478,23 @@
+     auto s       = std::make_unique<CohereV2Session>();
+     s->model     = model;
+     s->n_threads = params->n_threads;
++    if (const char * path = std::getenv("LGR_ASR_SHADERS"); path != nullptr) {
++        try {
++            auto * m  = static_cast<CohereV2Model *>(model);
++            s->radeon = make_radeon(*m, path, std::max(1, s->n_threads));
++        } catch (const std::exception & exc) {
++            log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: Radeon setup: %s", kTag, exc.what());
++            return TRANSCRIBE_ERR_BACKEND;
++        }
++    }
++    if (std::getenv("LGR_ASR_ZEN") != nullptr) {
++        try {
++            s->zen = make_zen(*static_cast<CohereV2Model *>(model), std::max(1, s->n_threads));
++        } catch (const std::exception & exc) {
++            log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: Zen setup: %s", kTag, exc.what());
++            return TRANSCRIBE_ERR_BACKEND;
++        }
++    }
+     s->kv_type   = params->kv_type;
+     s->n_ctx     = transcribe_session_params_n_ctx(params);
+     *out_ctx     = s.release();
+@@ -662,6 +681,8 @@
+ };
+
+ struct EncodeOptions {
++    int          slot          = -1;
++    bool         finish_heads  = false;
+     bool         heads         = false;
+     DumpLevel    dump          = DumpLevel::None;
+     bool         long_form     = false;
+@@ -686,11 +707,16 @@
+     }
+     const int64_t t_mel0 = ggml_time_us();
+     int           n_mels = 0, T_mel = 0;
+-    if (const auto st = m->mel->compute(pcm, n_samples, s->mel_buf, n_mels, T_mel); st != TRANSCRIBE_OK) {
++    if (opt.finish_heads) {
++        n_mels = hp.n_mels;
++        T_mel  = out.n_mel_valid + 1;
++    } else if (const auto st = m->mel->compute(pcm, n_samples, s->mel_buf, n_mels, T_mel); st != TRANSCRIBE_OK) {
+         log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: mel frontend failed (%s)", kTag, transcribe_status_string(st));
+         return st;
+     }
+-    out.mel_us      = ggml_time_us() - t_mel0;
++    if (!opt.finish_heads) {
++        out.mel_us = ggml_time_us() - t_mel0;
++    }
+     out.n_mel_valid = static_cast<int>(n_samples / static_cast<size_t>(hp.fe_hop_length));
+     if (n_mels != hp.n_mels || T_mel != out.n_mel_valid + 1) {
+         log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: unexpected mel shape [%d, %d] for %zu samples", kTag, n_mels, T_mel,
+@@ -754,6 +780,11 @@
+                       ggml_backend_buffer_is_host(m->weights.ctc_w->buffer) &&
+                       ggml_backend_buffer_is_host(m->weights.ctc_b->buffer);
+     out.compact_ctc = cfg.compact_ctc;
++    cfg.radeon      = static_cast<bool>(s->radeon);
++    if (cfg.radeon && (cfg.gpu || opt.dump != DumpLevel::None || !primary_is_cpu(m))) {
++        log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: Radeon encoder requires CPU decoder without debug dump", kTag);
++        return TRANSCRIBE_ERR_BACKEND;
++    }
+     EncoderGraph eg = build_encoder_graph(s->compute_ctx, m->weights, hp, cfg);
+     out.T_full      = eg.T_full;
+     out.T_valid     = eg.T_valid;
+@@ -773,17 +804,46 @@
+     std::vector<float> cos_tab, sin_tab;
+     const bool         dump_rope = !opt.long_form && opt.dump >= DumpLevel::Full;
+     const int64_t      t_enc0    = ggml_time_us();
+-    if (const auto st = alloc_and_compute(
+-            s, eg.graph,
+-            [&]() {
+-                ggml_backend_tensor_set(eg.mel_in, s->mel_buf.data(), 0, s->mel_buf.size() * sizeof(float));
+-                fill_encoder_inputs(eg, hp, dump_rope ? &cos_tab : nullptr, dump_rope ? &sin_tab : nullptr);
+-            },
+-            "encoder");
+-        st != TRANSCRIBE_OK) {
+-        return st;
+-    }
+-    out.enc_us = ggml_time_us() - t_enc0;
++    if (!opt.finish_heads) {
++        if (const auto st = alloc_and_compute(
++                s, cfg.radeon ? eg.front : eg.graph,
++                [&]() {
++                    ggml_backend_tensor_set(eg.mel_in, s->mel_buf.data(), 0, s->mel_buf.size() * sizeof(float));
++                    fill_encoder_inputs(eg, hp, dump_rope ? &cos_tab : nullptr, dump_rope ? &sin_tab : nullptr);
++                },
++                "encoder");
++            st != TRANSCRIBE_OK) {
++            return st;
++        }
++    }
++    if (cfg.radeon) {
++        try {
++            const int64_t t_gpu = ggml_time_us();
++            const int     slot  = std::max(opt.slot, 0);
++            if (!opt.finish_heads) {
++                run_radeon(*s->radeon, eg, slot);
++                if (opt.slot >= 0) {
++                    out.enc_us = ggml_time_us() - t_enc0;
++                    return TRANSCRIBE_OK;
++                }
++                wait_radeon(*s->radeon);
++            }
++            const int64_t t_heads = ggml_time_us();
++            const auto    st =
++                alloc_and_compute(s, eg.graph, [&]() { read_radeon(*s->radeon, eg, s->mel_buf, slot); }, "word heads");
++            if (st != TRANSCRIBE_OK) {
++                return st;
++            }
++            if (std::getenv("LGR_ASR_PROFILE") != nullptr) {
++                std::fprintf(stderr, "SPLIT %d %lld %lld %lld\n", eg.T_full, (long long) (t_gpu - t_enc0),
++                             (long long) (t_heads - t_gpu), (long long) (ggml_time_us() - t_heads));
++            }
++        } catch (const std::exception & exc) {
++            log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: Radeon encoder: %s", kTag, exc.what());
++            return TRANSCRIBE_ERR_BACKEND;
++        }
++    }
++    out.enc_us += ggml_time_us() - t_enc0;
+
+     const int D = hp.dec_d_model;
+     out.enc_dec.resize(static_cast<size_t>(D) * out.T_valid);
+@@ -874,6 +934,30 @@
+     const int                    eos    = hp.eos_id;
+     const bool                   single = (B == 1);
+     outs.assign(B, StreamOut{});
++    if (s->zen) {
++        if (req.dump != DumpLevel::None || req.kv_type != GGML_TYPE_F32 || !primary_is_cpu(m)) {
++            log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: Zen decoder requires default FP32 caches and no debug dumps",
++                    kTag);
++            return TRANSCRIBE_ERR_BACKEND;
++        }
++        try {
++            std::vector<AudioMemory> batch;
++            for (int b = 0; b < B; ++b) {
++                batch.push_back({ encs[b]->enc_dec.data(), encs[b]->T_valid, &outs[b].generated });
++            }
++            if (!generate(*s, prompt, req.cap, batch)) {
++                return TRANSCRIBE_ERR_ABORTED;
++            }
++            for (int b = 0; b < B; ++b) {
++                outs[b].eos       = batch[b].ended;
++                outs[b].truncated = !batch[b].ended;
++            }
++            return TRANSCRIBE_OK;
++        } catch (const std::exception & exc) {
++            log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: Zen decode: %s", kTag, exc.what());
++            return TRANSCRIBE_ERR_BACKEND;
++        }
++    }
+
+     if (const auto st = ensure_sched(s, m); st != TRANSCRIBE_OK) {
+         return st;
+@@ -1473,6 +1557,28 @@
+     // Pass 2: encoder per short utterance.
+     std::vector<Encoded> encs(n);
+     std::vector<int>     ok_idx;
++    // Queue a single window at a time. While the GPU evaluates it, finish
++    // the preceding word heads and prepare the next mel features. The two
++    // output slots prevent writes to a window whose heads are still in use.
++    const bool           pipeline = s->radeon && short_idx.size() > 1 && std::getenv("LGR_ASR_PIPELINE") != nullptr;
++    int                  previous = -1, slot = 0;
++    std::vector<float>   prior_mel;
++    auto                 complete_previous = [&]() {
++        if (previous < 0) {
++            return TRANSCRIBE_OK;
++        }
++        s->mel_buf.swap(prior_mel);
++        EncodeOptions eo;
++        eo.heads        = rc.want_words();
++        eo.slot         = slot ^ 1;
++        eo.finish_heads = true;
++        const auto st = encode_piece(s, m, pcm[previous], static_cast<size_t>(n_samples[previous]), eo, encs[previous]);
++        s->mel_buf.swap(prior_mel);
++        if (st == TRANSCRIBE_OK) {
++            ok_idx.push_back(previous);
++        }
++        return st;
++    };
+     for (int b : short_idx) {
+         if (s->poll_abort()) {
+             finish(0);
+@@ -1482,13 +1588,41 @@
+         eo.heads             = rc.want_words();
+         const std::string sf = ".b" + std::to_string(b);
+         eo.parity_suffix     = sf.c_str();
+-        const auto st        = encode_piece(s, m, pcm[b], static_cast<size_t>(n_samples[b]), eo, encs[b]);
++        if (pipeline) {
++            eo.slot = slot;
++        }
++        const auto st = encode_piece(s, m, pcm[b], static_cast<size_t>(n_samples[b]), eo, encs[b]);
+         if (st != TRANSCRIBE_OK) {
+             results[b].status = st;
+             done[b]           = 1;
++            if (pipeline && st != TRANSCRIBE_ERR_INVALID_ARG) {
++                return st;
++            }
+             continue;
+         }
+-        ok_idx.push_back(b);
++        if (!pipeline) {
++            ok_idx.push_back(b);
++            continue;
++        }
++        if (const auto status = complete_previous(); status != TRANSCRIBE_OK) {
++            return status;
++        }
++        prior_mel.swap(s->mel_buf);
++        previous = b;
++        slot ^= 1;
++    }
++    if (previous >= 0) {
++        auto t = ggml_time_us();
++        try {
++            wait_radeon(*s->radeon);
++        } catch (const std::exception & exc) {
++            log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: Radeon window failed: %s", kTag, exc.what());
++            return TRANSCRIBE_ERR_BACKEND;
++        }
++        encs[previous].enc_us += ggml_time_us() - t;
++        if (const auto status = complete_previous(); status != TRANSCRIBE_OK) {
++            return status;
++        }
+     }
+
+     // Pass 3: one batched decode over the short utterances.

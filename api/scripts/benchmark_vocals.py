@@ -15,6 +15,7 @@ import sys
 import time
 import unicodedata
 from collections.abc import MutableMapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -130,12 +131,14 @@ def prepare(path: Path, mode: str, threads: int):
 
 
 def recognize(
-    audio, mode: str, threads: int, score_truncated: bool
+    audio, mode: str, threads: int, score_truncated: bool, storage: Path | None = None
 ) -> tuple[str, bool]:
     from app.services.karaoke import ASR_SR, model_path, transcription
 
     if mode != "stock":
-        result = transcription.transcribe_vocals(audio, ASR_SR, threads=threads)
+        result = transcription.transcribe_vocals(
+            audio, ASR_SR, threads=threads, storage_dir=storage
+        )
         return " ".join(
             w["text"] for line in result["lines"] for w in line["words"]
         ), False
@@ -181,6 +184,14 @@ def configure_kernels(
     return selected
 
 
+def require_radeon(storage: Path) -> None:
+    from app.services.karaoke import recognition_backend
+    from app.services.karaoke.asr_amd import protocol
+
+    if not storage.is_absolute() or protocol.endpoint(storage, recognition_backend()) is None:
+        raise ValueError("--radeon-storage requires an absolute path with the ASR worker enabled")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -192,6 +203,10 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--suffix", default=".m4a")
     parser.add_argument("--score-truncated", action="store_true")
+    parser.add_argument(
+        "--radeon-storage", type=Path,
+        help="Storage root with an activated private Radeon ASR worker",
+    )
     parser.add_argument(
         "--disable",
         action="append",
@@ -205,11 +220,16 @@ def main() -> None:
     if args.score_truncated and args.mode != "stock":
         parser.error("Only stock mode can score truncated outputs")
     try:
+        if args.radeon_storage is not None:
+            if args.mode not in {"fast", "lyrics"} or args.disable or args.threads != 8:
+                parser.error("--radeon-storage requires fast or lyrics, 8 threads and no --disable")
+            require_radeon(args.radeon_storage)
         disabled = configure_kernels(args.mode, args.disable, os.environ)
     except ValueError as exc:
         parser.error(str(exc))
     os.environ["OPENVINO_TELEMETRY_OPTOUT"] = "1"
 
+    from app.services.compute_gate import compute_gate
     from app.services.karaoke import ASR_SR, asr, recognition_backend
 
     if args.mode in {"control", "serial"}:
@@ -217,15 +237,24 @@ def main() -> None:
     rows = []
     for path in sorted(args.directory.glob("*" + args.suffix)):
         reference = read_reference(path.with_suffix(".json"))
-        start = time.perf_counter()
-        audio = prepare(path, args.mode, args.threads)
-        if not len(audio):
-            raise ValueError("Empty input audio")
-        prepared = time.perf_counter()
-        prediction, truncated = recognize(
-            audio, args.mode, args.threads, args.score_truncated
-        )
-        finished = time.perf_counter()
+        # Revalidate the marker while holding the same gate as the app.
+        # Neither queue time nor another job's GPU work is part of this test.
+        with (
+            compute_gate(args.radeon_storage, label="asr-benchmark")
+            if args.radeon_storage is not None
+            else nullcontext()
+        ):
+            if args.radeon_storage is not None:
+                require_radeon(args.radeon_storage)
+            start = time.perf_counter()
+            audio = prepare(path, args.mode, args.threads)
+            if not len(audio):
+                raise ValueError("Empty input audio")
+            prepared = time.perf_counter()
+            prediction, truncated = recognize(
+                audio, args.mode, args.threads, args.score_truncated, args.radeon_storage
+            )
+            finished = time.perf_counter()
         rows.append(
             {
                 **score(reference, tokens(prediction)),
@@ -240,7 +269,7 @@ def main() -> None:
             {
                 "mode": args.mode,
                 "disabled_kernels": disabled,
-                "backend": recognition_backend(),
+                "backend": "radeon-zen" if args.radeon_storage is not None else recognition_backend(),
                 "threads": args.threads,
                 "summary": summarize(rows),
                 "rows": rows,
