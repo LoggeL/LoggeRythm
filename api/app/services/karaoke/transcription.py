@@ -17,6 +17,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -977,6 +978,7 @@ def _build_line_bands(
     total_frames: int,
     duration: float,
     band_slack_s: float,
+    voiced_regions: list[tuple[float, float]] | None = None,
 ) -> list[tuple[int, int]]:
     """Construct per-token frame bands ``[(lo, hi), ...]`` including ``STAR`` separators.
 
@@ -1019,6 +1021,22 @@ def _build_line_bands(
                 max_line_span = max(10.0, 1.0 * max(1, len(words)))
                 lt_end = max(min(next_start, lt_start + max_line_span), lt_start + 1.8)
         lo_f = max(0, int(math.floor((lt_start - band_slack_s) / frame_s)))
+        # A held vowel before a pause can win the first character of the next
+        # line, even when the real onset is on the other side of the pause.
+        # Only tighten the search when two independent cues agree: the synced
+        # line starts at a fresh vocal region and the previous line predates
+        # the break. The region already includes a margin for soft consonants.
+        if raw_lt is not None and n_toks and voiced_regions and idx > 0:
+            previous = _prev_anchor_time(idx)
+            for (_, end), (restart, stop) in pairwise(voiced_regions):
+                if (
+                    previous <= end
+                    and restart - end >= WORD_MAX_INTERNAL_SILENCE_S
+                    and restart <= lt_start < stop
+                    and lt_start - restart <= VAD_PAD_S + VAD_MIN_SILENCE_S
+                ):
+                    lo_f = max(lo_f, math.floor(restart / frame_s))
+                    break
         hi_f = min(total_frames, int(math.ceil((lt_end + band_slack_s) / frame_s)))
         bands.extend([(lo_f, max(lo_f + 1, hi_f))] * n_toks)
         # STAR between line idx and line idx+1 spans from this line's start to next matched line + slack.
@@ -1145,6 +1163,7 @@ def _try_ctc_reference_alignment(
                 total_frames=T,
                 duration=duration,
                 band_slack_s=slack,
+                voiced_regions=regions if ref.synced and ref.line_times else None,
             )
             spans = banded_ctc_align(
                 emissions_logp,

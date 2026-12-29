@@ -358,6 +358,54 @@ class TranscriptionAndVadTests(unittest.TestCase):
         self.assertLessEqual(abs(banded[1][0] - 10), 2)
         self.assertLessEqual(abs(banded[2][0] - 13), 2)
 
+    def test_synced_line_cannot_start_on_vowel_before_a_vocal_break(self) -> None:
+        # The previous vowel fires "b" more strongly than the real entrance.
+        # Both candidates are in the normal 2.75 s search window.
+        logp = np.full((500, 4), -15.0, dtype=np.float32)
+        logp[:, 0] = -0.02
+        logp[75, 1] = -0.01
+        logp[190, 2] = -0.001
+        logp[320, 2] = -1.6
+        logp[345, 3] = -0.01
+        mask = np.zeros(500, dtype=bool)
+        mask[75:200] = True
+        mask[320:386] = True
+        regions = [(1.35, 4.15), (6.25, 7.87)]
+        ref = transcription.ReferenceLyrics(
+            source="lrclib", lines=["a", "b c"], line_times=[1.5, 6.4], synced=True
+        )
+        emissions = (logp, 0.02, 0, {"a": 1, "b": 2, "c": 3})
+        with (
+            mock.patch.dict(sys.modules, {"turbo_lyrics": None}),
+            mock.patch.object(transcription, "_compute_mms_fa_emissions", return_value=emissions) as compute,
+        ):
+            result = transcription._try_ctc_reference_alignment(
+                np.zeros(10 * transcription.ASR_SR, dtype=np.float32), mask, regions, ref
+            )
+        compute.assert_called_once()
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual([w["t"] for ln in result["lines"] for w in ln["words"]], [1.5, 6.4, 6.9])
+
+    def test_line_bands_require_a_pause_and_a_matching_cue(self) -> None:
+        def lower(regions, *, cue=6.4, previous=1.5, offset=0.0):
+            bands = transcription._build_line_bands(
+                [["a"], ["b", "c"]], [1, 2], [previous, cue], line_ends=None,
+                lrc_offset=offset, frame_s=0.02, total_frames=500, duration=10.0,
+                band_slack_s=2.75, voiced_regions=regions,
+            )
+            return bands[3][0]
+
+        gap = [(1.35, 4.15), (6.25, 7.87)]
+        self.assertEqual(lower(gap), 312)
+        self.assertEqual(lower(gap, cue=6.0, offset=0.4), 312)
+        self.assertEqual(lower(gap, cue=6.0), lower(None, cue=6.0))
+        self.assertEqual(lower(gap, cue=7.6), lower(None, cue=7.6))
+        self.assertEqual(lower(gap, previous=6.3), lower(None))
+        self.assertEqual(lower(gap, cue=None), lower(None, cue=None))
+        self.assertEqual(lower([(1.35, 7.87)]), lower(None))
+        self.assertEqual(lower([(1.35, 6.0), (6.25, 7.87)]), lower(None))
+
     def test_plain_reference_lyrics_align_to_asr(self) -> None:
         # Plain LRCLIB lyrics (no timestamps) should still get exact word timings from vocal ASR!
         ref = transcription.ReferenceLyrics(
@@ -1064,7 +1112,11 @@ class EncodingAndWorkerTests(unittest.TestCase):
         stereo = np.stack([tone, tone], axis=0)
         with tempfile.TemporaryDirectory() as tmp:
             out_path = Path(tmp) / "vocals.m4a"
-            separation.encode_stem_m4a(stereo, sr, out_path, bitrate="192k")
+            with mock.patch.object(subprocess, "run", wraps=subprocess.run) as encode:
+                separation.encode_stem_m4a(stereo, sr, out_path, bitrate="192k")
+            command = encode.call_args.args[0]
+            self.assertEqual(command[command.index("-aac_pns") + 1], "0")
+            self.assertEqual(command[command.index("-b:a") + 1], "192k")
             self.assertTrue(out_path.is_file())
             self.assertGreater(out_path.stat().st_size, 1000)
             # Ensure no leftover .part files

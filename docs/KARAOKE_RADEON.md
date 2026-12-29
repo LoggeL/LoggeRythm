@@ -130,3 +130,45 @@ Compiled shaders are checked with `spirv-val`.
 For device and compiler details see [AMD's RDNA3 matrix operations](https://gpuopen.com/learn/wmma_on_rdna3/),
 [the cooperative matrix extension](https://docs.vulkan.org/glslext/latest/glslext/khr/GLSL_KHR_cooperative_matrix.html)
 and [Mesa RADV](https://docs.mesa3d.org/drivers/radv.html).
+
+## Validation on the 8845HS
+
+The comparison used 19 complete local songs (66 min 21 s) separate from
+the 15 development excerpts. The CPU baseline ran the eight-thread AVX512
+BF16 backend. Both paths used the same checkpoint, stereo input, hop and
+window overlap. We alternated the order in each pair and reversed the song
+and device order in the second pass. Each worker ran to completion with
+networking disabled. Interrupted jobs were repeated after foreground work
+finished.
+
+| Primary measurement | CPU | Cold Radeon | Warm Radeon |
+| --- | ---: | ---: | ---: |
+| Mean separation time | 127.59 s | 25.89 s | 24.09 s |
+| Mean full worker time, local recognition | 143.78 s | 42.88 s | 42.16 s |
+
+Separation includes model initialization and overlap-add. Full worker time
+includes input decoding, local transcription, pitch tracking and both
+exports. It excludes queueing, track acquisition and online lyrics lookup.
+Cold means the GPU process had to load the model. The warm series kept a
+single model for all 19 jobs. These are measurements of the initial GPU
+change, before the two downstream adjustments below.
+
+Both uncompressed stems were closer to a full CPU FP32 pass on all 19
+songs by signal-to-error ratio. This tests numerical agreement with the
+same separator. No studio stems were available. Local errors varied, and
+the recognizer made 1,013 word edits against the stored texts versus 1,005
+on the CPU across 7,179 reference words. Text and individual onsets can
+change.
+
+Two follow-up checks exposed issues after separation.
+
+* For synced lyrics, the aligner uses the detected vocal restart as a
+  lower bound when a new line starts just after a long pause. This keeps
+  a sustained vowel in the previous line from pulling the new word early.
+* The AAC encoder uses `-aac_pns 0` for both stems at the existing 192 kb/s.
+  With the same uncompressed input, noise substitution reproduced isolated
+  high-amplitude spikes. Disabling it improved decoded agreement with FP32
+  on all 19 vocal files and 18 of 19 backing files. The remaining backing
+  file lost 0.26 dB by this metric.
+
+Recheck these properties on each different driver, encoder or model build.

@@ -129,7 +129,7 @@ def encode_stem_m4a(
     if not np.all(np.isfinite(arr)):
         raise KaraokeSeparationError(f"Stem audio for {target.name} contains NaN/inf samples.")
 
-    # Soft-clip out-of-range peaks gently to [-1, 1] before AAC encoding to avoid harsh wrapping.
+    # Limit the encoder input to digital full scale.
     clipped = np.clip(arr, -1.0, 1.0)
     interleaved = np.ascontiguousarray(clipped.T, dtype=np.float32).tobytes()
     tmp_path = target.with_name(f"{target.name}.part.{os.getpid()}")
@@ -155,6 +155,10 @@ def encode_stem_m4a(
                 "aac",
                 "-b:a",
                 str(bitrate),
+                # Noise substitution produced isolated, full-scale impulses on
+                # quiet vocal consonants and overshoots on isolated drum hits.
+                "-aac_pns",
+                "0",
                 "-movflags",
                 "+faststart",
                 "-f",
