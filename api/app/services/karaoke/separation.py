@@ -3,6 +3,8 @@
 Uses ``turbo-roformer`` (BS-RoFormer Instrumental Resurrection) with default
 ``overlap=1.5`` (~24% faster than overlap 2.0 at 29.6 dB SNR):
 
+- On an explicitly enabled RDNA3 worker, runs the same model with FP16
+  matrix inputs, FP32 accumulation, residuals, band split and mask.
 - On Linux x86_64 with AVX512-BF16 (HomeBox Zen 4), runs ``turbo-roformer``'s
   custom C++ bf16 kernels automatically (~0.56 RTF).
 - On Apple Silicon macOS with PyTorch MPS, runs a verified hybrid forward
@@ -15,6 +17,7 @@ Never falls back silently if ``turbo-roformer`` or ``ffmpeg`` is unavailable.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import subprocess
 import time
@@ -24,6 +27,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from . import accelerator
 
 log = logging.getLogger(__name__)
 
@@ -291,11 +296,33 @@ class _MpsHybridBSRoformer:
             return out.unsqueeze(0)
 
 
-def _should_use_mps(torch_mod: Any) -> bool:
-    pref = os.getenv("KARAOKE_SEPARATION_DEVICE", "auto").strip().lower()
-    if pref == "cpu":
-        return False
-    return bool(hasattr(torch_mod.backends, "mps") and torch_mod.backends.mps.is_available())
+def _accelerated_forward(
+    mix: np.ndarray,
+    runner: Callable,
+    chunk: int,
+    hop: int,
+    overlap: float,
+    progress_cb: Callable[[int, int], None] | None,
+) -> np.ndarray:
+    """Share the exact short-clip padding, gain and window schedule across GPUs."""
+    import torch
+    from turbo_roformer.chunking import chunk_starts, overlap_add, step_for
+
+    n = mix.shape[1]
+    if n < chunk and (n % hop or n < 3 * hop):
+        target = max(-(-n // hop) * hop, 3 * hop)
+        mix = np.pad(mix, ((0, 0), (0, target - n)))
+    if progress_cb is not None:
+        length = min(chunk, mix.shape[1])
+        progress_cb(0, len(chunk_starts(mix.shape[1], length, step_for(length, overlap))))
+    peak = float(np.abs(mix).max())
+    gain = _PEAK / peak if peak > _PEAK else 1.0
+    xt = torch.from_numpy(mix * np.float32(gain) if gain != 1.0 else mix)
+    with torch.inference_mode():
+        inst = overlap_add(xt, chunk, overlap, runner, progress_cb)
+        if gain != 1.0:
+            inst.div_(gain)
+    return np.ascontiguousarray(inst.numpy()[:, :n], dtype=np.float32)
 
 
 def separate_audio(
@@ -304,6 +331,7 @@ def separate_audio(
     overlap: float = DEFAULT_OVERLAP,
     threads: int = 8,
     model: str = DEFAULT_MODEL,
+    storage_dir: Path | None = None,
     progress_cb: Callable[[int, int], None] | None = None,
 ) -> SeparationResult:
     """Separate ``input_path`` into stereo 44.1 kHz instrumental and vocal stems.
@@ -313,6 +341,7 @@ def separate_audio(
         overlap: Predictions per sample (default ``1.5``).
         threads: CPU intra-op thread count (physical cores on HomeBox: 8).
         model: ``turbo-roformer`` registry model key (default ``"resurrection"``).
+        storage_dir: Storage root containing the local accelerator activation file.
         progress_cb: Optional ``(done_chunks, total_chunks)`` callback.
 
     Returns:
@@ -322,7 +351,6 @@ def separate_audio(
     try:
         import torch
         from turbo_roformer import Separator
-        from turbo_roformer.chunking import overlap_add
     except ImportError as exc:
         raise KaraokeDependencyError(
             "turbo-roformer is not installed. Install Karaoke ML dependencies via "
@@ -330,7 +358,7 @@ def separate_audio(
             "'pip install \"turbo-roformer @ git+https://github.com/LoggeL/turbo-roformer@v0.1.0\"')."
         ) from exc
 
-    if overlap < 1.0:
+    if not math.isfinite(overlap) or overlap < 1.0:
         raise ValueError(f"overlap must be >= 1.0, got {overlap}")
 
     mix = decode_stereo_f32(input_path, sample_rate=SEPARATION_SR)
@@ -338,44 +366,49 @@ def separate_audio(
     duration_s = n0 / SEPARATION_SR
 
     t0 = time.perf_counter()
-    use_mps = _should_use_mps(torch)
-    # On Linux x86_64 AVX512-BF16, precision="bf16", backend="auto" loads the fast C++ kernels.
-    # On macOS MPS, load fp32 torch weights cleanly once and move transformer/mask to MPS fp16.
-    sep = Separator(
-        model=model,
-        precision="fp32" if use_mps else "bf16",
-        threads=int(threads),
-        backend="torch" if use_mps else "auto",
-        progress=False,
-    )
-
-    total_chunks = sep.n_chunks(n0, float(overlap))
-    if progress_cb is not None:
-        progress_cb(0, total_chunks)
-
-    if use_mps:
-        mps_runner = _MpsHybridBSRoformer(sep.net, dtype=torch.float16)
-        x = mix
-        if n0 < sep.chunk and (n0 % sep.hop or n0 < 3 * sep.hop):
-            target = max(-(-n0 // sep.hop) * sep.hop, 3 * sep.hop)
-            x = np.pad(x, ((0, 0), (0, target - n0)))
-        peak = float(np.abs(x).max())
-        gain = _PEAK / peak if peak > _PEAK else 1.0
-        xt = torch.from_numpy(np.ascontiguousarray(x * np.float32(gain) if gain != 1.0 else x))
-        with torch.inference_mode():
-            inst_t = overlap_add(xt, sep.chunk, float(overlap), mps_runner, progress_cb)
-            if gain != 1.0:
-                inst_t.div_(gain)
-            torch.mps.synchronize()
-        instrumental = np.ascontiguousarray(inst_t.numpy()[:, :n0], dtype=np.float32)
-        backend_label = "turbo-roformer-mps-fp16"
+    pref = os.getenv("KARAOKE_SEPARATION_DEVICE", "auto").strip().lower()
+    endpoint = accelerator.endpoint(storage_dir, pref)
+    if endpoint is not None:
+        if model != DEFAULT_MODEL:
+            raise KaraokeSeparationError("Radeon requires the Resurrection checkpoint")
+        # Only overlap-add is local. The model and Vulkan device stay in the
+        # isolated accelerator process. Avoid a large OpenMP pool for simple adds.
+        torch.set_num_threads(min(2, int(threads)))
+        with accelerator.connect(endpoint) as runner:
+            instrumental = _accelerated_forward(
+                mix, runner, accelerator.CHUNK, accelerator.HOP, overlap, progress_cb,
+            )
+        backend_label = "turbo-roformer-rdna3-fp16-v1"
     else:
-        instrumental = np.ascontiguousarray(
-            sep.separate(mix, sr=SEPARATION_SR, overlap=float(overlap), progress=progress_cb),
-            dtype=np.float32,
+        use_mps = (pref != "cpu" and hasattr(torch.backends, "mps")
+                   and torch.backends.mps.is_available())
+        if pref == "mps" and not use_mps:
+            raise KaraokeDependencyError("KARAOKE_SEPARATION_DEVICE=mps requires Apple MPS")
+        sep = Separator(
+            model=model,
+            precision="fp32" if use_mps else "bf16",
+            threads=int(threads),
+            backend="torch" if use_mps else "auto",
+            progress=False,
         )
-        backend_label = f"turbo-roformer-{sep.backend}-{sep.precision}"
+        if use_mps:
+            mps_runner = _MpsHybridBSRoformer(sep.net, dtype=torch.float16)
+            instrumental = _accelerated_forward(
+                mix, mps_runner, sep.chunk, sep.hop, overlap, progress_cb,
+            )
+            torch.mps.synchronize()
+            backend_label = "turbo-roformer-mps-fp16"
+        else:
+            if progress_cb is not None:
+                progress_cb(0, sep.n_chunks(n0, float(overlap)))
+            instrumental = np.ascontiguousarray(
+                sep.separate(mix, sr=SEPARATION_SR, overlap=float(overlap), progress=progress_cb),
+                dtype=np.float32,
+            )
+            backend_label = f"turbo-roformer-{sep.backend}-{sep.precision}"
 
+    if instrumental.shape != mix.shape:
+        raise KaraokeSeparationError(f"Expected shape {mix.shape}, received {instrumental.shape}.")
     if not np.all(np.isfinite(instrumental)):
         raise KaraokeSeparationError("Separated instrumental contains NaN or infinite samples.")
 

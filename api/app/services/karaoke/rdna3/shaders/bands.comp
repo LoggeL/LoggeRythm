@@ -1,0 +1,50 @@
+#version 460
+#include "wave.glsl"
+
+// The spectrum contains 1,025 bins. Each vec4 is one complex stereo bin.
+// Bands are contiguous but have different widths, including narrow high
+// resolution regions that cannot be padded to a uniform matrix cheaply.
+layout(local_size_x=128) in;
+layout(push_constant) uniform Params { uint T, P; } pc;
+layout(binding=0, std430) readonly buffer InputBlocks { vec4 x[]; };
+#ifdef MASK_NORM
+layout(binding=1, std430) readonly buffer Gains { vec4 gamma[]; };
+#else
+layout(binding=1, std430) readonly buffer BandTable { uvec2 bands[]; };
+#endif
+#ifdef BIN_SCALE
+layout(binding=2, std430) writeonly buffer Scales { float scale[]; };
+#else
+layout(binding=2, std430) writeonly buffer OutputBlocks { vec4 y[]; };
+#endif
+
+void main() {
+    uint t = gl_WorkGroupID.x * 4 + gl_SubgroupID;
+    uint b = gl_WorkGroupID.y;
+    uint lane = gl_SubgroupInvocationID;
+#ifdef BIN_SCALE
+    uvec2 range = bands[b];
+    float sum = 0.;
+    for (uint col = lane; col < range.y; col += 32) {
+        vec4 bin = x[t * 1025 + range.x + col];
+        sum += dot(bin, bin);
+    }
+    float inv = inversesqrt(max(1.e-24, subgroupAdd(sum)));
+    if (lane == 0) scale[b * pc.P + t] = inv;
+#elif defined(MASK_NORM)
+    uint src = (t * 64 + b) * 64 + lane;
+    vec4 lo = x[src], hi = x[src+32];
+    float inv = inversesqrt(max(1.e-24, subgroupAdd(dot(lo, lo) + dot(hi, hi))));
+    uint dst = (b * pc.P + t) * 64 + lane;
+    y[dst] = lo * inv * gamma[lane];
+    y[dst+32] = hi * inv * gamma[lane+32];
+#elif defined(GLU)
+    uvec2 range = bands[b];
+    for (uint col = lane; col < range.y; col += 32) {
+        uint row = t * 2050 + 2 * range.x + col;
+        y[t * 1025 + range.x + col] = x[row] / (1. + exp2(x[row+range.y] * -1.442695040889));
+    }
+#else
+#error Missing operation
+#endif
+}

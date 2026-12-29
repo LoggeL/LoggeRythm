@@ -1,0 +1,32 @@
+# Optional private RDNA3 worker. Reuse the exact CPU image, including its
+# verified model cache and torch version. Never add a GPU to the web process.
+ARG APP_IMAGE=loggerythm:cpu
+FROM ${APP_IMAGE} AS tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        g++ libvulkan-dev glslc spirv-tools \
+    && rm -rf /var/lib/apt/lists/* \
+    && glslc --version && spirv-val --version
+
+FROM tools AS kernels
+WORKDIR /build
+COPY api/app/services/karaoke/rdna3/ ./
+RUN sh build.sh /opt/roformer
+
+FROM ${APP_IMAGE}
+RUN echo "16311025a5133ae6411760ccfe9e3e66b31a01d9d8bec0a03fa7ec4bedac7a15  /opt/turbo-roformer/models/bs_roformer_instrumental_resurrection_unwa.ckpt" | sha256sum -c - \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
+    && rm -rf /var/lib/apt/lists/*
+ENV VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json \
+    MESA_SHADER_CACHE_DIR=/tmp/mesa OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+WORKDIR /app/api
+COPY --from=kernels /opt/roformer /opt/roformer
+COPY api/app/services/karaoke/accelerator.py app/services/karaoke/
+COPY api/app/services/karaoke/rdna3/*.py app/services/karaoke/rdna3/
+RUN chmod 0755 app/services/karaoke/rdna3 \
+    && chmod 0644 app/services/karaoke/accelerator.py app/services/karaoke/rdna3/*.py
+USER 65532:65532
+RUN test -r "$VK_DRIVER_FILES" && python -c "from app.services.karaoke.rdna3 import server, model"
+ENTRYPOINT ["/usr/bin/tini", "-g", "--", "python", "-m", "app.services.karaoke.rdna3.server"]
+CMD []

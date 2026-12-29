@@ -187,6 +187,7 @@ def run_pipeline(
                 emitter.progress("separating", 0.0, "Gesang wird isoliert...")
                 sep = separate_audio(
                     input_path,
+                    storage_dir=storage_dir,
                     overlap=overlap,
                     threads=threads,
                     progress_cb=_on_sep_chunk,

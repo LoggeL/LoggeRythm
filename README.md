@@ -64,6 +64,7 @@ Tests: `cd api && .venv/bin/python -m unittest discover -s tests`. The OpenAPI c
 | `PUBLIC_APP_URL` | — | Public origin; required for mail and Google OAuth |
 | `SPOTIFY_CLIENT_ID` / `_SECRET` | — | Enables Spotify import |
 | `SPOTIFY_RESOLVE_LIMIT` / `SPOTIFY_IMPORT_JOB_LIMIT` | `200` / `10000` | Track caps for sync resolve and import jobs |
+| `KARAOKE_SEPARATION_DEVICE` | `auto` | Full karaoke stems on CPU, Apple MPS or the [optional isolated Radeon worker](docs/KARAOKE_RADEON.md) |
 | `KARAOKE_ASR_MODEL` | `/opt/asr/vocals.gguf` in Docker | Local Cohere Transcribe 2 model for lyrics and karaoke |
 | `KARAOKE_ASR_BACKEND` | `cpu` | Use `vulkan` only with the [Radeon build and render device](docs/VOCAL_RECOGNITION.md#optional-radeon-build) |
 | `KARAOKE_LYRICS_SEPARATOR` | `/opt/asr/inst.xml` in Docker | UVR-MDX-NET-Inst_HQ_4 for recognition when no stem exists |

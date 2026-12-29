@@ -1,0 +1,65 @@
+#version 460
+#include "wave.glsl"
+
+// Project attention (512 -> 256) or feed-forward activations (1024 -> 256)
+// back onto the same FP32 residual stream. Each workgroup has two waves.
+#ifdef OUT
+#define M 4
+#define KIN 512
+#define UNROLL 4
+#elif defined(DOWN)
+#define M 2
+#define KIN 1024
+#define UNROLL 1
+#else
+#error Missing operation
+#endif
+
+layout(local_size_x=64) in;
+layout(push_constant) uniform Params { uint T, P, temporal, layer, ws, bs; } pc;
+layout(binding=0, std430) readonly buffer InputBlocks { uvec4 x[]; };
+layout(binding=1, std430) readonly buffer Weights { uvec4 w[]; };
+layout(binding=2, std430) readonly buffer Bias { float bias[]; };
+layout(binding=3, std430) buffer Stream { float residual[]; };
+
+void main() {
+    uint r = gl_SubgroupInvocationID & 15u;
+    uint row = gl_WorkGroupID.y * (M * 16);
+    uint col = (gl_WorkGroupID.x * 2 + gl_SubgroupID) * 64;
+    uint xbase = row * (KIN / 8);
+    uint wbase = pc.ws + col * (KIN / 8);
+    C acc[M][4];
+    EACH (int i = 0; i < M; ++i) {
+        EACH (int j = 0; j < 4; ++j) acc[i][j] = C(0.);
+    }
+    for (uint kk = 0; kk < KIN / 16; kk += UNROLL) {
+        EACH (int u = 0; u < UNROLL; ++u) {
+            uint offset = (kk + u) * 32;
+            A a[M];
+            B b[4];
+            EACH (int i = 0; i < M; ++i) coopMatLoad(a[i], x, xbase + i*2*KIN + offset, 2, ROW);
+            EACH (int j = 0; j < 4; ++j) coopMatLoad(b[j], w, wbase + j*2*KIN + offset, 2, COL);
+            EACH (int i = 0; i < M; ++i) {
+                EACH (int j = 0; j < 4; ++j) acc[i][j] = coopMatMulAdd(a[i], b[j], acc[i][j]);
+            }
+        }
+    }
+
+    EACH (int i = 0; i < M; ++i) {
+        EACH (int j = 0; j < 4; ++j) {
+            uint token = row + i * 16;
+            // Keep the residual in time-major FP32 across both axes.
+            uint delta = pc.temporal != 0 ? (token % pc.P) * 64 + token / pc.P : token;
+            uint stepSize = pc.temporal != 0 ? 16384 : 256;
+            uint start = delta * 256 + col + j * 16;
+            C old;
+            coopMatLoad(old, residual, start, stepSize, ROW);
+#ifdef DOWN
+            float val = bias[pc.bs + col + j * 16 + r];
+            EACH (int k = 0; k < 8; ++k) acc[i][j][k] += val;
+#endif
+            acc[i][j] += old;
+            coopMatStore(acc[i][j], residual, start, stepSize, ROW);
+        }
+    }
+}

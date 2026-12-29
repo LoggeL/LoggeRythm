@@ -1114,7 +1114,8 @@ class EncodingAndWorkerTests(unittest.TestCase):
                 def flush(self) -> None:
                     pass
 
-            def fake_separate(_path, *, overlap, threads, progress_cb=None):
+            def fake_separate(_path, *, overlap, threads, storage_dir, progress_cb=None):
+                self.assertEqual(storage_dir, tmp_path)
                 if progress_cb:
                     progress_cb(0, 2)
                     progress_cb(1, 2)

@@ -1,0 +1,58 @@
+#version 460
+#include "wave.glsl"
+
+// Expand 256 channels to 1024, taking care of normalization, bias and
+// GELU in the same dispatch. A wave covers 32 tokens and 64 channels.
+#define WAVES 16
+#define ROWS 32
+#define STRIDE 2
+#include "normal.glsl"
+
+layout(binding=3, std430) writeonly buffer Activated { uvec4 h[]; };
+
+// erf-based GELU. The cheaper tanh approximation increased separation error.
+vec2 gelu(vec2 val) {
+    vec2 a = abs(val) * .707106781187;
+    vec2 s = 1. / (1. + .3275911 * a);
+    vec2 e = (((((1.061405429 * s - 1.453152027) * s + 1.421413741) * s
+        - .284496736) * s + .254829592) * s) * exp2(-a * a * 1.442695040889);
+    return val * .5 * (1. + sign(val) * (1. - e));
+}
+
+void main() {
+    uint lane = gl_SubgroupInvocationID;
+    uint row = gl_WorkGroupID.x * ROWS;
+    uint r = lane & 15u, z = lane >> 4u;
+    uint col = gl_SubgroupID * 64;
+    localNorm(row);
+    C acc[2][4];
+    EACH (int i = 0; i < 2; ++i) {
+        EACH (int j = 0; j < 4; ++j) acc[i][j] = C(0.);
+    }
+    for (uint kk = 0; kk < 16; kk += 2) {
+        EACH (int u = 0; u < 2; ++u) {
+            uint offset = (kk + u)*32;
+            B bx[2];
+            EACH (int i = 0; i < 2; ++i) {
+                coopMatLoad(bx[i], xn, (i*256+(kk+u)*16)*STRIDE, STRIDE, COL);
+            }
+            EACH (int j = 0; j < 4; ++j) {
+                A a;
+                coopMatLoad(a, w, pc.ws + col*32 + j*512 + offset, 2, ROW);
+                EACH (int i = 0; i < 2; ++i) acc[i][j] = coopMatMulAdd(a, bx[i], acc[i][j]);
+            }
+        }
+    }
+    uint loc = row/16*2048 + col*2 + r*2 + z;
+    EACH (int i = 0; i < 2; ++i) {
+        EACH (int j = 0; j < 4; ++j) {
+            uvec4 packval;
+            EACH (int t = 0; t < 4; ++t) {
+                uint off = pc.bs + col + j*16 + z*8 + t*2;
+                vec2 pair = vec2(acc[i][j][2*t], acc[i][j][2*t+1]);
+                packval[t] = packHalf2x16(gelu(pair + vec2(bias[off], bias[off+1])));
+            }
+            h[loc+2048*i+32*j] = packval;
+        }
+    }
+}

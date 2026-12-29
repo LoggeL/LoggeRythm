@@ -1,0 +1,80 @@
+#version 460
+#include "wave.glsl"
+
+// FP32 input projection and two mask projections. One register block
+// covers 4 or 8 time steps. Reuse the weights across all those steps.
+#ifdef HIDDEN
+#define ROWS 8
+#else
+#define ROWS 4
+#endif
+layout(local_size_x=32, local_size_y=4) in;
+layout(push_constant) uniform Params { uint T, P; } pc;
+layout(binding=0, std430) readonly buffer InputBlocks { vec4 x[]; };
+layout(binding=1, std430) readonly buffer Weights { vec4 w[]; };
+layout(binding=2, std430) readonly buffer Bias { vec4 bias[]; };
+layout(binding=3, std430) writeonly buffer OutputBlocks { vec4 y[]; };
+layout(binding=4, std430) readonly buffer BandTable { uvec2 bands[]; };
+layout(binding=5, std430) readonly buffer Scales { float scale[]; };
+layout(binding=6, std430) readonly buffer JobTable { uvec4 jobs[]; };
+
+void main() {
+    uint t0 = gl_WorkGroupID.y * (8 * ROWS) + gl_LocalInvocationIndex / 16;
+    uint col = gl_WorkGroupID.x * 16 + gl_LocalInvocationIndex % 16;
+    uint b = gl_WorkGroupID.z;
+    vec4 acc[ROWS];
+    EACH (int i = 0; i < ROWS; ++i) acc[i] = vec4(0.);
+
+#ifdef PROJECT
+    // Residuals have 64 bands so a column can be read in complete tiles.
+    if (b >= 62) {
+        for (uint i = 0; i < ROWS; ++i) y[((t0+i*8)*64 + b)*64 + col] = vec4(0.);
+        return;
+    }
+    uvec2 range = bands[b];
+    uint x0 = t0*1025 + range.x;
+    uint width = range.y;
+    const uint stride = 1025, columns = 64;
+    uint start = range.x*256 + col;
+    vec4 delta = bias[b*64 + col];
+#elif defined(HIDDEN)
+    uint x0 = (b*pc.P + t0)*64;
+    const uint stride = 64, width = 64, columns = 256;
+    uint start = b*65536 + col;
+    vec4 delta = bias[b*256 + col];
+#elif defined(FINISH)
+    // job = {first bin, bin count, offset in the pair of outputs, band}
+    uvec4 job = jobs[b];
+    col += job.z;
+    uint columns = 2*job.y;
+    if (col >= columns) return;
+    const uint stride = 256, width = 256;
+    uint x0 = (job.w*pc.P + t0)*256;
+    uint start = job.x*2048 + col;
+    vec4 delta = bias[job.x*2 + col];
+#else
+#error Missing operation
+#endif
+    for (uint k = 0; k < width; ++k) {
+        uint idx = start + k*4*columns;
+        vec4 w0 = w[idx], w1 = w[idx+columns], w2 = w[idx+2*columns], w3 = w[idx+3*columns];
+        EACH (int i = 0; i < ROWS; ++i) {
+            vec4 row = x[x0 + k + i*8*stride];
+            vec4 tmp = fma(row.xxxx, w0, acc[i]);
+            tmp = fma(row.yyyy, w1, tmp);
+            tmp = fma(row.zzzz, w2, tmp);
+            acc[i] = fma(row.wwww, w3, tmp);
+        }
+    }
+    EACH (int i = 0; i < ROWS; ++i) {
+        uint t = t0 + i*8;
+#ifdef PROJECT
+        y[(t*64 + b)*64 + col] = fma(acc[i], vec4(scale[b*pc.P + t]), delta);
+#elif defined(HIDDEN)
+        vec4 a = acc[i] + delta;
+        y[(b*pc.P + t)*256 + col] = sign(a) * (1.-2./(1.+exp2(abs(a)*2.88539008178)));
+#else
+        y[t*2050 + job.x*2 + col] = acc[i] + delta;
+#endif
+    }
+}

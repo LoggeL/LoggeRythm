@@ -1,0 +1,106 @@
+#version 460
+#include "wave.glsl"
+
+// Online softmax across one complete head, with neither a T x T matrix
+// nor intermediate probabilities in global memory. The frequency head
+// has just two blocks. Time attention shares K and V across two waves.
+#define WAVES 2
+layout(local_size_x=32*WAVES) in;
+layout(binding=0, std430) readonly buffer Queries { uvec4 q[]; };
+layout(binding=1, std430) readonly buffer Keys { uvec4 k[]; };
+layout(binding=2, std430) readonly buffer Values { uvec4 v[]; };
+layout(binding=3, std430) writeonly buffer OutputBlocks { uvec4 o[]; };
+layout(binding=4, std430) readonly buffer Gate { float gate[]; };
+layout(push_constant) uniform Params { uint L, P; } pc;
+
+void main() {
+    const float log2e = 1.4426950408889634;
+    uint lane = gl_SubgroupInvocationID;
+    uint head = gl_WorkGroupID.y;
+    uint t = (gl_WorkGroupID.x * WAVES + gl_SubgroupID) * 16;
+    uint stride = pc.P;
+    uint base = head * stride * 8;
+    uint z = lane / 16u;
+    uint tok = lane & 15u;
+    uint pos = head / 8 * stride + t;
+    uint off = (pos >> 4u) * 1024 + head % 8 * 128 + tok * 2 + z;
+
+    // Each wave owns 16 queries of dimension 64. K is the left operand.
+    // The trained query scale is already folded into the model weights.
+    float maximum = -1.e30, denom = 0.;
+    B query[4];
+    C acc[4];
+    EACH (int d = 0; d < 4; ++d) {
+        coopMatLoad(query[d], q, base + t*8 + d*32, 2, COL);
+        acc[d] = C(0.);
+    }
+    for (uint j = 0; j < pc.L; j += 32) {
+        C score[2];
+        EACH (int h = 0; h < 2; ++h) {
+            score[h] = C(0.);
+            EACH (int d = 0; d < 4; ++d) {
+                A key;
+                coopMatLoad(key, k, base + (j + 16*h)*8 + 32*d, 2, ROW);
+                score[h] = coopMatMulAdd(key, query[d], score[h]);
+            }
+        }
+        // Padding is safe to load, never safe to normalize as real audio.
+        float peak = maximum;
+#ifdef TEMPORAL
+        if (j + 32 > pc.L)
+#endif
+        {
+            EACH (int h = 0; h < 2; ++h) {
+                EACH (int i = 0; i < 8; ++i) {
+                    if (j + 16*h + 2*i + z >= pc.L) score[h][i] = -1.e30;
+                }
+            }
+        }
+        EACH (int h = 0; h < 2; ++h) {
+            EACH (int i = 0; i < 8; ++i) peak = max(peak, score[h][i]);
+        }
+        peak = max(peak, subgroupShuffleXor(peak, 16));
+        float correction = exp2((maximum - peak) * log2e);
+        maximum = peak;
+        denom *= correction;
+        EACH (int d = 0; d < 4; ++d) acc[d] *= correction;
+
+        B prob[2];
+        EACH (int h = 0; h < 2; ++h) {
+            EACH (int i = 0; i < 8; ++i) {
+                float value = exp2((score[h][i] - peak) * log2e);
+                score[h][i] = value;
+                denom += value;
+            }
+            // Even and odd keys are on sibling lanes. Exchange packed
+            // pairs and keep them in the same order as the V transform.
+            EACH (int i = 0; i < 4; ++i) {
+                uint lo = packHalf2x16(vec2(score[h][i*2], score[h][i*2+1]));
+                uint hi = subgroupShuffleXor(lo, 16);
+                f16vec2 evens = unpackFloat2x16(z == 0 ? lo : hi);
+                f16vec2 odds = unpackFloat2x16(z == 0 ? hi : lo);
+                prob[h][2*i] = evens.x;
+                prob[h][2*i+1] = evens.y;
+                prob[h][2*i+8] = odds.x;
+                prob[h][2*i+9] = odds.y;
+            }
+        }
+        EACH (int h = 0; h < 2; ++h) {
+            EACH (int d = 0; d < 4; ++d) {
+                A value;
+                coopMatLoad(value, v, base + (j + 16*h)*8 + 32*d, 2, ROW);
+                acc[d] = coopMatMulAdd(value, prob[h], acc[d]);
+            }
+        }
+    }
+
+    denom += subgroupShuffleXor(denom, 16);
+    float scale = gate[(pos + tok)*8 + head%8] / denom;
+    EACH (int d = 0; d < 4; ++d) {
+        uvec4 packedValue;
+        EACH (int i = 0; i < 4; ++i) {
+            packedValue[i] = packHalf2x16(vec2(acc[d][2*i], acc[d][2*i+1]) * scale);
+        }
+        o[off + 32*d] = packedValue;
+    }
+}

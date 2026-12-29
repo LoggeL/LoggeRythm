@@ -1,0 +1,32 @@
+#version 460
+#include "wave.glsl"
+
+// Cooperative matrix element ownership is implementation dependent.
+// Check every lane of both input fragments and the result against the
+// layout used by linear.comp and attention.comp, with X=[0..255], W=I.
+layout(local_size_x=64) in;
+layout(binding=0, std430) readonly buffer InputBlocks { uvec4 x[]; };
+layout(binding=1, std430) readonly buffer Weights { uvec4 w[]; };
+layout(binding=2, std430) writeonly buffer Probe { uint status[]; };
+
+void main() {
+    A a; B b; C acc = C(0.);
+    coopMatLoad(a, x, 0, 2, ROW);
+    coopMatLoad(b, w, 0, 2, COL);
+    acc = coopMatMulAdd(a, b, acc);
+    uint lane = gl_SubgroupInvocationID;
+    uint r = lane % 16;
+    uint mask = 0;
+    if (a.length() != 16 || b.length() != 16 || acc.length() != 8) {
+        mask = 8;
+    } else {
+        for (uint j = 0; j < 16; ++j) {
+            if (float(a[j]) != float(16*r + j)) mask |= 1;
+            if (float(b[j]) != float(j == r)) mask |= 2;
+        }
+        for (uint i = 0; i < 8; ++i) {
+            if (acc[i] != float(16*(2*i + lane/16) + r)) mask |= 4;
+        }
+    }
+    status[gl_SubgroupID * 32 + lane] = mask;
+}

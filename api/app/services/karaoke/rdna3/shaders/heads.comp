@@ -1,0 +1,91 @@
+#version 460
+#include "wave.glsl"
+
+// Eight waves share the same 16 input tokens. Each wave produces Q, K,
+// and V for one head. The first wave also computes the eight gate values.
+#define WAVES 8
+#define ROWS 16
+#define STRIDE 3
+#include "normal.glsl"
+
+layout(binding=3, std430) writeonly buffer Queries { uvec4 q[]; };
+layout(binding=4, std430) writeonly buffer Keys { uvec4 k[]; };
+layout(binding=5, std430) writeonly buffer Values { uvec4 v[]; };
+layout(binding=6, std430) writeonly buffer Gates { float gate[]; };
+layout(binding=7, std430) readonly buffer Rotations { vec4 trig[]; };
+
+vec2 rotatePair(vec2 xy, vec2 cs) {
+    return fma(xy, cs.xx, vec2(-xy.y, xy.x) * cs.yy);
+}
+
+void main() {
+    uint lane = gl_SubgroupInvocationID, head = gl_SubgroupID;
+    uint row = gl_WorkGroupID.x * 16;
+    uint r = lane & 15u, z = lane >> 4u;
+    localNorm(row);
+    // Each projection spans 512 x 256 half weights, or 16,384 uvec4s.
+    uint w0 = pc.ws + head*2048;
+    C qs[4], ks[4], vs[4];
+    C gates = C(0.);
+    EACH (int j = 0; j < 4; ++j) {
+        qs[j] = C(0.);
+        ks[j] = C(0.);
+        vs[j] = C(0.);
+    }
+    for (uint kk = 0; kk < 16; kk += 2) {
+        EACH (int u = 0; u < 2; ++u) {
+            uint shift = (kk + u)*32;
+            A ax;
+            B bx;
+            coopMatLoad(ax, xn, (kk+u)*16*STRIDE, STRIDE, ROW);
+            // The Wave32 layout test checks that A(row-major) has the
+            // exact register mapping of B(column-major) for the transpose.
+            EACH (int t = 0; t < 16; ++t) bx[t] = ax[t];
+            EACH (int j = 0; j < 4; ++j) {
+                uint idx = w0 + j*512 + shift;
+                A wq, wk;
+                B wv;
+                coopMatLoad(wq, w, idx, 2, ROW);
+                coopMatLoad(wk, w, idx+16384, 2, ROW);
+                coopMatLoad(wv, w, idx+32768, 2, COL);
+                qs[j] = coopMatMulAdd(wq, bx, qs[j]);
+                ks[j] = coopMatMulAdd(wk, bx, ks[j]);
+                vs[j] = coopMatMulAdd(ax, wv, vs[j]);
+            }
+        }
+    }
+
+    if (head == 0) {
+        for (uint kk = 0; kk < 16; ++kk) {
+            A ax;
+            B wg;
+            coopMatLoad(ax, xn, kk*16*STRIDE, STRIDE, ROW);
+            coopMatLoad(wg, w, pc.ws+49152+kk*32, 2, COL);
+            gates = coopMatMulAdd(ax, wg, gates);
+        }
+    }
+    if (head == 0 && r < 8) {
+        float val = bias[pc.bs+r];
+        EACH (int i = 0; i < 8; ++i) {
+            gate[(row+2*i+z)*8+r] = 1. / (1. + exp2((gates[i]+val) * -1.442695040889));
+        }
+    }
+
+    // Fuse rotary embeddings and store in the tile layout of attention.
+    uint length = pc.temporal != 0 ? pc.P : 64u;
+    uint pos = row % length;
+    uint loc = ((row/length*8+head)*length+pos)*8 + r*2 + z;
+    EACH (int j = 0; j < 4; ++j) {
+        uvec4 qpack, kpack, vpack;
+        EACH (int t = 0; t < 4; ++t) {
+            vec4 angle = trig[(pos+r)*16 + j*4 + z*2 + t/2];
+            vec2 cs = (t & 1) == 0 ? angle.xy : angle.zw;
+            qpack[t] = packHalf2x16(rotatePair(vec2(qs[j][t*2], qs[j][t*2+1]), cs));
+            kpack[t] = packHalf2x16(rotatePair(vec2(ks[j][t*2], ks[j][t*2+1]), cs));
+            vpack[t] = packHalf2x16(vec2(vs[j][t*2], vs[j][t*2+1]));
+        }
+        q[loc+j*32] = qpack;
+        k[loc+j*32] = kpack;
+        v[loc+j*32] = vpack;
+    }
+}
