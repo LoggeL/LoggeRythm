@@ -7,6 +7,7 @@ import { cssRgb, posterInks } from "@/lib/poster";
 import {
   INITIAL_VISUALIZER_PREFERENCES,
   VISUALIZER_PREFERENCES_KEY,
+  activeScene,
   validateVisualizerPreferences,
   type VisualizerPreferences,
 } from "@/lib/visualizerScenes";
@@ -31,7 +32,7 @@ function validateNight(value: unknown): boolean {
 export function usePosterPrint(cover: string | undefined) {
   const [storedPreferences, setPreferences] = useLocalJson<VisualizerPreferences>(VISUALIZER_PREFERENCES_KEY, INITIAL_VISUALIZER_PREFERENCES);
   const preferences = validateVisualizerPreferences(storedPreferences);
-  const scene = preferences.enabled && preferences.scene !== "auto" ? preferences.scene : null;
+  const scene = activeScene(preferences);
   const [storedNight, setStoredNight] = useLocalJson<boolean>(NIGHT_KEY, false);
   // The visualizer scenes are light drawn on dark, so they print at night.
   const night = validateNight(storedNight) || scene !== null;
@@ -66,7 +67,7 @@ export function NightToggle({ print }: { print: PosterPrint }) {
   );
 }
 
-/** The chosen visualizer scene behind the poster; nothing for the dot raster. */
+/** The chosen visualizer scene behind the poster, if one is on. */
 export function PosterScene({
   print,
   anchorRef,

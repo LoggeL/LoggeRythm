@@ -66,7 +66,7 @@ const kiosk = await import(
       "@/components/icons": moduleUrl("export const CloseIcon = () => null; export const NextIcon = CloseIcon; export const PauseIcon = CloseIcon; export const PlayIcon = CloseIcon;"),
       "@/components/player/WaveformScrubber": element("export default function Skyline() { return h('div', { 'data-skyline': true }); }"),
       "@/components/player/useTrackTransition": moduleUrl("export const useTrackTransition = () => ({ phase: 'idle' }); export const useLiveTransitionProgress = () => {};"),
-      "@/components/now-playing/RasterSleeve": nothing,
+      "@/components/now-playing/CoverSleeve": nothing,
       "@/components/now-playing/PosterStage": element(
         "export default function PosterStage({ track, unsynced }) { return h('div', { 'data-stage': track.title, 'data-unsynced': unsynced ?? '' }); }",
       ),

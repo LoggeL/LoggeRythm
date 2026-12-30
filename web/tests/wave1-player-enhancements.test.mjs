@@ -314,10 +314,8 @@ test("resolvePlayIdempotencyKey reuses the same key across retries and rotates o
   assert.deepEqual(afterSuccess, { occurrence: "1:101", key: "key-3" });
 });
 
-test("nextCycledVisualizerPreferences cycles off -> auto -> all scenes -> off cleanly", () => {
+test("nextCycledVisualizerPreferences cycles off -> all scenes -> off cleanly", () => {
   let pref = { enabled: false, scene: "auto" };
-  pref = nextCycledVisualizerPreferences(pref);
-  assert.deepEqual(pref, { enabled: true, scene: "auto" });
   for (const scene of SCENE_KEYS) {
     pref = nextCycledVisualizerPreferences(pref);
     assert.deepEqual(pref, { enabled: true, scene });

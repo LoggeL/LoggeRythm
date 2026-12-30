@@ -503,7 +503,7 @@ test("sw.js never answers a CORS cover request with an opaque copy", async () =>
   const cdn = coverCdn();
   const sw = bootServiceWorker({ fetchImpl: cdn.fetchImpl });
 
-  // A thumbnail shows the cover first, then the dot raster reads its pixels.
+  // A thumbnail shows the cover first, then its colours are read from the pixels.
   assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }))).type, "opaque");
   assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "cors" }))).type, "cors");
   assert.deepEqual(cdn.asked, ["no-cors", "cors"]);

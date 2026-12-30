@@ -24,7 +24,7 @@ import PictureInPictureButton from "@/components/player/PictureInPictureButton";
 import ActiveOutputBanner from "@/components/player/ActiveOutputBanner";
 import { useLiveTransitionProgress, useTrackTransition } from "@/components/player/useTrackTransition";
 import type { VisualizerStatus } from "@/components/FullscreenVisualizer";
-import RasterSleeve from "./RasterSleeve";
+import CoverSleeve from "./CoverSleeve";
 import PosterStage from "./PosterStage";
 import PastedPoster from "./PastedPoster";
 import VisualizerControls from "./VisualizerControls";
@@ -82,7 +82,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
   const views = offlineOnly ? VIEWS.filter((key) => key !== "similar") : VIEWS;
   const [signalStatus, setSignalStatus] = useState<VisualizerStatus>("waiting");
   const print = usePosterPrint(track?.cover);
-  const { preferences, scene, night } = print;
+  const { preferences, night } = print;
 
   const idle = useIdleChrome(partyMode);
   const awakeProblem = useScreenAwake(partyMode);
@@ -215,7 +215,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
         >
           <div className={styles.sleeveColumn} data-np-swipe-track>
             <div ref={sleeveRef} className={styles.sleeve}>
-              <RasterSleeve src={offlineOnly ? track.cover : hiResCover(track.cover)} alt={track.album} reacting={preferences.enabled && !scene && isPlaying} />
+              <CoverSleeve src={offlineOnly ? track.cover : hiResCover(track.cover)} alt={track.album} />
               {jam && <JamSticker {...jam} />}
             </div>
           </div>

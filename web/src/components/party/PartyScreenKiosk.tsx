@@ -14,7 +14,7 @@ import Avatar from "@/components/Avatar";
 import { CloseIcon, NextIcon, PauseIcon, PlayIcon } from "@/components/icons";
 import WaveformScrubber from "@/components/player/WaveformScrubber";
 import { useLiveTransitionProgress, useTrackTransition } from "@/components/player/useTrackTransition";
-import RasterSleeve from "@/components/now-playing/RasterSleeve";
+import CoverSleeve from "@/components/now-playing/CoverSleeve";
 import PosterStage from "@/components/now-playing/PosterStage";
 import PosterType from "@/components/now-playing/PosterType";
 import PastedPoster from "@/components/now-playing/PastedPoster";
@@ -171,11 +171,7 @@ export default function PartyScreenKiosk({
             <>
               <div className={styles.sleeveColumn}>
                 <div ref={sleeveRef} className={styles.sleeve}>
-                  <RasterSleeve
-                    src={track.cover ? hiResCover(track.cover) : ""}
-                    alt={track.album}
-                    reacting={playing && print.preferences.enabled && !print.scene}
-                  />
+                  <CoverSleeve src={track.cover ? hiResCover(track.cover) : ""} alt={track.album} />
                   <JamSticker code={party.code} url={shareUrl} />
                 </div>
               </div>

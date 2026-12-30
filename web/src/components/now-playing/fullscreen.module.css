@@ -151,23 +151,6 @@
   /* An outline, because the bass pulse owns this element's box-shadow. */
   outline: clamp(5px, 0.6vw, 22px) solid var(--ink);
 }
-.raster {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 0.7s ease;
-}
-.raster[data-live="true"] { opacity: 1; }
-.sleeveNote {
-  position: absolute;
-  inset: auto 0 0 0;
-  padding: 0.3em 0.7em;
-  background: #0b0a0d;
-  color: #f4f0e6;
-  font-size: 0.8em;
-}
 
 .copy {
   grid-area: copy;
@@ -1111,5 +1094,4 @@ a.title:hover { text-decoration: underline; }
   .verse,
   .actsSkeleton span,
   .reactions p { animation: none; transition: none; }
-  .raster { display: none; }
 }

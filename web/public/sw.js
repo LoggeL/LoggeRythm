@@ -241,8 +241,8 @@ async function cacheFirst(event) {
 async function coverImage(event, url) {
   const req = event.request;
   // The cache matches by URL alone. A downloaded cover may be an opaque copy,
-  // which the browser rejects for a crossOrigin request (dot raster, cover
-  // colours): such a request goes on to the network.
+  // which the browser rejects for a crossOrigin request (cover colours):
+  // such a request goes on to the network.
   const downloaded = await (await caches.open(DOWNLOAD_COVERS)).match(req);
   if (downloaded && (downloaded.type !== "opaque" || req.mode === "no-cors")) return downloaded;
   const browsed = await caches.open(BROWSED_COVERS);

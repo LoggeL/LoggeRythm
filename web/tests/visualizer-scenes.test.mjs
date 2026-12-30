@@ -6,15 +6,17 @@ import { resolveSourceImports } from "./support/resolve.mjs";
 const resolver = resolveSourceImports();
 const scenes = await import("../src/lib/visualizerScenes.ts");
 const { visualizerStrings } = await import("../src/lib/visualizerStrings.ts");
+const { SCENE_RENDERERS } = await import("../src/lib/sceneRenderers.ts");
 const { classifyFeatures, createGenreListener, SCENE_REFERENCES } = await import("../src/lib/genreListener.ts");
 resolver.deregister();
 
 const {
   DEEZER_GENRE_SCENES, GENRE_SCENES, LISTEN_SECONDS, OVERRIDE_STREAK, SCENE_KEYS, SETTLE_SECONDS, UNDECIDED_SCENE,
-  advanceDecision, initialDecision, metadataScene, sceneFingerprint, validateVisualizerPreferences,
+  INITIAL_VISUALIZER_PREFERENCES, activeScene, advanceDecision, initialDecision, metadataScene, sceneFingerprint,
+  toggledVisualizerPreferences, validateVisualizerPreferences,
 } = scenes;
 
-test("stored preferences: older saves mean automatic, legacy mode dropped, junk rejected", () => {
+test("stored preferences: older saves have no scene yet, legacy mode dropped, junk rejected", () => {
   assert.deepEqual(validateVisualizerPreferences({ enabled: true }), { enabled: true, scene: "auto" });
   assert.deepEqual(validateVisualizerPreferences({ enabled: false, mode: "aurora" }), { enabled: false, scene: "auto" });
   assert.deepEqual(validateVisualizerPreferences({ enabled: true, scene: "smoke" }), { enabled: true, scene: "smoke" });
@@ -23,6 +25,38 @@ test("stored preferences: older saves mean automatic, legacy mode dropped, junk 
   assert.throws(() => validateVisualizerPreferences([]), /Objekt/);
   assert.throws(() => validateVisualizerPreferences({ enabled: "yes" }), /Ein\/Aus-Schalter/);
   assert.throws(() => validateVisualizerPreferences({ enabled: true, theme: "x" }), /unbekannte Felder: theme/);
+});
+
+test("only the cover is shown until a scene is switched on", () => {
+  assert.equal(activeScene(INITIAL_VISUALIZER_PREFERENCES), null);
+  // Saved while "auto" still meant the dot raster.
+  assert.equal(activeScene({ enabled: true, scene: "auto" }), null);
+  for (const saved of [INITIAL_VISUALIZER_PREFERENCES, { enabled: true, scene: "auto" }]) {
+    assert.deepEqual(toggledVisualizerPreferences(saved), { enabled: true, scene: SCENE_KEYS[0] }, "the switch always shows something");
+  }
+  const off = toggledVisualizerPreferences({ enabled: true, scene: "smoke" });
+  assert.deepEqual(off, { enabled: false, scene: "smoke" });
+  assert.deepEqual(toggledVisualizerPreferences(off), { enabled: true, scene: "smoke" }, "the last scene comes back");
+});
+
+test("the monolith and step scenes draw no dots, quiet or loud", () => {
+  const view = { width: 900, height: 600, cx: 450, cy: 300, half: 120, corner: 0.05, scale: 1 };
+  const colors = { deep: [10, 10, 20], primary: [120, 80, 200], secondary: [200, 80, 120], light: [240, 240, 250] };
+  for (const key of ["monolith", "steps"]) {
+    for (const level of [0, 0.25, 0.9]) {
+      const calls = [];
+      const ctx = new Proxy({}, { get: (_target, name) => (...args) => calls.push([name, args]), set: () => true });
+      const frame = {
+        bands: new Float32Array(48).fill(level), bass: level, mid: level, treble: level, level, kick: level,
+        kickEdge: false, hitEdge: false, time: 1, beatPosition: 2, tempo: 120, reduced: false,
+      };
+      SCENE_RENDERERS[key](ctx, view, frame, {}, sceneFingerprint("1"), colors, 1 / 30);
+      const names = calls.map(([name]) => name);
+      assert.ok(!names.includes("arc") && !names.includes("ellipse"), `${key} at ${level}`);
+      for (const [name, args] of calls) assert.ok(args.every(Number.isFinite), `${key} at ${level}: ${name}(${args})`);
+      if (level > 0.5) assert.ok(names.includes("roundRect"), `${key} draws when it is loud`);
+    }
+  }
 });
 
 test("Deezer genres map onto genre scenes; the first genre with a scene wins", () => {

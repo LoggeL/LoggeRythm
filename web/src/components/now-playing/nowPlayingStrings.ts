@@ -42,12 +42,6 @@ export const nowPlayingStrings = defineStrings({
     visualizerOn: "Visualizer einschalten",
     visualizerOff: "Visualizer ausschalten",
     visualizerScene: "Visualizer-Szene",
-    dotRaster: "Punktraster",
-    rasterOff: {
-      unreadable: "Raster aus: Cover darf nicht ausgelesen werden",
-      unavailable: "Raster aus: Cover konnte nicht geladen werden",
-    },
-    noCanvas: "Der Browser stellt kein 2D-Canvas bereit.",
   },
   en: {
     fullscreenPlayer: "Fullscreen player",
@@ -89,11 +83,5 @@ export const nowPlayingStrings = defineStrings({
     visualizerOn: "Turn visualizer on",
     visualizerOff: "Turn visualizer off",
     visualizerScene: "Visualizer scene",
-    dotRaster: "Halftone dots",
-    rasterOff: {
-      unreadable: "Dots off: the cover can’t be read",
-      unavailable: "Dots off: couldn’t load the cover",
-    },
-    noCanvas: "The browser provides no 2D canvas.",
   },
 });

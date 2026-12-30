@@ -73,15 +73,6 @@ test("countInDots counts into a line after a real break and never guesses one", 
   assert.equal(poster.countInDots(8, null, 0), null, "no next line");
 });
 
-test("rippleAt travels outwards through the level history", () => {
-  const history = [1, 0, 0, 0];
-  assert.equal(poster.rippleAt(history, 0), 1);
-  assert.equal(poster.rippleAt(history, 1), 0);
-  assert.ok(poster.rippleAt([0, 0, 0, 1], 1) > 0);
-  assert.ok(poster.rippleAt([1, 1, 1, 1], 1) < poster.rippleAt([1, 1, 1, 1], 0), "weaker at the edge");
-  assert.equal(poster.rippleAt([], 0.5), 0);
-});
-
 test("reactionLeftPct places a reaction ID on the same spot of every screen", () => {
   for (const id of ["a1b2c3d4e5f6", "000000000000", "ff99aa11bb22"]) {
     const pct = poster.reactionLeftPct(id);

@@ -44,6 +44,7 @@ export const DEEZER_GENRE_SCENES: Readonly<Record<string, GenreScene>> = {
 
 export interface GenreRef { readonly id: string; readonly name: string }
 
+/** "auto" is what saves from before the first chosen scene hold: only the cover is shown. */
 export type ScenePreference = "auto" | SceneKey;
 
 export function isSceneKey(value: unknown): value is SceneKey {
@@ -54,25 +55,27 @@ export function isSceneKey(value: unknown): value is SceneKey {
 
 export interface VisualizerPreferences {
   enabled: boolean;
-  /** "auto" picks a scene per song (genre + listening); otherwise one fixed scene. */
   scene: ScenePreference;
 }
 export const VISUALIZER_PREFERENCES_KEY = "player:visualizer";
-export const INITIAL_VISUALIZER_PREFERENCES: VisualizerPreferences = { enabled: true, scene: "auto" };
-export const VISUALIZER_SCENE_CYCLE: readonly ScenePreference[] = ["auto", ...SCENE_KEYS];
+export const INITIAL_VISUALIZER_PREFERENCES: VisualizerPreferences = { enabled: false, scene: "auto" };
 
-/**
- * Advance the persisted visualizer preference through:
- *   off -> auto -> laser -> ... -> aura -> off
- */
+/** The scene that runs behind the poster, or null when only the cover is shown. */
+export function activeScene({ enabled, scene }: VisualizerPreferences): SceneKey | null {
+  return enabled && scene !== "auto" ? scene : null;
+}
+
+/** Off keeps the scene for the next time; on without one starts with the first. */
+export function toggledVisualizerPreferences(current: VisualizerPreferences): VisualizerPreferences {
+  if (activeScene(current)) return { ...current, enabled: false };
+  return { enabled: true, scene: current.scene === "auto" ? SCENE_KEYS[0] : current.scene };
+}
+
+/** Advance the persisted visualizer preference: off -> laser -> ... -> aura -> off. */
 export function nextCycledVisualizerPreferences(current: VisualizerPreferences): VisualizerPreferences {
-  if (!current.enabled) return { enabled: true, scene: "auto" };
-  const idx = VISUALIZER_SCENE_CYCLE.indexOf(current.scene);
-  const nextIdx = idx + 1;
-  if (nextIdx >= VISUALIZER_SCENE_CYCLE.length) {
-    return { enabled: false, scene: "auto" };
-  }
-  return { enabled: true, scene: VISUALIZER_SCENE_CYCLE[nextIdx] };
+  const scene = activeScene(current);
+  const next = scene ? SCENE_KEYS.indexOf(scene) + 1 : 0;
+  return next < SCENE_KEYS.length ? { enabled: true, scene: SCENE_KEYS[next] } : { enabled: false, scene: "auto" };
 }
 
 /** `mode` is the scene choice of the retired three-scene visualizer; it is dropped. */

@@ -155,24 +155,19 @@ const laser: SceneRenderer = (ctx, view, frame, state, fp, colors, dt) => {
   ctx.globalCompositeOperation = "source-over";
 };
 
-/** Hip-Hop: the cover is the speaker cone; halftone dots radiate with the bass. */
+/** Hip-Hop: the cover is the speaker cone; rings run out from it and swell with the bass. */
 const monolith: SceneRenderer = (ctx, view, frame, _state, fp, colors) => {
   clear(ctx, view);
   const { cx, cy, half } = view;
-  const step = Math.max(9 * view.scale, half / (6.5 * fp.density));
-  ctx.fillStyle = rgba(colors.primary, 0.6);
-  ctx.beginPath();
-  for (let y = step / 2; y < view.height; y += step) {
-    for (let x = step / 2; x < view.width; x += step) {
-      const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
-      if (dx < half && dy < half) continue;
-      const outside = Math.max(0, Math.hypot(Math.max(0, dx - half), Math.max(0, dy - half)) / (half * 3.2));
-      const v = band(frame, outside * BAND_COUNT) * (1 - Math.min(0.7, outside * 0.6)) + frame.bass * 0.45 * Math.max(0, 1 - outside * 2);
-      const r = step * 0.4 * Math.min(1, v);
-      if (r > 0.6 * view.scale) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); }
-    }
+  const gap = Math.max(16 * view.scale, half / (4 * fp.density));
+  const reach = Math.hypot(Math.max(cx, view.width - cx), Math.max(cy, view.height - cy)) - half;
+  for (let grow = half * 0.5; grow < reach; grow += gap) {
+    const outside = grow / (half * 3.2);
+    const v = Math.min(1, band(frame, outside * BAND_COUNT) * (1 - Math.min(0.7, outside * 0.6)) + frame.bass * 0.45 * Math.max(0, 1 - outside * 2));
+    ctx.strokeStyle = rgba(colors.primary, 0.08 + 0.5 * v);
+    ctx.lineWidth = Math.max(view.scale, gap * 0.55 * v);
+    ctx.beginPath(); artworkOutline(ctx, view, grow + gap * 0.4 * frame.kick); ctx.stroke();
   }
-  ctx.fill();
   ctx.strokeStyle = rgba(mix(colors.secondary, colors.deep, 0.3), 0.55);
   ctx.lineWidth = half * 0.05 * (1 + frame.kick * 0.5);
   ctx.beginPath(); artworkOutline(ctx, view, half * 0.045); ctx.stroke();
@@ -393,7 +388,7 @@ const aurora: SceneRenderer = (ctx, view, frame, state, fp, colors) => {
   ctx.globalCompositeOperation = "source-over";
 };
 
-/** Undecided / brand: the logo's step grid continues around the cover and plays along. */
+/** Brand: the logo's step grid continues around the cover; only the steps that sound light up. */
 const steps: SceneRenderer = (ctx, view, frame, state, _fp, colors) => {
   clear(ctx, view);
   const { width, height, cx, cy, half } = view;
@@ -426,13 +421,9 @@ const steps: SceneRenderer = (ctx, view, frame, state, _fp, colors) => {
       const y = originY + row * pitch;
       if (x + cell > cx - half && x < cx + half && y + cell > cy - half && y < cy + half) continue;
       const v = levels ? levels[r] : 0;
-      if (v > 0.32) {
-        ctx.fillStyle = c === play ? rgba(colors.light, 1) : rgba(colors.primary, 0.25 + 0.6 * v);
-        ctx.beginPath(); ctx.roundRect(x, y, cell, cell, cell * 0.28); ctx.fill();
-      } else {
-        ctx.fillStyle = rgba(colors.primary, c === play ? 0.45 : 0.18);
-        ctx.beginPath(); ctx.arc(x + cell / 2, y + cell / 2, cell * 0.17, 0, TAU); ctx.fill();
-      }
+      if (v <= 0.32) continue;
+      ctx.fillStyle = c === play ? rgba(colors.light, 1) : rgba(colors.primary, 0.25 + 0.6 * v);
+      ctx.beginPath(); ctx.roundRect(x, y, cell, cell, cell * 0.28); ctx.fill();
     }
   }
 };

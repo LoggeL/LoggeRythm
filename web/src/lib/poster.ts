@@ -192,19 +192,6 @@ export function countInDots(currentTime: number, nextStart: number | null, sungU
   return COUNT_IN_SEC + 1 - Math.ceil(remaining);
 }
 
-/* ---------------------------------------------------------------- raster -- */
-
-/**
- * Strength of the bass ripple at `distance` (0 centre … 1 corner). `history`
- * holds the latest levels, newest first; the wave travels outwards through it.
- */
-export function rippleAt(history: readonly number[], distance: number): number {
-  if (!history.length) return 0;
-  const clamped = Math.max(0, Math.min(1, distance));
-  const level = history[Math.min(history.length - 1, Math.round(clamped * (history.length - 1)))];
-  return level * (1 - clamped * 0.45);
-}
-
 /** Deterministic horizontal position in [14%, 85%] derived from a reaction ID. */
 export function reactionLeftPct(reactionId: string): number {
   let hash = 0;
