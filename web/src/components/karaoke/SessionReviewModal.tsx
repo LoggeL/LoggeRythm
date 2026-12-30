@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Track } from "@/types";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
+import { formatNumber } from "@/lib/i18n";
+import { audioStrings } from "@/lib/karaoke/audioStrings";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import type { KaraokeScoreSnapshot } from "@/lib/karaoke/scoring";
 import {
@@ -26,6 +29,7 @@ import {
   QualityHighIcon,
   VolumeIcon,
 } from "@/components/icons";
+import { sessionReviewStrings } from "./sessionReviewStrings";
 import styles from "./karaoke.module.css";
 
 export type ReviewPlaybackMode = ReviewMixMode;
@@ -49,48 +53,17 @@ export interface SessionReviewModalProps {
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
-const REVIEW_MODES: readonly {
-  id: ReviewPlaybackMode;
-  label: string;
-  hint: string;
-}[] = [
-  {
-    id: "mic_only",
-    label: "Nur deine Stimme",
-    hint: "Die Aufnahme, wie sie vom Mikrofon kam. So hörst du Rauschen und Aussetzer am besten.",
-  },
-  {
-    id: "mic_inst",
-    label: "Mit Begleitung",
-    hint: "Deine Stimme zusammen mit der Begleitung.",
-  },
-  {
-    id: "mic_orig",
-    label: "Mit Original",
-    hint: "Beide Stimmen zugleich, um Einsätze und Tonhöhe zu vergleichen.",
-  },
-  {
-    id: "orig_only",
-    label: "Nur Original",
-    hint: "Der Gesang des Originals ohne Begleitung.",
-  },
-];
+const REVIEW_MODES: readonly ReviewPlaybackMode[] = ["mic_only", "mic_inst", "mic_orig", "orig_only"];
 
 const GAIN_TC_SEC = 0.015;
 const START_LOOKAHEAD_SEC = 0.02;
 
-function healthBadgeMeta(health: MicHealthStatus): { label: string; tone: "good" | "warn" | "bad" } {
-  switch (health) {
-    case "gut":
-      return { label: "Gut", tone: "good" };
-    case "leise":
-      return { label: "Zu leise", tone: "warn" };
-    case "verrauscht":
-      return { label: "Verrauscht", tone: "bad" };
-    case "uebersteuert":
-      return { label: "Übersteuert", tone: "bad" };
-  }
-}
+const HEALTH_TONES: Record<MicHealthStatus, "good" | "warn" | "bad"> = {
+  gut: "good",
+  leise: "warn",
+  verrauscht: "bad",
+  uebersteuert: "bad",
+};
 
 function slugifyFilename(input: string): string {
   const cleaned = input
@@ -100,7 +73,7 @@ function slugifyFilename(input: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
-  return cleaned || "aufnahme";
+  return cleaned || sessionReviewStrings.fileNames.untitled;
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -119,21 +92,8 @@ function formatSignedMs(ms: number): string {
 }
 
 function formatSignedBias(st: number): string {
-  if (Math.abs(st) < 0.15) return "Zentriert";
-  return `${st > 0 ? "+" : ""}${st.toFixed(1)} st (${st > 0 ? "zu hoch" : "zu tief"})`;
-}
-
-function modeFileSuffix(mode: ReviewPlaybackMode): string {
-  switch (mode) {
-    case "mic_only":
-      return "mikro";
-    case "mic_inst":
-      return "du-instrumental";
-    case "mic_orig":
-      return "du-original";
-    case "orig_only":
-      return "original-vocals";
-  }
+  if (Math.abs(st) < 0.15) return sessionReviewStrings.centered;
+  return sessionReviewStrings.offset(`${st > 0 ? "+" : ""}${st.toFixed(1)}`, st > 0);
 }
 
 export default function SessionReviewModal({
@@ -152,6 +112,7 @@ export default function SessionReviewModal({
   onAudioExport,
   onClose,
 }: SessionReviewModalProps) {
+  const s = useStrings(sessionReviewStrings);
   const cardRef = useRef<HTMLDivElement>(null);
   useDialogFocus(true, cardRef, onClose);
 
@@ -232,7 +193,7 @@ export default function SessionReviewModal({
     if (!ctxRef.current) {
       const Ctor = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
       if (!Ctor) {
-        throw new Error("Web Audio API ist in diesem Browser nicht verfügbar.");
+        throw new Error(audioStrings.webAudioUnavailable);
       }
       const ctx = new Ctor();
       const micGain = ctx.createGain();
@@ -407,7 +368,7 @@ export default function SessionReviewModal({
       playingRef.current = false;
       setPlaying(false);
       setAudioError(
-        cause instanceof Error ? cause.message : "Wiedergabe der Aufnahme fehlgeschlagen.",
+        cause instanceof Error ? cause.message : sessionReviewStrings.playFailed,
       );
     }
   }, [ensureReviewGraph, getCurrentPos, startAtOffset, stopSources]);
@@ -449,7 +410,7 @@ export default function SessionReviewModal({
       sampleRate: recording.sampleRate,
     };
     const wav = encodeMonoWav(source.samples, source.sampleRate);
-    triggerDownload(wav, `karaoke-${slugifyFilename(track.title)}-mikrofon.wav`);
+    triggerDownload(wav, `karaoke-${slugifyFilename(track.title)}-${sessionReviewStrings.fileNames.mic}.wav`);
     onAudioExport();
   }, [exportSamples, recording, track.title, onAudioExport]);
 
@@ -463,7 +424,7 @@ export default function SessionReviewModal({
     });
     triggerDownload(
       wav,
-      `karaoke-${slugifyFilename(track.title)}-mix-${modeFileSuffix(mode)}.wav`,
+      `karaoke-${slugifyFilename(track.title)}-mix-${sessionReviewStrings.fileNames.mix[mode]}.wav`,
     );
     if (mode !== "orig_only") onAudioExport();
   }, [buffers, latencyOffsetMs, mode, recording, totalDuration, track.title, vocalVol, onAudioExport]);
@@ -485,7 +446,7 @@ export default function SessionReviewModal({
     const blob = new Blob([JSON.stringify(report, null, 2)], {
       type: "application/json",
     });
-    triggerDownload(blob, `karaoke-${slugifyFilename(track.title)}-diagnose.json`);
+    triggerDownload(blob, `karaoke-${slugifyFilename(track.title)}-${sessionReviewStrings.fileNames.diagnostics}.json`);
   }, [
     diagnostics,
     headphoneMode,
@@ -498,8 +459,6 @@ export default function SessionReviewModal({
     track,
   ]);
 
-  const healthMeta = healthBadgeMeta(diagnostics.micHealth);
-  const activeModeMeta = REVIEW_MODES.find((m) => m.id === mode) ?? REVIEW_MODES[0];
   const recordedStartPct = Math.max(0, Math.min(100, (recording.firstRecordedSec / totalDuration) * 100));
   const recordedWidthPct = Math.max(
     1,
@@ -510,7 +469,7 @@ export default function SessionReviewModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Aufnahme anhören und auswerten"
+      aria-label={s.title}
       className={styles.reviewOverlay}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -525,11 +484,11 @@ export default function SessionReviewModal({
             </h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <span className={styles.metaPill}>
-                {recording.recordedSec.toFixed(1)} s aufgenommen · {Math.round(recording.sampleRate / 100) / 10} kHz
+                {s.recorded(recording.recordedSec.toFixed(1), Math.round(recording.sampleRate / 100) / 10)}
               </span>
               <span className={styles.metaPill}>
                 <QualityHighIcon width={11} height={11} aria-hidden="true" />
-                {headphoneMode ? "Mit Kopfhörern" : "Über Lautsprecher"}
+                {headphoneMode ? s.withHeadphones : s.withSpeakers}
               </span>
             </div>
           </div>
@@ -538,7 +497,7 @@ export default function SessionReviewModal({
             data-dialog-autofocus
             type="button"
             onClick={onClose}
-            aria-label="Diagnose schließen"
+            aria-label={s.closeDiagnostics}
             className={styles.drawerIconBtn}
           >
             <CloseIcon width={16} height={16} />
@@ -546,28 +505,28 @@ export default function SessionReviewModal({
         </div>
 
         {/* Synchronized 4-Mode A/B Player */}
-        <section className={styles.reviewPlayerBox} aria-label="Synchronisierter A/B-Wiedergabe-Player">
-          <div className={styles.reviewModeGrid} role="radiogroup" aria-label="Abhörmodus">
-            {REVIEW_MODES.map((item) => {
-              const disabled = !buffers && item.id !== "mic_only";
-              const active = mode === item.id;
+        <section className={styles.reviewPlayerBox} aria-label={s.player}>
+          <div className={styles.reviewModeGrid} role="radiogroup" aria-label={s.modeGroup}>
+            {REVIEW_MODES.map((id) => {
+              const disabled = !buffers && id !== "mic_only";
+              const active = mode === id;
               return (
                 <button
-                  key={item.id}
+                  key={id}
                   type="button"
                   role="radio"
                   aria-checked={active}
                   disabled={disabled}
-                  onClick={() => setMode(item.id)}
+                  onClick={() => setMode(id)}
                   className={styles.reviewModeBtn}
                 >
-                  {item.label}
+                  {s.modes[id].label}
                 </button>
               );
             })}
           </div>
 
-          <p className="text-xs leading-relaxed text-muted">{activeModeMeta.hint}</p>
+          <p className="text-xs leading-relaxed text-muted">{s.modes[mode].hint}</p>
 
           {audioError && (
             <div role="alert" className={styles.inlineAlert}>
@@ -579,7 +538,7 @@ export default function SessionReviewModal({
             <button
               type="button"
               onClick={() => void handleTogglePlay()}
-              aria-label={playing ? "Aufnahme pausieren" : "Aufnahme abspielen"}
+              aria-label={playing ? s.pause : s.play}
               className={styles.playBtn}
             >
               {playing ? <PauseIcon width={19} height={19} /> : <PlayIcon width={19} height={19} />}
@@ -595,7 +554,7 @@ export default function SessionReviewModal({
                     <div
                       className={styles.reviewRecordedRange}
                       style={{ left: `${recordedStartPct}%`, width: `${recordedWidthPct}%` }}
-                      title="Aufgenommener Bereich"
+                      title={s.recordedRange}
                     />
                     <div ref={scrubberFillRef} className={styles.scrubberFill} />
                   </div>
@@ -606,7 +565,7 @@ export default function SessionReviewModal({
                     max={totalDuration}
                     step={0.05}
                     defaultValue={initialStartPos}
-                    aria-label="Aufnahme-Position"
+                    aria-label={s.position}
                     onChange={(e) => handleSeek(Number(e.target.value))}
                     className={styles.scrubberInput}
                   />
@@ -620,7 +579,7 @@ export default function SessionReviewModal({
             <div className={styles.volumeBlock}>
               <VolumeIcon width={15} height={15} className="text-muted" aria-hidden="true" />
               <label htmlFor="review-vocal-vol" className={styles.presetLabel}>
-                Deine Stimme
+                {s.yourVoice}
               </label>
               <input
                 id="review-vocal-vol"
@@ -643,12 +602,10 @@ export default function SessionReviewModal({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="font-mono text-xs font-extrabold uppercase tracking-[0.1em] text-danger">
-                  Aussetzer im Mikrofonton ({diagnostics.gateCliffCount} Abbrüche ·{" "}
-                  {diagnostics.gateCliffsPerMinute.toFixed(1)}/Min)
+                  {s.dropouts.title(diagnostics.gateCliffCount, diagnostics.gateCliffsPerMinute.toFixed(1))}
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-foreground/90">
-                  Die Echo-Unterdrückung schaltet das Mikrofon mitten in gehaltenen Tönen kurz stumm. Dadurch
-                  werden falsche Tonsprünge erkannt.
+                  {s.dropouts.body}
                 </p>
               </div>
               {!headphoneMode && onEnableHeadphoneMode ? (
@@ -658,26 +615,27 @@ export default function SessionReviewModal({
                   className={styles.gateCliffActionBtn}
                 >
                   <QualityHighIcon width={14} height={14} aria-hidden="true" />
-                  Kopfhörer-Modus aktivieren
+                  {s.dropouts.enableHeadphones}
                 </button>
               ) : headphoneMode ? (
                 <span className={styles.diagBadge} data-tone="good">
                   <CheckIcon width={12} height={12} className="mr-1" />
-                  Kopfhörer-Modus aktiv
+                  {s.dropouts.headphonesOn}
                 </span>
               ) : null}
             </div>
             <ul className="mt-2 flex flex-col gap-1 text-[11.5px] leading-relaxed text-muted">
               <li>
-                <strong className="text-foreground">macOS Menüleiste:</strong> Oranges Mikrofon-Symbol
-                oben rechts öffnen und Mikrofonmodus auf{" "}
-                <strong className="text-foreground">„Standard“</strong> (nicht{" "}
-                <em>„Stimmisolation“</em>) stellen.
+                <strong className="text-foreground">{s.dropouts.mac}</strong>
+                {s.dropouts.macBefore}
+                <strong className="text-foreground">{s.dropouts.macStandard}</strong>
+                {s.dropouts.macBetween}
+                <em>{s.dropouts.macIsolation}</em>
+                {s.dropouts.macAfter}
               </li>
               <li>
-                <strong className="text-foreground">Headset / System:</strong> KI-Rauschunterdrückung
-                oder automatisches Noise-Gate in der Headset-Software bzw. im Betriebssystem
-                deaktivieren.
+                <strong className="text-foreground">{s.dropouts.headset}</strong>
+                {s.dropouts.headsetAdvice}
               </li>
             </ul>
           </div>
@@ -688,27 +646,29 @@ export default function SessionReviewModal({
           {/* Card 1: Microphone Quality */}
           <article className={styles.diagCard}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className={styles.popoverLabel}>Mikrofon-Qualität</h3>
-              <span className={styles.diagBadge} data-tone={healthMeta.tone}>
-                {healthMeta.label}
+              <h3 className={styles.popoverLabel}>{s.micQuality}</h3>
+              <span className={styles.diagBadge} data-tone={HEALTH_TONES[diagnostics.micHealth]}>
+                {s.health[diagnostics.micHealth]}
               </span>
             </div>
             <p className="text-xs leading-relaxed text-foreground/90">{diagnostics.micSummary}</p>
             <dl className={styles.diagMetrics}>
               <div>
-                <dt>Peak</dt>
+                <dt>{s.peak}</dt>
+                {/* i18n-ignore: unit */}
                 <dd>{diagnostics.peakDbfs.toFixed(1)} dBFS</dd>
               </div>
               <div>
-                <dt>Stimm-Pegel</dt>
+                <dt>{s.voiceLevel}</dt>
+                {/* i18n-ignore: unit */}
                 <dd>{diagnostics.rmsDbfs.toFixed(1)} dBFS</dd>
               </div>
               <div>
-                <dt>Rauschabstand</dt>
+                <dt>{s.noiseDistance}</dt>
                 <dd>{diagnostics.snrDb.toFixed(1)} dB</dd>
               </div>
               <div>
-                <dt>Clipping</dt>
+                <dt>{s.clipping}</dt>
                 <dd style={diagnostics.clippingPercent >= 0.25 ? { color: "#ff7a6b" } : undefined}>
                   {diagnostics.clippingPercent.toFixed(2)}%
                 </dd>
@@ -719,41 +679,42 @@ export default function SessionReviewModal({
           {/* Card 2: Pitch Stability */}
           <article className={styles.diagCard}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className={styles.popoverLabel}>Tonhöhe</h3>
+              <h3 className={styles.popoverLabel}>{s.pitch}</h3>
               <span className={styles.diagBadge} data-tone={diagnostics.largeJumpCount <= 4 ? "good" : diagnostics.largeJumpCount <= 10 ? "warn" : "bad"}>
-                {scoreSnapshot.score.toLocaleString("de-DE")} Punkte · {Math.round(scoreSnapshot.accuracy * 100)}%
+                {s.score(formatNumber(scoreSnapshot.score), Math.round(scoreSnapshot.accuracy * 100))}
               </span>
             </div>
             <dl className={styles.diagMetrics}>
               <div>
-                <dt>Median-Drift</dt>
+                <dt>{s.medianDrift}</dt>
+                {/* i18n-ignore: unit (semitones) */}
                 <dd>{diagnostics.medianJumpSt.toFixed(2)} st</dd>
               </div>
               <div>
-                <dt>Sprünge &gt;7 st</dt>
+                <dt>{s.jumps}</dt>
                 <dd style={diagnostics.largeJumpCount >= 8 ? { color: "#ff7a6b" } : undefined}>
                   {diagnostics.largeJumpCount}
                 </dd>
               </div>
               <div>
-                <dt>Tonhöhen-Versatz</dt>
+                <dt>{s.pitchOffset}</dt>
                 <dd>{formatSignedBias(diagnostics.meanSignedErrorSt)}</dd>
               </div>
               <div>
-                <dt>Oktav-Spanne</dt>
-                <dd>{diagnostics.octaveSpread.toFixed(2)} Okt.</dd>
+                <dt>{s.octaveSpread}</dt>
+                <dd>{s.octaves(diagnostics.octaveSpread.toFixed(2))}</dd>
               </div>
               {scoreSnapshot.totalRapNotes > 0 && (
                 <>
                   <div>
-                    <dt>Gesang (Melodie)</dt>
+                    <dt>{s.melody}</dt>
                     <dd>
                       {scoreSnapshot.melodicNotesHit}/{scoreSnapshot.totalMelodicNotes} (
                       {Math.round(scoreSnapshot.melodicAccuracy * 100)}%)
                     </dd>
                   </div>
                   <div>
-                    <dt>Rap (Rhythmus)</dt>
+                    <dt>{s.rap}</dt>
                     <dd style={{ color: "#7dd3fc" }}>
                       {scoreSnapshot.rapNotesHit}/{scoreSnapshot.totalRapNotes} (
                       {Math.round(scoreSnapshot.rapAccuracy * 100)}%)
@@ -767,21 +728,21 @@ export default function SessionReviewModal({
           {/* Card 3: Latency / Timing Offset */}
           <article className={styles.diagCard}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className={styles.popoverLabel}>Verzögerung</h3>
+              <h3 className={styles.popoverLabel}>{s.latency}</h3>
               <span
                 className={styles.diagBadge}
                 data-tone={diagnostics.offsetConfidence >= 0.5 ? "good" : diagnostics.offsetConfidence >= 0.35 ? "warn" : "bad"}
               >
-                Konfidenz {Math.round(diagnostics.offsetConfidence * 100)}%
+                {s.confidence(Math.round(diagnostics.offsetConfidence * 100))}
               </span>
             </div>
             <dl className={styles.diagMetrics}>
               <div>
-                <dt>Aktuell</dt>
+                <dt>{s.current}</dt>
                 <dd>{formatSignedMs(latencyOffsetMs)}</dd>
               </div>
               <div>
-                <dt>Geschätzt</dt>
+                <dt>{s.estimated}</dt>
                 <dd className="text-accent">
                   {canApplyOffset ? formatSignedMs(recommendedOffsetMs) : "—"}
                 </dd>
@@ -798,15 +759,15 @@ export default function SessionReviewModal({
                 {offsetAlreadyApplied ? (
                   <>
                     <CheckIcon width={14} height={14} />
-                    Offset ({formatSignedMs(recommendedOffsetMs)}) aktiv
+                    {s.offsetApplied(formatSignedMs(recommendedOffsetMs))}
                   </>
                 ) : (
-                  <>Latenz-Offset ({formatSignedMs(recommendedOffsetMs)}) übernehmen</>
+                  s.applyOffset(formatSignedMs(recommendedOffsetMs))
                 )}
               </button>
             ) : (
               <p className="text-[11px] leading-relaxed text-muted">
-                Für eine verlässliche Latenz-Schätzung bitte mindestens 1–2 Zeilen hörbar im Takt singen.
+                {s.latencyUnknown}
               </p>
             )}
           </article>
@@ -815,7 +776,7 @@ export default function SessionReviewModal({
         {/* Recommendations */}
         {diagnostics.recommendations.length > 0 && (
           <div className={styles.diagTips}>
-            <span className={styles.popoverLabel}>Empfehlungen</span>
+            <span className={styles.popoverLabel}>{s.recommendations}</span>
             <ul className="mt-1.5 flex flex-col gap-1 text-xs leading-relaxed text-foreground/90">
               {diagnostics.recommendations.map((tip) => (
                 <li key={tip} className="flex items-start gap-2">
@@ -836,17 +797,17 @@ export default function SessionReviewModal({
               className="action-secondary min-h-9 gap-1.5 px-3.5 text-xs"
             >
               <DownloadIcon width={14} height={14} />
-              Mikrofon (.wav)
+              {s.downloadMic}
             </button>
             <button
               type="button"
               onClick={handleDownloadMixWav}
               disabled={!buffers && mode !== "mic_only"}
-              title={`Exportiert den aktuellen A/B-Mix (${activeModeMeta.label}) mit Latenz-Ausgleich als Stereo-WAV`}
+              title={s.downloadMixTitle(s.modes[mode].label)}
               className="action-secondary min-h-9 gap-1.5 px-3.5 text-xs"
             >
               <DownloadIcon width={14} height={14} />
-              Mix (.wav)
+              {s.downloadMix}
             </button>
             <button
               type="button"
@@ -854,7 +815,7 @@ export default function SessionReviewModal({
               className="action-secondary min-h-9 gap-1.5 px-3.5 text-xs"
             >
               <DownloadIcon width={14} height={14} />
-              Diagnose (.json)
+              {s.downloadDiagnostics}
             </button>
           </div>
 
@@ -863,7 +824,7 @@ export default function SessionReviewModal({
             onClick={onClose}
             className="action-secondary min-h-9 px-4 text-xs"
           >
-            Schließen
+            {s.close}
           </button>
         </div>
       </div>

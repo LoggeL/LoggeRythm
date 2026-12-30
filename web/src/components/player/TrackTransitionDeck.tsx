@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import type { Track } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
 import { NAV_FORWARD } from "@/lib/morph";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import ArtistLinks from "@/components/ArtistLinks";
@@ -12,6 +13,7 @@ import EqualizerBars from "@/components/EqualizerBars";
 import LikeButton from "@/components/LikeButton";
 import TrackContext from "@/components/TrackContext";
 import { ExpandIcon } from "@/components/icons";
+import { playerStrings } from "./playerStrings";
 import {
   formatTransitionRemaining,
   transitionKindLabel,
@@ -48,6 +50,7 @@ export function DesktopTransitionDeck({
   onOpenNowPlaying: () => void;
   qualityBadge?: ReactNode;
 }) {
+  const strings = useStrings(playerStrings);
   const rootRef = useRef<HTMLDivElement>(null);
   useLiveTransitionProgress(rootRef, display);
 
@@ -69,8 +72,8 @@ export function DesktopTransitionDeck({
         <button
           type="button"
           onClick={onOpenNowPlaying}
-          aria-label={`Übergang von ${display.outgoing.title} zu ${display.incoming.title}: Jetzt läuft öffnen`}
-          title="Jetzt läuft öffnen (F)"
+          aria-label={strings.transitionOpen(display.outgoing.title, display.incoming.title)}
+          title={strings.openNowPlayingHint}
           className="group/cover relative flex shrink-0 items-center rounded-[var(--radius-art)] text-left"
         >
           <span
@@ -200,6 +203,7 @@ export function MobileTransitionSummary({
   display: VisibleTransitionDisplay;
   onOpenNowPlaying: () => void;
 }) {
+  const strings = useStrings(playerStrings);
   const rootRef = useRef<HTMLButtonElement>(null);
   useLiveTransitionProgress(rootRef, display);
 
@@ -214,7 +218,7 @@ export function MobileTransitionSummary({
       data-transition-kind={display.kind}
       data-transition-id={display.id}
       style={{ "--transition-p": progress.toFixed(4) } as CSSProperties}
-      aria-label={`Übergang von ${display.outgoing.title} zu ${display.incoming.title}: Jetzt läuft öffnen`}
+      aria-label={strings.transitionOpen(display.outgoing.title, display.incoming.title)}
       className="track-transition-mini flex min-w-0 flex-1 items-center gap-2.5 text-left"
     >
       <span className="relative flex shrink-0 items-center">

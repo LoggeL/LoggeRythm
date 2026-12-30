@@ -8,6 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "LoggeRythm",
     short_name: "LoggeRythm",
+    // i18n-ignore: the manifest is the same for every visitor
     description: "LoggeRythm – dein privater Musikstream.",
     start_url: "/",
     display: "standalone",

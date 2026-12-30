@@ -31,7 +31,7 @@ export function vernissageRect(env: PaintEnv): Rect {
   const { A, u } = env;
   const min = Math.min(A.w, A.h);
   const side = Math.min(min, (min - 100 * u) / (2 * 0.46 * 1.03));
-  if (side <= 0) throw new Error(`Hörjahr: Die Vernissage hat kein Platz für die Spirale (${Math.round(min / u)}u).`);
+  if (side <= 0) throw new Error(`Exhibition: vernissage has no room for the spiral (${Math.round(min / u)}u).`);
   return { x: A.x + (A.w - side) / 2, y: A.y + (A.h - side) / 2, w: side, h: side };
 }
 

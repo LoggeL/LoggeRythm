@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Modal from "@/components/Modal";
 import { CloseIcon, RepeatIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
 import { selectRange, type PracticePhrase, type PracticeRange } from "@/lib/karaoke/practice";
 import type { PracticeView } from "@/lib/karaoke/practiceSession";
+import { practiceStrings } from "./practiceStrings";
 import styles from "./practice.module.css";
 
 export function PracticePicker({ phrases, initial, onStart, onClose }: {
@@ -14,6 +16,7 @@ export function PracticePicker({ phrases, initial, onStart, onClose }: {
   onStart: (range: PracticeRange, demonstrate: boolean) => void;
   onClose: () => void;
 }) {
+  const s = useStrings(practiceStrings);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [choosingEnd, setChoosingEnd] = useState(false);
@@ -26,29 +29,29 @@ export function PracticePicker({ phrases, initial, onStart, onClose }: {
   }, []);
 
   return (
-    <Modal open onClose={onClose} size="lg" title="Abschnitt üben"
-      description="Wähle die erste und letzte Zeile. Nach dem Einzählen wiederholt sich der Abschnitt. Deine Aufnahme und dein Songergebnis bleiben erhalten."
+    <Modal open onClose={onClose} size="lg" title={s.title}
+      description={s.description}
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-muted" role="status">
-            <strong className="block text-foreground">{count === 1 ? "1 Zeile" : `${count} Zeilen`}</strong>
-            <span className="font-mono text-xs">{formatTime(range.start)} bis {formatTime(range.end)}</span>
+            <strong className="block text-foreground">{s.lineCount(count)}</strong>
+            <span className="font-mono text-xs">{s.range(formatTime(range.start), formatTime(range.end))}</span>
           </div>
           <button type="button" className="action-primary min-h-11 px-5" onClick={() => onStart(range, demonstrate)}>
-            <RepeatIcon width={16} height={16} /> Übung starten
+            <RepeatIcon width={16} height={16} /> {s.start}
           </button>
         </div>
       }>
       <fieldset className={styles.pick}>
-        <legend className="sr-only">Übungsbereich</legend>
+        <legend className="sr-only">{s.rangeLegend}</legend>
         <div className={styles.choices}>
           <div className={styles.tabs}>
-            <button type="button" aria-pressed={!choosingEnd} onClick={() => setChoosingEnd(false)}>Anfang</button>
-            <button type="button" aria-pressed={choosingEnd} onClick={() => setChoosingEnd(true)}>Ende</button>
+            <button type="button" aria-pressed={!choosingEnd} onClick={() => setChoosingEnd(false)}>{s.first}</button>
+            <button type="button" aria-pressed={choosingEnd} onClick={() => setChoosingEnd(true)}>{s.last}</button>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" className="size-4 accent-accent" checked={demonstrate} onChange={event => setDemonstrate(event.target.checked)} />
-            Erst mit Original anhören
+            {s.demonstrate}
           </label>
         </div>
         {phrases.map((phrase, position) => {
@@ -67,7 +70,7 @@ export function PracticePicker({ phrases, initial, onStart, onClose }: {
                 setChoosingEnd(!choosingEnd);
               }}>
               <span>{formatTime(phrase.start)}</span><strong>{phrase.text}</strong>
-              <span>{selected && (count === 1 ? "Solo" : phrase.index === range.first.index ? "Start" : phrase.index === range.last.index ? "Ende" : "")}</span>
+              <span>{selected && (count === 1 ? s.markSolo : phrase.index === range.first.index ? s.markFirst : phrase.index === range.last.index ? s.markLast : "")}</span>
             </button>
           );
         })}
@@ -77,7 +80,7 @@ export function PracticePicker({ phrases, initial, onStart, onClose }: {
 }
 
 function percent(value: number | null) {
-  return value === null ? "Ohne Wertung" : Math.round(value * 100) + " %";
+  return value === null ? practiceStrings.notScored : practiceStrings.percent(Math.round(value * 100));
 }
 
 export function PracticeStrip({ view, onChange, onExit }: {
@@ -85,32 +88,34 @@ export function PracticeStrip({ view, onChange, onExit }: {
   onChange: () => void;
   onExit: () => void;
 }) {
+  const s = useStrings(practiceStrings);
   const { range, count, recent } = view;
   return (
     <div className={styles.strip}>
-      <button type="button" className={styles.change} onClick={onChange} title="Andere Zeilen auswählen">
+      <button type="button" className={styles.change} onClick={onChange} title={s.changeLines}>
         <RepeatIcon width={16} height={16} />
-        {formatTime(range.start)} bis {formatTime(range.end)}
+        {s.range(formatTime(range.start), formatTime(range.end))}
       </button>
       <div role="status" className={styles.progress}>
-        <strong>{view.demonstration ? "Zuhören" : `Runde ${count + 1}`}{view.paused ? " · Pause" : ""}</strong>
+        <strong>{view.demonstration ? s.listening : s.round(count + 1)}{view.paused ? s.paused : ""}</strong>
         {recent.length > 0 && <span className={styles.recent}>
-          {recent.map((result, i) => <span key={count - recent.length + i} aria-label={`Runde ${count - recent.length + i + 1}, ${percent(result)}`}>{percent(result)}</span>)}
+          {recent.map((result, i) => <span key={count - recent.length + i} aria-label={`${s.round(count - recent.length + i + 1)}, ${percent(result)}`}>{percent(result)}</span>)}
         </span>}
-        {view.best !== null && <span>Bestwert <b>{percent(view.best)}</b></span>}
+        {view.best !== null && <span>{s.best} <b>{percent(view.best)}</b></span>}
       </div>
       <button type="button" onClick={onExit} className={styles.exit}>
-        <CloseIcon width={14} height={14} /> Übung beenden
+        <CloseIcon width={14} height={14} /> {s.exit}
       </button>
     </div>
   );
 }
 
 export function PracticeCountdown({ view }: { view: PracticeView }) {
+  const s = useStrings(practiceStrings);
   if (!view.countdown || view.paused) return null;
   return (
     <div className={styles.countdown} aria-live="polite">
-      <span>{view.demonstration ? "Erst zuhören" : "Dein Einsatz"}</span>
+      <span>{view.demonstration ? s.listenFirst : s.yourTurn}</span>
       <b key={view.countdown}>{view.countdown}</b>
       <p>{view.range.first.text}</p>
     </div>

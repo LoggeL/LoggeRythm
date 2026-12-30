@@ -7,6 +7,8 @@ import { refreshDownloadedLyrics } from "@/lib/offlineDownloads";
 import { readOfflineLyrics } from "@/lib/offlineLyrics";
 import { useMe } from "@/hooks/useAuth";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
+import { lyricsJobStrings } from "@/hooks/lyricsJobStrings";
+import { useStrings } from "@/hooks/useStrings";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import { findLyricsSuspicion } from "@/lib/lyricsQuality";
@@ -25,17 +27,17 @@ function canReloadLyrics(query: { state: { error: Error | null } }): boolean {
 type VocalJob = LyricsResponse["transcription"];
 type LyricsQuery = { state: { data?: LyricsResponse | null; error: Error | null } };
 
-function jobLabel(job: VocalJob): string | null {
+function jobLabel(job: VocalJob, s: typeof lyricsJobStrings): string | null {
   switch (job?.state) {
-    case "queued": return `Warteschlange · Platz ${job.position}`;
+    case "queued": return s.queued(job.position);
     case "processing":
       if (job.stage === "separating") {
         return job.stage_percent === undefined
-          ? "Gesang wird isoliert…"
-          : `Gesang wird isoliert · ${job.stage_percent} %`;
+          ? s.separating
+          : s.separatingPercent(job.stage_percent);
       }
-      if (job.stage === "transcribing") return "Gesang wird erkannt…";
-      return "Aufnahme wird vorbereitet…";
+      if (job.stage === "transcribing") return s.transcribing;
+      return s.preparing;
     default: return null;
   }
 }
@@ -151,6 +153,7 @@ export function useLyrics(
   currentTime: number,
   options?: { album?: string; duration_sec?: number },
 ): LyricsData {
+  const strings = useStrings(lyricsJobStrings);
   const duration = usePlayerStore((s) => s.duration);
   const { data: me } = useMe();
   const override = useLyricsVariantOverride();
@@ -179,7 +182,7 @@ export function useLyrics(
         // readable online result or turn a disk error into a failed lookup.
         void refreshDownloadedLyrics(catalogId, response, variant).catch((cause) => {
           console.error("Could not update downloaded lyrics", cause);
-          toast.error("Der neue Songtext konnte nicht offline gespeichert werden.");
+          toast.error(lyricsJobStrings.notStoredOffline);
         });
       }
       return response;
@@ -238,8 +241,8 @@ export function useLyrics(
   const request = wantAi ? aiQuery : wantWords ? wordsQuery : primary;
   const job = request.data?.transcription;
   const failure = request.error ?? (job?.state === "failed" ? new Error(job.message) : null);
-  const progress = failure ? null : jobLabel(job) ??
-    (wantAi && aiQuery.isLoading ? "KI-Text wird geladen…" : null);
+  const progress = failure ? null : jobLabel(job, strings) ??
+    (wantAi && aiQuery.isLoading ? strings.aiLoading : null);
   const fatal = !lines.length && !instrumental && !!failure;
 
   const syncedFlag = activePayload?.synced;

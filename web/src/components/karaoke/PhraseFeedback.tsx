@@ -2,9 +2,11 @@
 
 import type { KaraokeLyricsData, KaraokePitchData } from "@/types";
 import { RepeatIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
 import { getPhraseFeedback } from "@/lib/karaoke/phraseFeedback";
 import type { KaraokeScorer } from "@/lib/karaoke/scoring";
+import { practiceStrings } from "./practiceStrings";
 import styles from "./phraseFeedback.module.css";
 
 interface PhraseFeedbackProps {
@@ -18,11 +20,12 @@ interface PhraseFeedbackProps {
 export default function PhraseFeedback({
   lyrics, pitch, duration, scorer, onPractice,
 }: PhraseFeedbackProps) {
+  const s = useStrings(practiceStrings).feedback;
   const feedback = getPhraseFeedback(lyrics, pitch, duration, scorer);
   if (!feedback) return null;
 
   return (
-    <section className={styles.feedback} aria-label="Treffergenauigkeit nach Songzeile">
+    <section className={styles.feedback} aria-label={s.label}>
       {[feedback.best, feedback.practice].map((phrase) => {
         if (!phrase) return null;
         const tip = phrase.index === feedback.practice?.index ? feedback.practice.tip : null;
@@ -36,7 +39,7 @@ export default function PhraseFeedback({
               </span>
             </div>
             <div className={styles.copy}>
-              <p className={styles.label}>{tip ? "Zum Üben" : "Beste Zeile"} · {time}</p>
+              <p className={styles.label}>{tip ? s.toPractice : s.bestLine} · {time}</p>
               <p className={styles.line} title={phrase.text}>{phrase.text}</p>
             </div>
             {tip && (
@@ -44,11 +47,11 @@ export default function PhraseFeedback({
                 <button
                   type="button"
                   className={styles.practice}
-                  aria-label={`Zeile bei ${time} üben: ${phrase.text}`}
+                  aria-label={s.practiceLine(time, phrase.text)}
                   onClick={() => onPractice(phrase.index)}
                 >
                   <RepeatIcon width={15} height={15} aria-hidden="true" />
-                  Üben
+                  {s.practice}
                 </button>
                 <p className={styles.tip}>{tip}</p>
               </>

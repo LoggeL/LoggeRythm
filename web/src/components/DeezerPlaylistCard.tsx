@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { useStrings } from "@/hooks/useStrings";
 import { api } from "@/lib/api";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { deezerPlaylistPath } from "@/lib/slugs";
 import Cover from "@/components/ui/Cover";
 import CardPlayButton from "@/components/CardPlayButton";
@@ -21,10 +23,11 @@ export default function DeezerPlaylistCard({
   /** Playback was started from the card. */
   onPlayed?: () => void;
 }) {
+  const s = useStrings(playlistStrings);
   const queryClient = useQueryClient();
   const id = String(playlist.id);
   const href = deezerPlaylistPath(id);
-  const subtitle = `Playlist · ${playlist.track_count} Titel`;
+  const subtitle = s.playlistOf(s.tracks(playlist.track_count));
   const morph = useMorphSource(href, { title: playlist.title, cover: playlist.cover, subtitle });
 
   async function load() {
@@ -42,7 +45,7 @@ export default function DeezerPlaylistCard({
         <Morph name={morph.art} part="art">
           <Cover src={playlist.cover} className="transition-transform duration-300 group-hover:scale-[1.03]" />
         </Morph>
-        <CardPlayButton label={`${playlist.title} abspielen`} load={load} onPlayed={onPlayed} />
+        <CardPlayButton label={s.play(playlist.title)} load={load} onPlayed={onPlayed} />
       </div>
       <Morph name={morph.title} part="title">
         <Link href={href} onClick={morph.arm} transitionTypes={morph.types} className={`${styles.link} ${styles.title} block`}>

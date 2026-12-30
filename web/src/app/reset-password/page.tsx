@@ -9,27 +9,31 @@ import AuthCard from "@/components/AuthCard";
 import { PasswordField, SubmitButton } from "@/components/AuthFields";
 import { shouldRemoveQueryForUserChange } from "@/lib/queryPersistence";
 import { userMessage } from "@/lib/userMessage";
+import { authStrings } from "@/components/authStrings";
+import { useStrings } from "@/hooks/useStrings";
 
+const PASSWORD_MIN = 8;
 type FieldErrors = { password: string | null; confirm: string | null };
 const NO_ERRORS: FieldErrors = { password: null, confirm: null };
 
 export default function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ token?: string | string[] }> }) {
+  const s = useStrings(authStrings);
   const { token } = use(searchParams);
   const resetToken = typeof token === "string" ? token.trim() : "";
 
   if (!resetToken) {
     return (
       <AuthCard
-        eyebrow="Passwort"
-        title="Link unvollständig"
+        eyebrow={s.reset.eyebrow}
+        title={s.reset.incompleteTitle}
         footer={
           <Link href="/forgot-password" className="action-secondary min-h-11">
-            Neuen Link anfordern
+            {s.reset.newLink}
           </Link>
         }
       >
         <p role="alert" className="error-panel">
-          Diesem Link fehlt der Code zum Zurücksetzen. Öffne den Link aus der Mail noch einmal vollständig oder fordere einen neuen an.
+          {s.reset.incompleteBody}
         </p>
       </AuthCard>
     );
@@ -38,6 +42,7 @@ export default function ResetPasswordPage({ searchParams }: { searchParams: Prom
 }
 
 function ResetPasswordForm({ token }: { token: string }) {
+  const s = useStrings(authStrings);
   const router = useRouter();
   const qc = useQueryClient();
   const [password, setPassword] = useState("");
@@ -51,8 +56,8 @@ function ResetPasswordForm({ token }: { token: string }) {
     e.preventDefault();
     if (inFlight.current) return;
     const invalid: FieldErrors = {
-      password: password.length < 8 ? "Das Passwort braucht mindestens 8 Zeichen." : null,
-      confirm: confirm !== password ? "Die Passwörter stimmen nicht überein." : null,
+      password: password.length < PASSWORD_MIN ? s.passwordTooShort(PASSWORD_MIN) : null,
+      confirm: confirm !== password ? s.reset.mismatch : null,
     };
     setFieldErrors(invalid);
     setError(null);
@@ -74,34 +79,34 @@ function ResetPasswordForm({ token }: { token: string }) {
 
   return (
     <AuthCard
-      title="Neues Passwort setzen"
-      subtitle="Danach bist du direkt angemeldet."
+      title={s.reset.title}
+      subtitle={s.reset.subtitle}
       footer={
         <Link href="/forgot-password" className="action-secondary min-h-11">
-          Neuen Link anfordern
+          {s.reset.newLink}
         </Link>
       }
     >
       <form onSubmit={submit} noValidate aria-busy={loading} className="flex flex-col gap-5">
         <PasswordField
-          label="Neues Passwort"
+          label={s.reset.newPassword}
           name="new-password"
           autoComplete="new-password"
           autoFocus
-          minLength={8}
+          minLength={PASSWORD_MIN}
           maxLength={128}
           disabled={loading}
           required
           value={password}
           error={fieldErrors.password}
-          hint="Mindestens 8 Zeichen."
+          hint={s.passwordHint(PASSWORD_MIN)}
           onChange={(e) => {
             setPassword(e.target.value);
             setFieldErrors((current) => ({ ...current, password: null }));
           }}
         />
         <PasswordField
-          label="Passwort wiederholen"
+          label={s.reset.repeat}
           name="confirm-password"
           autoComplete="new-password"
           enterKeyHint="go"
@@ -117,11 +122,11 @@ function ResetPasswordForm({ token }: { token: string }) {
         />
         {error && (
           <p role="alert" className="error-panel">
-            Passwort konnte nicht gesetzt werden: {error}
+            {s.reset.failed(error)}
           </p>
         )}
-        <SubmitButton loading={loading} loadingLabel="Wird gespeichert…">
-          Passwort speichern
+        <SubmitButton loading={loading} loadingLabel={s.reset.busy}>
+          {s.reset.submit}
         </SubmitButton>
       </form>
     </AuthCard>

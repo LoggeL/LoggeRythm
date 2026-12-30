@@ -10,8 +10,10 @@ import { useActiveTabScroll } from "@/components/ui/useActiveTabScroll";
 import { ClockIcon, DownloadIcon, LockIcon, StatusIcon, UserIcon, VisualizerIcon } from "@/components/icons";
 import ListeningStats from "@/components/profile/ListeningStats";
 import { handleGoogleLinkReturn, readGoogleLinkReturn } from "@/lib/googleAuth";
+import { useStrings } from "@/hooks/useStrings";
 import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
+import { accountStrings } from "./accountStrings";
 import AdministrationTab from "./AdministrationTab";
 import DownloadsTab from "./DownloadsTab";
 import PlaybackTab from "./PlaybackTab";
@@ -20,17 +22,18 @@ import ProfileTab from "./ProfileTab";
 
 type AccountTab = "stats" | "playback" | "downloads" | "profile" | "admin";
 
-const TABS: { key: AccountTab; label: string; icon: ReactNode; adminOnly?: boolean }[] = [
-  { key: "stats", label: "Hörprofil", icon: <VisualizerIcon width={16} height={16} /> },
-  { key: "playback", label: "Wiedergabe", icon: <ClockIcon width={16} height={16} /> },
-  { key: "downloads", label: "Downloads", icon: <DownloadIcon width={16} height={16} /> },
-  { key: "profile", label: "Profil", icon: <UserIcon width={16} height={16} /> },
-  { key: "admin", label: "Verwaltung", icon: <StatusIcon width={16} height={16} />, adminOnly: true },
+const TABS: { key: AccountTab; icon: ReactNode; adminOnly?: boolean }[] = [
+  { key: "stats", icon: <VisualizerIcon width={16} height={16} /> },
+  { key: "playback", icon: <ClockIcon width={16} height={16} /> },
+  { key: "downloads", icon: <DownloadIcon width={16} height={16} /> },
+  { key: "profile", icon: <UserIcon width={16} height={16} /> },
+  { key: "admin", icon: <StatusIcon width={16} height={16} />, adminOnly: true },
 ];
 
 function AccountSkeleton() {
+  const s = useStrings(accountStrings);
   return (
-    <div role="status" aria-label="Konto wird geladen" className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div role="status" aria-label={s.loading} className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div className="flex items-center gap-4 sm:items-end sm:gap-5">
         <span className="skeleton h-16 w-16 shrink-0 rounded-full sm:h-28 sm:w-28" />
         <span className="flex-1">
@@ -46,6 +49,7 @@ function AccountSkeleton() {
 }
 
 function AccountContent() {
+  const s = useStrings(accountStrings);
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data: me, isLoading, error, refetch, isFetching } = useMe();
@@ -87,10 +91,10 @@ function AccountContent() {
   if (error && !me) {
     return (
       <section role="alert" className="error-panel mx-auto flex max-w-xl flex-col items-start gap-3">
-        <h1 className="text-xl font-semibold text-foreground">Konto konnte nicht geladen werden</h1>
+        <h1 className="text-xl font-semibold text-foreground">{s.loadFailed}</h1>
         <p className="[overflow-wrap:anywhere]">{userMessage(error)}</p>
         <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary">
-          {isFetching ? "Wird geladen…" : "Erneut versuchen"}
+          {isFetching ? s.retrying : s.retry}
         </button>
       </section>
     );
@@ -106,14 +110,14 @@ function AccountContent() {
         )}
         <EmptyState
           icon={<UserIcon />}
-          title="Du bist nicht angemeldet"
+          title={s.signedOut.title}
           action={
             <Link href="/login" className="action-primary">
-              Anmelden
+              {s.signedOut.signIn}
             </Link>
           }
         >
-          Melde dich an, um dein Profil, deinen Hörverlauf und deine Einstellungen zu öffnen.
+          {s.signedOut.body}
         </EmptyState>
       </div>
     );
@@ -147,14 +151,14 @@ function AccountContent() {
 
       {error && (
         <div role="alert" className="error-panel flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 [overflow-wrap:anywhere]">Dein Profil konnte nicht aktualisiert werden: {userMessage(error)}</p>
+          <p className="min-w-0 [overflow-wrap:anywhere]">{s.refreshFailed(userMessage(error))}</p>
           <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary min-h-9 px-4 text-xs">
-            {isFetching ? "Wird geladen…" : "Erneut versuchen"}
+            {isFetching ? s.retrying : s.retry}
           </button>
         </div>
       )}
 
-      <div ref={tabStrip} role="tablist" aria-label="Kontobereiche" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 motion-safe:scroll-smooth">
+      <div ref={tabStrip} role="tablist" aria-label={s.tabsLabel} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 motion-safe:scroll-smooth">
         {tabs.map((item, index) => {
           const selected = !deniedAdmin && tab === item.key;
           return (
@@ -175,7 +179,7 @@ function AccountContent() {
               className="filter-chip min-h-11 shrink-0 px-4 sm:min-h-10"
             >
               {item.icon}
-              {item.label}
+              {s.tabs[item.key]}
             </button>
           );
         })}
@@ -193,14 +197,14 @@ function AccountContent() {
             <EmptyState
               className="mx-auto max-w-xl"
               icon={<LockIcon />}
-              title="Nur für Administratoren"
+              title={s.adminsOnly.title}
               action={
                 <button type="button" onClick={() => selectTab("stats")} className="action-primary">
-                  Zum Hörprofil
+                  {s.adminsOnly.back}
                 </button>
               }
             >
-              Die Verwaltung ist ausschließlich für Administratoren zugänglich.
+              {s.adminsOnly.body}
             </EmptyState>
           ) : (
             <>

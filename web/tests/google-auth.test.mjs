@@ -102,7 +102,7 @@ test("googleLinkErrorMessage words errors for the profile link flow", () => {
   assert.equal(googleLinkErrorMessage(" google_already_linked "), googleOAuthErrorMessage("google_already_linked"));
   assert.equal(googleLinkErrorMessage("google_email_unverified"), googleOAuthErrorMessage("google_email_unverified"));
   assert.equal(googleLinkErrorMessage("brand_new_code"), "Google-Verknüpfung fehlgeschlagen (brand_new_code).");
-  assert.throws(() => googleLinkErrorMessage("  "), /Fehlercode/);
+  assert.throws(() => googleLinkErrorMessage("  "), /error code/);
 });
 
 test("readGoogleLinkReturn reads the link flow's return to /account", () => {

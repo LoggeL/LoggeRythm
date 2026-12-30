@@ -1,5 +1,6 @@
 /** Procedural film grain (from the previous Wrapped canvas), 3 % on the night wall only. */
 import type { Ctx } from "./draw";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 
 let grainTile: HTMLCanvasElement | OffscreenCanvas | null = null;
 
@@ -8,7 +9,7 @@ function tile(): HTMLCanvasElement | OffscreenCanvas {
   const size = 160;
   const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(size, size) : Object.assign(document.createElement("canvas"), { width: size, height: size });
   const g = canvas.getContext("2d") as Ctx | null;
-  if (!g) throw new Error("Hörjahr: Canvas 2D für die Körnung ist nicht verfügbar.");
+  if (!g) throw new Error(exhibitionErrorStrings.grainCanvas);
   const img = g.createImageData(size, size);
   let seed = 0x9e3779b9;
   for (let i = 0; i < img.data.length; i += 4) {
@@ -27,7 +28,7 @@ function tile(): HTMLCanvasElement | OffscreenCanvas {
 export function drawGrain(ctx: Ctx, w: number, h: number, wall: string): void {
   if (wall !== "nacht") return;
   const pattern = ctx.createPattern(tile(), "repeat");
-  if (!pattern) throw new Error("Hörjahr: Körnungsmuster konnte nicht erzeugt werden.");
+  if (!pattern) throw new Error(exhibitionErrorStrings.grainPattern);
   ctx.save();
   ctx.globalAlpha = 0.03;
   ctx.globalCompositeOperation = "overlay";

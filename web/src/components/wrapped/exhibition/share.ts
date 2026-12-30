@@ -1,4 +1,5 @@
 /** Saving and sharing posters: download, clipboard and Web Share with files. */
+import { wrappedStrings } from "./wrappedStrings";
 
 export function downloadBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
@@ -22,7 +23,7 @@ export function canShareFiles(): boolean {
 
 /** Share files; resolves `false` when the person closed the share sheet (AbortError), throws on every other failure. */
 export async function shareFiles(files: File[], title: string): Promise<boolean> {
-  if (!navigator.canShare({ files })) throw new Error("Dieser Browser kann diese Dateien nicht teilen.");
+  if (!navigator.canShare({ files })) throw new Error(wrappedStrings.cannotShareFiles);
   try {
     await navigator.share({ files, title });
     return true;
@@ -37,7 +38,7 @@ export function canCopyImages(): boolean {
 }
 
 export async function copyPng(blob: Promise<Blob>): Promise<void> {
-  if (!canCopyImages()) throw new Error("Dieser Browser kann keine Bilder in die Zwischenablage kopieren.");
+  if (!canCopyImages()) throw new Error(wrappedStrings.cannotCopyImages);
   await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
 }
 

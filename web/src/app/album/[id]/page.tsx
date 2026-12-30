@@ -19,9 +19,13 @@ import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueue
 import { usePlaylistOffline } from "@/app/playlist/_components/usePlaylistOffline";
 import OfflineDownloadNotice from "@/app/playlist/_components/OfflineDownloadNotice";
 import { tracksSummary } from "@/app/playlist/_components/collectionMeta";
+import { useStrings } from "@/hooks/useStrings";
+import { formatDate } from "@/lib/i18n";
 import type { Album } from "@/types";
+import { albumStrings } from "./albumStrings";
 
 export default function AlbumPage({ params }: { params: Promise<{ id: string }> }) {
+  const s = useStrings(albumStrings);
   const { id } = use(params);
   const album = useQuery<Album>({
     queryKey: ["album", id],
@@ -30,25 +34,24 @@ export default function AlbumPage({ params }: { params: Promise<{ id: string }> 
   });
 
   return (
-    <CollectionPageState pageTitle="Album" query={album} label="Die Albumdaten" missing="Album nicht gefunden">
+    <CollectionPageState pageTitle={s.album} query={album} label={s.details} missing={s.notFound}>
       {(data) => <AlbumView album={data} />}
     </CollectionPageState>
   );
 }
 
-const releaseDateFormatter = new Intl.DateTimeFormat("de-DE", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-
-/** "12. März 2021" for a full ISO date; anything else is shown as delivered. */
+/** "12. März 2021" / "March 12, 2021" for a full ISO date; anything else is shown as delivered. */
 function releaseDateLabel(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return value;
   const [year, month, day] = match.slice(1).map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return value;
-  return releaseDateFormatter.format(date);
+  return formatDate(date, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 function AlbumView({ album }: { album: Album }) {
+  const s = useStrings(albumStrings);
   const router = useRouter();
   const playQueue = usePlayerStore((state) => state.playQueue);
   const tracks = useMemo(() => album.tracks ?? [], [album.tracks]);
@@ -66,28 +69,28 @@ function AlbumView({ album }: { album: Album }) {
     cover: album.cover,
   });
   const queueAll = useQueueAllItem(tracks);
-  const savePlaylist = useSaveAsPlaylistItem(album.title, tracks, `Album von ${album.artist}`);
+  const savePlaylist = useSaveAsPlaylistItem(album.title, tracks, s.playlistDescription(album.artist));
   const menu = [queueAll, savePlaylist];
   if (album.artist_id) {
-    menu.push({ label: "Zum Künstler", icon: <UserIcon width={18} height={18} />, separated: true, onClick: () => router.push(`/artist/${album.artist_id}`) });
+    menu.push({ label: s.toArtist, icon: <UserIcon width={18} height={18} />, separated: true, onClick: () => router.push(`/artist/${album.artist_id}`) });
   }
   const { buttonRef } = offline;
   const offlineLabel =
     offline.pending === "remove"
-      ? "Offline-Download wird entfernt…"
+      ? s.offline.removing
       : offline.pending === "download"
-        ? "Wird heruntergeladen…"
+        ? s.offline.downloading
         : offline.downloaded
-          ? "Offline-Download entfernen"
-          : "Album offline verfügbar machen";
+          ? s.offline.remove
+          : s.offline.make;
 
   return (
     <>
       <CollectionHero
-        eyebrow="Album"
+        eyebrow={s.album}
         title={album.title}
         coverUrl={album.cover}
-        artwork={<Cover src={album.cover} alt={`Cover von ${album.title}`} eager />}
+        artwork={<Cover src={album.cover} alt={s.cover(album.title)} eager />}
         metadata={
           <>
             {album.artist_id ? <Link href={`/artist/${album.artist_id}`}>{album.artist}</Link> : <strong>{album.artist}</strong>}
@@ -122,12 +125,12 @@ function AlbumView({ album }: { album: Album }) {
                 </button>
                 {offline.progress && (
                   <span role="status" className="text-sm tabular-nums text-muted">
-                    {offline.progress.done}/{offline.progress.total} geprüft
+                    {s.offline.checked(offline.progress.done, offline.progress.total)}
                   </span>
                 )}
               </>
             )}
-            <CollectionMenu label="Weitere Optionen für dieses Album" items={menu} />
+            <CollectionMenu label={s.moreOptions} items={menu} />
             <OfflineDownloadNotice offline={offline} />
           </>
         }
@@ -135,8 +138,8 @@ function AlbumView({ album }: { album: Album }) {
       {tracks.length > FILTER_THRESHOLD && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <ListFilter
-            label="In diesem Album suchen"
-            placeholder="Titel oder Interpret"
+            label={s.filterLabel}
+            placeholder={s.filterPlaceholder}
             value={filterTerm}
             onChange={setFilterTerm}
             className="flex-1 sm:max-w-72"
@@ -146,11 +149,11 @@ function AlbumView({ album }: { album: Album }) {
       <CollectionTracks key={album.id} count={displayedTracks.length} showAlbum={false}>
         {(visible) => tracks.length === 0 ? (
           <EmptyState
-            title="Dieses Album enthält keine Titel"
+            title={s.empty}
             action={
               album.artist_id && (
                 <Link href={`/artist/${album.artist_id}`} className="action-secondary">
-                  Mehr von {album.artist}
+                  {s.moreFrom(album.artist)}
                 </Link>
               )
             }
@@ -167,12 +170,12 @@ function AlbumView({ album }: { album: Album }) {
         <footer className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-hairline pt-4">
           {album.release_date && (
             <p className="label-mono tabular-nums">
-              Veröffentlicht <time dateTime={album.release_date} className="text-foreground">{releaseDateLabel(album.release_date)}</time>
+              {s.releasedBefore}<time dateTime={album.release_date} className="text-foreground">{releaseDateLabel(album.release_date)}</time>
             </p>
           )}
           {album.artist_id && (
             <Link href={`/artist/${album.artist_id}`} className="section-link ml-auto inline-flex min-h-11 items-center gap-1.5 whitespace-normal text-right">
-              Mehr von {album.artist}
+              {s.moreFrom(album.artist)}
             </Link>
           )}
         </footer>

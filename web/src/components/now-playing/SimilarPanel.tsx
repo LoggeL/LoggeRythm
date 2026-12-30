@@ -7,12 +7,15 @@ import { startTrackListRadio } from "@/lib/radio";
 import { radioHref } from "@/lib/radioStation";
 import { PlayIcon, PlusIcon } from "@/components/icons";
 import QueryError from "@/components/ui/QueryError";
+import { useStrings } from "@/hooks/useStrings";
 import type { Track } from "@/types";
 import { Act, Headliner, Programme, Silence } from "./Programme";
+import { programmeStrings } from "./programmeStrings";
 import styles from "./fullscreen.module.css";
 
 /** "Ähnlich" of the fullscreen player: a programme of song radio for the current track. */
 export default function SimilarPanel({ seedId, onClose }: { seedId: string | number; onClose: () => void }) {
+  const text = useStrings(programmeStrings);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const query = useQuery({
     queryKey: ["similar-tracks", seedId],
@@ -24,15 +27,15 @@ export default function SimilarPanel({ seedId, onClose }: { seedId: string | num
 
   function playSimilarRadio(startIndex = 0) {
     if (!tracks || tracks.length === 0) return;
-    startTrackListRadio(tracks, "Ähnliche Titel", startIndex, radioHref("song", seedId));
+    startTrackListRadio(tracks, text.similar, startIndex, radioHref("song", seedId));
   }
 
   const add = (track: Track) => (
     <button
       type="button"
       onClick={() => addToQueue(track)}
-      aria-label={`${track.title} zur Warteschlange hinzufügen`}
-      title="Zur Warteschlange hinzufügen"
+      aria-label={text.addTrackToQueue(track.title)}
+      title={text.addToQueue}
       className="action-icon h-11 w-11"
     >
       <PlusIcon width={20} height={20} />
@@ -41,27 +44,27 @@ export default function SimilarPanel({ seedId, onClose }: { seedId: string | num
 
   return (
     <Programme
-      heading="Ähnliche Titel"
+      heading={text.similar}
       actions={
         tracks && tracks.length > 0 && (
           <button type="button" onClick={() => playSimilarRadio(0)} className={styles.pill}>
             <PlayIcon width={14} height={14} />
-            Alle abspielen
+            {text.playAll}
           </button>
         )
       }
     >
       <div className={styles.dark}>
-        <QueryError label="Ähnliche Titel" query={query} />
+        <QueryError label={text.similar} query={query} />
       </div>
       {query.isLoading && (
-        <div role="status" aria-label="Ähnliche Titel werden geladen" className={styles.actsSkeleton}>
+        <div role="status" aria-label={text.similarLoading} className={styles.actsSkeleton}>
           {Array.from({ length: 6 }, (_, i) => (
             <span key={i} />
           ))}
         </div>
       )}
-      {tracks && tracks.length === 0 && <Silence headline="Nichts Ähnliches gefunden" />}
+      {tracks && tracks.length === 0 && <Silence headline={text.nothingSimilar} />}
       {tracks && tracks.length > 0 && (
         <div data-np-scroll className={styles.runningOrder}>
           <Headliner track={tracks[0]} onPlay={() => playSimilarRadio(0)} onNavigate={onClose}>

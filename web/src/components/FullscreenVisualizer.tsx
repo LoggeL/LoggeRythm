@@ -7,6 +7,7 @@ import {
   type PaletteSource,
 } from "@/lib/visualizerDrive";
 import { createVisualizerRenderer, type VisualizerRenderer } from "@/lib/visualizerShader";
+import { visualizerStrings } from "@/lib/visualizerStrings";
 
 export type VisualizerStatus = "live" | "waiting" | "paused" | "reduced";
 
@@ -53,7 +54,7 @@ export default function FullscreenVisualizer({ isPlaying, anchorRef, palette, cl
     const context = canvas.getContext("webgl2", {
       alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false,
     });
-    if (!context) throw new Error("Der Vollbild-Visualizer braucht WebGL2, aber der Browser stellt keinen WebGL2-Kontext bereit.");
+    if (!context) throw new Error(visualizerStrings.needsWebgl);
     const gl = context;
     let renderer: VisualizerRenderer | null = createVisualizerRenderer(gl);
     const tracker = createDriveTracker();

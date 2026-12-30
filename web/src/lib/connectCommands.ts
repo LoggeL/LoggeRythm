@@ -1,6 +1,7 @@
 import type { ConnectCommandAction, ConnectPlaybackState, Track } from "@/types";
 import type { QueueOrigin, RepeatMode } from "@/store/player";
 import { decodeConnectTrack, normalizeConnectTrack } from "@/lib/connectProtocol";
+import { connectStrings } from "@/lib/connectStrings";
 
 export interface LocalPlayerExecutor {
   queue: Track[];
@@ -79,7 +80,7 @@ export function buildConnectPlaybackSnapshot(state: {
 function requireNumber(payload: Record<string, unknown>, key: string): number {
   const value = payload[key];
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new Error(`Ungültiger Connect-Befehl: "${key}" muss eine endliche Zahl sein.`);
+    throw new Error(connectStrings.invalidCommand(connectStrings.mustBeNumber(`"${key}"`)));
   }
   return value;
 }
@@ -87,7 +88,7 @@ function requireNumber(payload: Record<string, unknown>, key: string): number {
 function requireInt(payload: Record<string, unknown>, key: string): number {
   const value = requireNumber(payload, key);
   if (!Number.isInteger(value)) {
-    throw new Error(`Ungültiger Connect-Befehl: "${key}" muss eine ganze Zahl sein.`);
+    throw new Error(connectStrings.invalidCommand(connectStrings.mustBeInteger(`"${key}"`)));
   }
   return value;
 }
@@ -124,14 +125,14 @@ export function executeLocalConnectCommand(
       return;
     case "seek": {
       const pos = requireNumber(payload, "position_sec");
-      if (pos < 0) throw new Error("Ungültiger Connect-Befehl: position_sec darf nicht negativ sein.");
+      if (pos < 0) throw new Error(connectStrings.invalidCommand(connectStrings.mustNotBeNegative("position_sec")));
       player.seek(pos);
       return;
     }
     case "set_volume": {
       const vol = requireNumber(payload, "volume");
       if (vol < 0 || vol > 1) {
-        throw new Error("Ungültiger Connect-Befehl: volume muss zwischen 0 und 1 liegen.");
+        throw new Error(connectStrings.invalidCommand(connectStrings.volumeRange));
       }
       player.setVolume(vol);
       return;
@@ -139,7 +140,7 @@ export function executeLocalConnectCommand(
     case "set_mute": {
       const muted = payload.muted;
       if (typeof muted !== "boolean") {
-        throw new Error('Ungültiger Connect-Befehl: "muted" muss ein Wahrheitswert sein.');
+        throw new Error(connectStrings.invalidCommand(connectStrings.mustBeBoolean('"muted"')));
       }
       if (setMuteDirect) {
         setMuteDirect(muted);
@@ -151,7 +152,7 @@ export function executeLocalConnectCommand(
     case "set_shuffle": {
       const shuffle = payload.shuffle;
       if (typeof shuffle !== "boolean") {
-        throw new Error('Ungültiger Connect-Befehl: "shuffle" muss ein Wahrheitswert sein.');
+        throw new Error(connectStrings.invalidCommand(connectStrings.mustBeBoolean('"shuffle"')));
       }
       if (player.shuffle !== shuffle) {
         player.toggleShuffle();
@@ -161,7 +162,7 @@ export function executeLocalConnectCommand(
     case "set_repeat": {
       const repeat = payload.repeat;
       if (repeat !== "off" && repeat !== "all" && repeat !== "one") {
-        throw new Error('Ungültiger Connect-Befehl: "repeat" muss "off", "all" oder "one" sein.');
+        throw new Error(connectStrings.invalidCommand(connectStrings.repeatValue));
       }
       if (setRepeatDirect) {
         setRepeatDirect(repeat);
@@ -172,16 +173,14 @@ export function executeLocalConnectCommand(
     }
     case "play_tracks": {
       if (!Array.isArray(payload.tracks) || payload.tracks.length === 0) {
-        throw new Error('Ungültiger Connect-Befehl: "tracks" muss eine nicht leere Liste sein.');
+        throw new Error(connectStrings.invalidCommand(connectStrings.tracksEmpty));
       }
       const tracks = payload.tracks.map((entry, idx) =>
         decodeConnectTrack(entry, `play_tracks.tracks[${idx}]`),
       );
       const startIndex = requireInt(payload, "start_index");
       if (startIndex < 0 || startIndex >= tracks.length) {
-        throw new Error(
-          `Ungültiger Connect-Befehl: start_index ${startIndex} liegt außerhalb von tracks (${tracks.length}).`,
-        );
+        throw new Error(connectStrings.invalidCommand(connectStrings.outsideTracks(startIndex, tracks.length)));
       }
       const context =
         payload.queue_context === undefined || payload.queue_context === null
@@ -189,7 +188,7 @@ export function executeLocalConnectCommand(
           : typeof payload.queue_context === "string"
             ? payload.queue_context
             : (() => {
-                throw new Error('Ungültiger Connect-Befehl: "queue_context" muss eine Zeichenkette oder null sein.');
+                throw new Error(connectStrings.invalidCommand(connectStrings.contextValue));
               })();
       player.playQueue(tracks, startIndex, context);
       return;
@@ -207,7 +206,7 @@ export function executeLocalConnectCommand(
     case "queue_remove": {
       const index = requireInt(payload, "index");
       if (index < 0 || index >= player.queue.length) {
-        throw new Error(`Ungültiger Connect-Befehl: index ${index} liegt außerhalb der Warteschlange.`);
+        throw new Error(connectStrings.invalidCommand(connectStrings.indexOutsideQueue(index)));
       }
       player.removeFromQueue(index);
       return;
@@ -221,7 +220,7 @@ export function executeLocalConnectCommand(
         toIndex < 0 ||
         toIndex >= player.queue.length
       ) {
-        throw new Error("Ungültiger Connect-Befehl: Verschiebe-Indizes liegen außerhalb der Warteschlange.");
+        throw new Error(connectStrings.invalidCommand(connectStrings.moveOutsideQueue));
       }
       player.reorderQueue(fromIndex, toIndex);
       return;
@@ -229,7 +228,7 @@ export function executeLocalConnectCommand(
     case "select_index": {
       const index = requireInt(payload, "index");
       if (index < 0 || index >= player.queue.length) {
-        throw new Error(`Ungültiger Connect-Befehl: index ${index} liegt außerhalb der Warteschlange.`);
+        throw new Error(connectStrings.invalidCommand(connectStrings.indexOutsideQueue(index)));
       }
       player.jumpTo(index);
       return;

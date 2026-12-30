@@ -1,3 +1,5 @@
+import { privateSessionStrings } from "./privateSessionStrings";
+
 /**
  * Private listening session (`private_session_until` in GET/PATCH /api/me/settings). While it
  * runs the server records no plays and hides the account from friends activity; it ends on its
@@ -15,10 +17,10 @@ export function privateSessionRemainingMs(until: string | null | undefined, nowM
   return remaining > 0 ? remaining : null;
 }
 
-/** "endet in 5 Std. 12 Min." (rounded up to the minute, never "0 Min." while on). */
+/** "endet in 5 Std. 12 Min.", "ends in 5 h 12 min" (rounded up to the minute, never "0 Min." while on). */
 export function privateSessionRemainingLabel(remainingMs: number): string {
   const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  return hours > 0 ? `endet in ${hours} Std. ${minutes} Min.` : `endet in ${minutes} Min.`;
+  return hours > 0 ? privateSessionStrings.endsInHours(hours, minutes) : privateSessionStrings.endsInMinutes(minutes);
 }

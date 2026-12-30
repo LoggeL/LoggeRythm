@@ -3,7 +3,6 @@ import test from "node:test";
 
 import {
   AdminUsageContractError,
-  TRACK_REQUEST_SOURCE_LABELS,
   computeStorageShares,
   computeUserStorageShares,
   decodeAdminUsageOverview,
@@ -15,6 +14,7 @@ import {
   parseUsageRange,
   userDisplayName,
 } from "../src/lib/adminUsage.ts";
+import { adminUsageStrings } from "../src/lib/adminUsageStrings.ts";
 
 function makeUser(overrides = {}) {
   return {
@@ -411,7 +411,7 @@ test("parseUsageRange, storage share math and filterAndSortUsers behave predicta
 });
 
 test("decodeAdminUserUsageDetail accepts karaoke track request source", () => {
-  assert.equal(TRACK_REQUEST_SOURCE_LABELS.karaoke, "Karaoke");
+  assert.equal(adminUsageStrings.sources.karaoke, "Karaoke");
   const payload = makeDetailResponse();
   payload.requests_by_source.push({
     source: "karaoke",

@@ -1,4 +1,5 @@
 import { beatMs, EASE, win } from "../timeline";
+import { exhibitionErrorStrings } from "../exhibitionErrorStrings";
 import { t, tn } from "../strings";
 import { fmtDate, fmtInt, fmtTimeOf } from "../format";
 import { drawCropped, drawImageSlot, line, measureMono, mono, setFont, type Ctx } from "../draw";
@@ -22,7 +23,7 @@ function knockout(ctx: Ctx, env: PaintEnv, text: string, x: number, baseline: nu
   // A document canvas (not OffscreenCanvas): it shares the page's loaded web fonts.
   const off = Object.assign(document.createElement("canvas"), { width: w, height: h });
   const o = off.getContext("2d") as Ctx | null;
-  if (!o) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!o) throw new Error(exhibitionErrorStrings.canvas);
   setFont(o, env, font);
   o.fillStyle = "#FFFFFF";
   o.fillText(text, 0, font.size * 0.86);
@@ -51,11 +52,11 @@ export const ohrwurm: Painter = {
     // The guess from Die Fünf is answered first.
     if (opts.guessResult === "correct") notes.push(t("ohrwurm.guessCorrect"));
     else if (opts.guessResult === "wrong") {
-      if (opts.guessedTrack === null) throw new Error("Hörjahr: falscher Tipp ohne getippten Titel.");
+      if (opts.guessedTrack === null) throw new Error(exhibitionErrorStrings.guessWithoutTrack);
       const guessedTrack = opts.guessedTrack;
       const fuenf = need(data.die_fuenf, "die_fuenf");
       const guessed = fuenf.entries.find((e) => e.track === guessedTrack);
-      if (!guessed) throw new Error(`Hörjahr: getippter Titel ${guessedTrack} steht nicht in Die Fünf.`);
+      if (!guessed) throw new Error(`Exhibition: guessed track ${guessedTrack} is not in die_fuenf.`);
       if (!opts.abstrakt) notes.push(t("ohrwurm.guessWrong", { guessed: data.tracks[guessedTrack].title, rank: guessed.rank }));
     }
     notes.push(tn("ohrwurm.factOpener", o.session_opener_days, { n: o.session_opener_days }));
@@ -102,7 +103,7 @@ export const ohrwurm: Painter = {
     // Knockout numeral (counts up with the settle easing)
     if (ce > 0) {
       const img = !opts.abstrakt && track.cover ? env.scene.images.get(track.cover) : null;
-      const text = opts.zahlen ? fmtInt(Math.round(o.plays * ce)) : "Ohrwurm";
+      const text = opts.zahlen ? fmtInt(Math.round(o.plays * ce)) : t("ohrwurm.word");
       ctx.save();
       ctx.globalAlpha = Math.min(1, ce * 2);
       // The numeral's top stays at the cover's top edge (baseline at 0.8·side, ascent ≈ 0.86·size).

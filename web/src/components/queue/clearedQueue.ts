@@ -1,5 +1,6 @@
 import { usePlayerStore } from "@/store/player";
 import { isAutoRadioTrack } from "@/lib/autoRadio";
+import { queueStrings } from "./queueStrings";
 
 type PlayerSnapshot = ReturnType<typeof usePlayerStore.getState>;
 
@@ -59,7 +60,7 @@ export function isClearedQueueRestorable(cleared: ClearedQueue, state: Pick<Play
 export function restoreClearedQueue(cleared: ClearedQueue): void {
   const current = usePlayerStore.getState();
   if (!isClearedQueueRestorable(cleared, current)) {
-    throw new Error("Die geleerte Warteschlange passt nicht mehr zur laufenden Wiedergabe und kann nicht wiederhergestellt werden.");
+    throw new Error(queueStrings.undoFailed);
   }
   usePlayerStore.setState((s) => ({
     ...cleared.state,

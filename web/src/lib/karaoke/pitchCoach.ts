@@ -1,4 +1,5 @@
 import type { PitchComparison } from "./scoring";
+import { singingStrings } from "./singingStrings";
 
 type Direction = "higher" | "lower" | "center";
 export type PitchCue = "idle" | Direction | "hold" | "rhythm" | "inTime";
@@ -80,7 +81,7 @@ export class PitchCoach {
     if (nowMs - this.distanceMs >= DISTANCE_UPDATE_MS) {
       this.distanceMs = nowMs;
       const semitones = Math.round(result.absError * 10) / 10;
-      this.distance = semitones === 1 ? "1 Halbton" : `${String(semitones).replace(".", ",")} Halbtöne`;
+      this.distance = singingStrings.semitones(semitones);
     }
   }
 }

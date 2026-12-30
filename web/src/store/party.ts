@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { PartyMember, PartyState, PartyTrack } from "@/types";
 import type { PartyStreamStatus } from "@/lib/partySocket";
+import { partyStrings } from "@/lib/partyStrings";
 
 export interface PartyStoreState {
   code: string | null;
@@ -157,7 +158,7 @@ export const usePartyStore = create<PartyStoreState>((set) => ({
       playbackRevision: party.playback_revision ?? 0,
       ended: Boolean(party.ended),
       endedCode: party.ended ? normalizedCode : null,
-      endedReason: party.ended ? "Die Jam wurde vom Host beendet." : null,
+      endedReason: party.ended ? partyStrings.endedByHost : null,
       detached: party.ended || s.code !== normalizedCode ? false : s.detached,
       lastExitedCode: s.lastExitedCode === normalizedCode ? null : s.lastExitedCode,
     }));

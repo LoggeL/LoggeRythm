@@ -1,4 +1,5 @@
 import type { AlbumSummary, CatalogState, GenreDetail } from "@/types";
+import { catalogResponseStrings } from "./catalogResponseStrings";
 
 type Chart = Pick<GenreDetail, "tracks" | "artists" | "albums">;
 type Row = Record<string, unknown>;
@@ -14,7 +15,7 @@ function hasName(row: unknown, key: "title" | "name"): boolean {
 
 export function decodeAlbumList(payload: unknown): AlbumSummary[] {
   if (!Array.isArray(payload) || !payload.every((item) => hasName(item, "title"))) {
-    throw new Error("Die Albenliste ist unvollständig.");
+    throw new Error(catalogResponseStrings.incompleteAlbums);
   }
   return payload;
 }
@@ -24,7 +25,7 @@ export function decodeGenreChart(payload: unknown): Chart {
   if (!record(payload) || !Array.isArray(payload.artists) || !Array.isArray(payload.tracks)
     || !payload.tracks.every((item) => hasName(item, "title"))
     || !payload.artists.every((item) => hasName(item, "name"))) {
-    throw new Error("Die Genre-Charts sind unvollständig.");
+    throw new Error(catalogResponseStrings.incompleteGenreChart);
   }
   return { tracks: payload.tracks, artists: payload.artists, albums: decodeAlbumList(payload.albums) };
 }
@@ -42,7 +43,7 @@ export function decodeSnapshot<T>(payload: unknown, decodeItems: (raw: unknown) 
     || !(payload.error === null || typeof payload.error === "string")
     || !(payload.updated_at === null || typeof payload.updated_at === "string")
     || (payload.state === "ready" && payload.items === null)) {
-    throw new Error("Der Server hat einen unvollständigen Katalogstatus gesendet.");
+    throw new Error(catalogResponseStrings.incompleteSnapshot);
   }
   return {
     state: payload.state, completed: payload.completed, total: payload.total,

@@ -3,6 +3,8 @@
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { AlertCircleIcon, EyeIcon, EyeOffIcon } from "@/components/feedbackIcons";
 import { SpinnerIcon } from "@/components/icons";
+import { authStrings } from "@/components/authStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "className" | "id"> & {
   label: string;
@@ -50,6 +52,7 @@ export function TextField({ label, error, hint, ...input }: FieldProps) {
 /** Password input with a show/hide toggle. */
 export function PasswordField({ label, error, hint, ...input }: Omit<FieldProps, "type">) {
   const id = useId();
+  const s = useStrings(authStrings);
   const [visible, setVisible] = useState(false);
   return (
     <FieldFrame id={id} label={label} error={error} hint={hint}>
@@ -65,7 +68,7 @@ export function PasswordField({ label, error, hint, ...input }: Omit<FieldProps,
         <button
           type="button"
           onClick={() => setVisible((value) => !value)}
-          aria-label={visible ? "Passwort verbergen" : "Passwort anzeigen"}
+          aria-label={visible ? s.hidePassword : s.showPassword}
           aria-pressed={visible}
           className="action-icon absolute right-0.5 top-1/2 h-11 w-11 -translate-y-1/2 aria-pressed:text-foreground"
         >
@@ -88,9 +91,9 @@ export function SubmitButton({ loading, loadingLabel, children }: { loading: boo
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Returns the German validation message for an email input, or null if valid. */
+/** Returns the validation message for an email input, or null if valid. */
 export function emailError(value: string): string | null {
-  if (!value.trim()) return "Bitte gib deine E-Mail-Adresse ein.";
-  if (!EMAIL_PATTERN.test(value.trim())) return "Das sieht nicht nach einer E-Mail-Adresse aus.";
+  if (!value.trim()) return authStrings.emailMissing;
+  if (!EMAIL_PATTERN.test(value.trim())) return authStrings.emailInvalid;
   return null;
 }

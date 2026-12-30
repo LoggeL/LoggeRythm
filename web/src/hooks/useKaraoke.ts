@@ -6,6 +6,8 @@ import { api, karaokeEventsUrl } from "@/lib/api";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import type { KaraokePayloadResponse, KaraokeStatusResponse, Track } from "@/types";
 import { userMessage } from "@/lib/userMessage";
+import { useStrings } from "@/hooks/useStrings";
+import { karaokeStrings } from "@/hooks/karaokeStrings";
 
 export interface UseKaraokeResult {
   status: KaraokeStatusResponse | null;
@@ -53,6 +55,7 @@ function isValidStatusPayload(value: unknown): value is KaraokeStatusResponse {
  * - Loud error reporting on any API, SSE, or payload failure
  */
 export function useKaraoke(track: Track): UseKaraokeResult {
+  const s = useStrings(karaokeStrings);
   const trackId = String(track.id);
   const queryClient = useQueryClient();
 
@@ -84,7 +87,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
 
   const sseUnsupportedError =
     activeJob && typeof EventSource === "undefined"
-      ? "Server-Sent Events (EventSource) werden von diesem Browser nicht unterstützt."
+      ? s.eventSourceUnsupported
       : null;
   const scopedError = errorEntry?.trackId === trackId ? errorEntry.value : null;
   const error = scopedError ?? sseUnsupportedError;
@@ -111,7 +114,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
         setStatusEntry({ trackId, value: null });
         setErrorEntry({
           trackId,
-          value: errorMessage(cause, "Karaoke-Status konnte nicht abgefragt werden."),
+          value: errorMessage(cause, karaokeStrings.statusFailed),
         });
       });
 
@@ -150,7 +153,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
         es.close();
         setErrorEntry({
           trackId,
-          value: "Ungültige Fortschrittsnachricht vom Karaoke-Server erhalten.",
+          value: karaokeStrings.invalidProgress,
         });
         return;
       }
@@ -159,7 +162,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
         es.close();
         setErrorEntry({
           trackId,
-          value: "Karaoke-Status-Event hat ein unerwartetes Format.",
+          value: karaokeStrings.invalidStatusFormat,
         });
         return;
       }
@@ -203,7 +206,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
             es.close();
             setErrorEntry({
               trackId,
-              value: "Live-Verbindung zum Karaoke-Fortschritt unterbrochen. Bitte neu laden.",
+              value: karaokeStrings.progressInterrupted,
             });
           }
         })
@@ -213,7 +216,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
           es.close();
           setErrorEntry({
             trackId,
-            value: errorMessage(cause, "Verbindung zum Karaoke-Fortschrittsstream verloren."),
+            value: errorMessage(cause, karaokeStrings.progressLost),
           });
         });
     };
@@ -244,7 +247,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
         setPayloadEntry({ trackId, preparedAt, value: null });
         setErrorEntry({
           trackId,
-          value: errorMessage(cause, "Karaoke-Daten konnten nicht geladen werden."),
+          value: errorMessage(cause, karaokeStrings.dataFailed),
         });
       });
 
@@ -278,7 +281,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
     } catch (cause) {
       setErrorEntry({
         trackId: id,
-        value: errorMessage(cause, "Karaoke-Vorbereitung konnte nicht gestartet werden."),
+        value: errorMessage(cause, karaokeStrings.prepareFailed),
       });
     } finally {
       setSubmittingTrack((prev) => (prev === id ? null : prev));
@@ -297,7 +300,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
     } catch (cause) {
       setErrorEntry({
         trackId: id,
-        value: errorMessage(cause, "Karaoke-Vorbereitung konnte nicht abgebrochen werden."),
+        value: errorMessage(cause, karaokeStrings.cancelFailed),
       });
     } finally {
       setCancellingTrack((prev) => (prev === id ? null : prev));

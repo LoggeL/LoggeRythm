@@ -2,6 +2,8 @@
  * Per-item clock of the story stage. One instance drives the canvas painter, the
  * particle field and the text reveals, so pause / hold-to-speed-up stay in sync.
  */
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
+
 export interface ClockSpec {
   /** Transition before the item starts (particles flying, previous item dissolving). */
   startDelayMs: number;
@@ -63,7 +65,7 @@ export class StageClock {
   }
 
   setRate(rate: number): void {
-    if (!(rate > 0)) throw new Error(`Hörjahr: ungültige Abspielrate ${rate}.`);
+    if (!(rate > 0)) throw new Error(exhibitionErrorStrings.invalidRate(rate));
     if (rate === this.rate) return;
     this.settle();
     this.rate = rate;

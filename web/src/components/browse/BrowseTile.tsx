@@ -83,7 +83,7 @@ export default function BrowseTile({
       </button>
     );
   }
-  if (href === undefined) throw new Error(`BrowseTile „${title}“ braucht href oder onClick.`);
+  if (href === undefined) throw new Error(`BrowseTile "${title}" needs href or onClick.`);
   return (
     <Link href={href} className={className}>
       {content}

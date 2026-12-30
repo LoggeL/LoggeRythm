@@ -11,8 +11,11 @@ import {
   QUERY_CACHE_BUSTER,
   QUERY_CACHE_MAX_AGE,
 } from "@/lib/queryPersistence";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { followLocaleOfOtherTabs } from "@/lib/i18n";
 import { shouldRetryQuery } from "@/lib/rateLimit";
 import { toast } from "@/store/toast";
+import { appStrings } from "./appStrings";
 
 const STALE_TIME_BY_ROOT: Record<(typeof PERSISTED_QUERY_ROOTS)[number], number> = {
   "home-shelf": 60 * 60_000,
@@ -58,7 +61,7 @@ function createQueryClient() {
 
 function reportFullStorage(error: Error) {
   console.error("[cache] browser storage is full", error);
-  toast.error("Der Browser-Speicher ist voll. Zwischengespeicherte Seiten wurden entfernt und laden beim nächsten Start neu.");
+  toast.error(appStrings.storageFull);
 }
 
 export default function Providers({
@@ -66,6 +69,8 @@ export default function Providers({
 }: {
   children: React.ReactNode;
 }) {
+  const s = useStrings(appStrings);
+  const locale = useLocale();
   const [cacheError, setCacheError] = useState<Error | null>(null);
   const [client] = useState(createQueryClient);
   const [persister] = useState(() =>
@@ -76,6 +81,12 @@ export default function Providers({
     if (cacheError) console.error("LoggeRythm page cache failed", cacheError);
   }, [cacheError]);
 
+  useEffect(followLocaleOfOtherTabs, []);
+  // The prerendered pages say "de"; screen readers and hyphenation need the real one.
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   // Route boundaries live below the query provider. A corrupt snapshot
   // otherwise strands the entire application on a generic browser error.
   if (cacheError) {
@@ -84,15 +95,15 @@ export default function Providers({
       <main className="grid min-h-dvh place-items-center px-5">
         <section role="alert" className="empty-panel w-full max-w-md">
           <h1 className="font-display text-xl font-bold text-foreground">
-            {blocked ? "Der Browser blockiert den Speicher" : "Gespeicherte Seiten lassen sich nicht laden"}
+            {blocked ? s.storageBlockedTitle : s.cacheBrokenTitle}
           </h1>
           <p className="mt-2 text-sm text-muted">
             {blocked
-              ? "Erlaube den lokalen Speicher für LoggeRythm und lade die Seite neu."
-              : "Lade die Seite neu, um den Seitencache aufzubauen. Deine Downloads und die Warteschlange bleiben erhalten."}
+              ? s.storageBlockedBody
+              : s.cacheBrokenBody}
           </p>
           <button type="button" className="action-primary mt-5" onClick={() => window.location.reload()}>
-            Seite neu laden
+            {s.reload}
           </button>
         </section>
       </main>
@@ -118,7 +129,7 @@ export default function Providers({
           (current) =>
             current ??
             new Error(
-              "Der persistierte UI-Cache konnte nicht wiederhergestellt werden.",
+              "The persisted query cache could not be restored.",
             ),
         )
       }

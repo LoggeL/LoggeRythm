@@ -44,7 +44,7 @@ function frames(env: PaintEnv): Rect[] {
 
 /** Short plaque duration: „97 STD.“ (whole hours), below one hour „43 MIN.“. */
 function plaqueDuration(sec: number): string {
-  return sec >= 3600 ? `${fmtInt(Math.round(sec / 3600))} STD.` : `${Math.max(1, Math.round(sec / 60))} MIN.`;
+  return sec >= 3600 ? t("salon.plaqueHours", { h: fmtInt(Math.round(sec / 3600)) }) : t("salon.plaqueMinutes", { m: Math.max(1, Math.round(sec / 60)) });
 }
 
 /**
@@ -350,11 +350,11 @@ export const salon: Painter = {
     const i = rects.findIndex((r) => inRect(x, y, r));
     if (i < 0) return null;
     const a = s.artists[i];
-    const lines = [env.opts.abstrakt ? `Rang ${a.rank}` : env.data.artists[a.artist].name];
-    lines.push(`${a.distinct_tracks} verschiedene Songs`);
-    if (!env.opts.abstrakt) lines.push(`Top: ${quote(env.data.tracks[a.top_track].title)}`);
-    lines.push(`Zuerst gehört: ${fmtDate(a.first_local.slice(0, 10), env.data.year)}`);
-    if (a.picture_error) lines.push(`Kein Bild: ${a.picture_error}`);
+    const lines = [env.opts.abstrakt ? t("hit.rank", { rank: a.rank }) : env.data.artists[a.artist].name];
+    lines.push(tn("hit.distinct", a.distinct_tracks, { n: a.distinct_tracks }));
+    if (!env.opts.abstrakt) lines.push(t("hit.top", { title: quote(env.data.tracks[a.top_track].title) }));
+    lines.push(t("hit.firstHeard", { date: fmtDate(a.first_local.slice(0, 10), env.data.year) }));
+    if (a.picture_error) lines.push(t("hit.noImage", { cause: a.picture_error }));
     return { key: `frame-${i}`, lines, x: rects[i].x + rects[i].w / 2, y: rects[i].y };
   },
 };

@@ -1,5 +1,6 @@
 import type { Track } from "@/types";
 import { assertStoredTracks } from "./player";
+import { playerStoreStrings } from "./playerStoreStrings";
 import type { QueueOrigin } from "./queuePolicy";
 
 /**
@@ -57,11 +58,11 @@ export function capturePlayerSession(
   const liveIndexes = new Map(state.queue.map((track, i) => [track, i]));
   const originalIndexes = state.originalQueue.map((track, i) => {
     const index = liveIndexes.get(track);
-    if (index === undefined) throw invalid(`"originalQueue" enthält an Position ${i + 1} einen unbekannten Eintrag.`);
+    if (index === undefined) throw invalid(playerStoreStrings.session.unknownEntry(i + 1));
     return index;
   });
   if (new Set(originalIndexes).size !== state.queue.length || originalIndexes.length !== state.queue.length) {
-    throw invalid('"originalQueue" muss jeden Eintrag aus "queue" genau einmal enthalten.');
+    throw invalid(playerStoreStrings.session.entriesOnce);
   }
   return {
     version: PLAYER_SESSION_VERSION,
@@ -81,7 +82,7 @@ export function capturePlayerSession(
 }
 
 function invalid(detail: string): Error {
-  return new Error(`Lokale Daten "${PLAYER_SESSION_KEY}": ${detail}`);
+  return new Error(playerStoreStrings.stored(PLAYER_SESSION_KEY, detail));
 }
 
 function assertOrigins(
@@ -94,7 +95,7 @@ function assertOrigins(
     value.length !== length ||
     value.some((origin) => origin !== "manual" && origin !== "context")
   ) {
-    throw invalid(`"${field}" muss ${length} Einträge mit "manual" oder "context" enthalten.`);
+    throw invalid(playerStoreStrings.session.origins(field, length));
   }
 }
 
@@ -112,7 +113,7 @@ function joinOriginalQueue(
   originalIndexes: unknown,
 ): Pick<PlayerSessionSnapshot, "originalQueue" | "originalIndexes"> {
   if (originalQueue.length !== queue.length) {
-    throw invalid(`"originalQueue" hat ${originalQueue.length} Titel, "queue" hat ${queue.length}.`);
+    throw invalid(playerStoreStrings.session.lengths(originalQueue.length, queue.length));
   }
   if (originalIndexes !== undefined) {
     if (
@@ -121,11 +122,11 @@ function joinOriginalQueue(
       new Set(originalIndexes).size !== queue.length ||
       originalIndexes.some(i => !Number.isInteger(i) || i < 0 || i >= queue.length)
     ) {
-      throw invalid('"originalQueue" braucht in "originalIndexes" jede Position der Warteschlange genau einmal.');
+      throw invalid(playerStoreStrings.session.indexesOnce);
     }
     const joined = originalIndexes.map((i, position) => {
       if (JSON.stringify(queue[i]) !== JSON.stringify(originalQueue[position])) {
-        throw invalid(`"originalQueue" stimmt an Position ${position + 1} nicht mit "originalIndexes" überein.`);
+        throw invalid(playerStoreStrings.session.indexMismatch(position + 1));
       }
       return queue[i];
     });
@@ -152,7 +153,7 @@ function joinOriginalQueue(
   for (const position of contextFirst(originalOrigins)) {
     const entry = unclaimed.get(JSON.stringify(originalQueue[position]))?.shift();
     if (!entry) {
-      throw invalid(`"originalQueue" enthält an Position ${position + 1} einen Titel, der in "queue" fehlt.`);
+      throw invalid(playerStoreStrings.session.trackMissing(position + 1));
     }
     joined[position] = entry;
   }
@@ -162,35 +163,35 @@ function joinOriginalQueue(
 /** Validates a stored snapshot. Corrupt data throws; it is never repaired or ignored. */
 export function parsePlayerSession(value: unknown): PlayerSessionSnapshot {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw invalid("Ein Sitzungsobjekt wurde erwartet.");
+    throw invalid(playerStoreStrings.session.expectedObject);
   }
   const raw = value as Record<string, unknown>;
   if (raw.version !== PLAYER_SESSION_VERSION) {
-    throw invalid(`Version ${PLAYER_SESSION_VERSION} wurde erwartet, gefunden: ${JSON.stringify(raw.version)}.`);
+    throw invalid(playerStoreStrings.session.version(PLAYER_SESSION_VERSION, JSON.stringify(raw.version)));
   }
   if (typeof raw.userId !== "string" || raw.userId === "") {
-    throw invalid('"userId" muss eine nicht leere Zeichenkette sein.');
+    throw invalid(playerStoreStrings.session.userId);
   }
   const { queue, origins, originalQueue, originalOrigins, queueContext, index, currentTime, shuffle, radioActive } = raw;
-  assertStoredTracks(`${PLAYER_SESSION_KEY}.queue`, queue, "Eine Titelliste");
-  assertStoredTracks(`${PLAYER_SESSION_KEY}.originalQueue`, originalQueue, "Eine Titelliste");
+  assertStoredTracks(`${PLAYER_SESSION_KEY}.queue`, queue, playerStoreStrings.session.expectedTracks);
+  assertStoredTracks(`${PLAYER_SESSION_KEY}.originalQueue`, originalQueue, playerStoreStrings.session.expectedTracks);
   assertOrigins("origins", origins, queue.length);
   assertOrigins("originalOrigins", originalOrigins, originalQueue.length);
   if (queueContext !== null && typeof queueContext !== "string") {
-    throw invalid('"queueContext" muss eine Zeichenkette oder null sein.');
+    throw invalid(playerStoreStrings.session.queueContext);
   }
   if (typeof index !== "number" || !Number.isInteger(index) || index < -1 || index >= queue.length) {
-    throw invalid(`"index" ${JSON.stringify(index)} liegt außerhalb einer Warteschlange mit ${queue.length} Titeln.`);
+    throw invalid(playerStoreStrings.session.index(JSON.stringify(index), queue.length));
   }
   if (typeof currentTime !== "number" || !Number.isFinite(currentTime) || currentTime < 0) {
-    throw invalid(`"currentTime" muss eine nicht negative Zahl sein, gefunden: ${JSON.stringify(currentTime)}.`);
+    throw invalid(playerStoreStrings.session.currentTime(JSON.stringify(currentTime)));
   }
   const station = raw.radioStation;
   if (station != null && (typeof station !== "string" || !station.startsWith("/radio/") || !radioActive)) {
-    throw invalid('Die gespeicherte Radiostation ist ungültig.');
+    throw invalid(playerStoreStrings.session.radioStation);
   }
   if (typeof shuffle !== "boolean" || typeof radioActive !== "boolean") {
-    throw invalid('"shuffle" und "radioActive" müssen Wahrheitswerte sein.');
+    throw invalid(playerStoreStrings.session.flags);
   }
   return {
     version: PLAYER_SESSION_VERSION,

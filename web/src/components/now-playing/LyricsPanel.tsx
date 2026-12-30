@@ -7,6 +7,8 @@ import { useLyricsTranslation } from "@/hooks/useLyricsTranslation";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import LyricsVariantToggle from "@/components/LyricsVariantToggle";
 import WordTimingStatus from "@/components/WordTimingStatus";
+import { lyricsStrings } from "@/components/lyricsStrings";
+import { useStrings } from "@/hooks/useStrings";
 import { countInDots, lineStartsAt, posterWords, sungUntil } from "@/lib/poster";
 import type { Track } from "@/types";
 import InkedWord from "./InkedWord";
@@ -24,6 +26,7 @@ const PILL = "label-mono rounded-full border bg-[#0f0e11]/80 px-2.5 py-0.5 text-
  * pauses the follow until "Synchronisieren".
  */
 export default function LyricsPanel({ track }: { track: Track }) {
+  const text = useStrings(lyricsStrings);
   const currentTime = useLivePlaybackTime(true);
   const seek = usePlayerStore((s) => s.seek);
   const lyrics = useLyrics(track.artist, track.title, track.id, currentTime, {
@@ -36,17 +39,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
   const translation = useLyricsTranslation(track.id, lyrics, translateOn);
   const { scrollRef, activeRef, userScrolled, resumeSync } = useActiveLineScroll(active, lines, translation.translations);
   const translationNotice =
-    translation.status === "loading"
-      ? "Wird übersetzt…"
-      : translation.status === "already-in-language"
-        ? "Bereits auf Deutsch"
-        : translation.status === "unavailable"
-          ? "Übersetzung nicht eingerichtet"
-          : translation.status === "mismatch"
-            ? "Übersetzung passt nicht"
-            : translation.status === "failed"
-              ? "Übersetzung fehlgeschlagen"
-              : null;
+    translation.status === "off" || translation.status === "ready" ? null : text.translation[translation.status];
   const translationFailed = translation.status === "failed" || translation.status === "mismatch";
   const next = lines[active + 1];
   const dots = hasTimedLines && next
@@ -56,21 +49,21 @@ export default function LyricsPanel({ track }: { track: Track }) {
   return (
     <div className={styles.reading}>
       <div className={`${styles.dark} ${styles.readingTools}`}>
-        <h2 className="sr-only">Songtext</h2>
+        <h2 className="sr-only">{text.title}</h2>
         <LyricsVariantToggle lyrics={lyrics} />
-        {showLines && !hasTimedLines && <span className={`${PILL} border-white/14 text-foreground/85`}>Nicht synchronisiert</span>}
+        {showLines && !hasTimedLines && <span className={`${PILL} border-white/14 text-foreground/85`}>{text.notSynced}</span>}
         {showLines && <WordTimingStatus lyrics={lyrics} />}
         {showLines && translation.available && (
           <button
             type="button"
             onClick={() => setTranslateOn((on) => !on)}
             aria-pressed={translateOn}
-            title={translateOn ? "Übersetzung ausblenden" : "Übersetzung unter jeder Zeile anzeigen"}
+            title={translateOn ? text.hideTranslation : text.showTranslation}
             className={`min-h-8 rounded-full border bg-[#0f0e11]/80 px-2.5 py-1 text-[11px] font-bold transition-colors ${
               translateOn ? "border-accent/40 text-accent-soft" : "border-white/14 text-foreground/80 hover:text-foreground"
             } ${translation.status === "loading" ? "animate-pulse motion-reduce:animate-none" : ""}`}
           >
-            Übersetzen
+            {text.translate}
           </button>
         )}
         {showLines && translationNotice && (
@@ -78,11 +71,11 @@ export default function LyricsPanel({ track }: { track: Track }) {
             <button
               type="button"
               onClick={translation.retry}
-              aria-label={`${translationNotice} · Erneut versuchen`}
-              title={translation.error ? `${userMessage(translation.error)} – erneut versuchen` : "Erneut versuchen"}
+              aria-label={`${translationNotice} · ${text.retry}`}
+              title={translation.error ? text.retryBecause(userMessage(translation.error)) : text.retry}
               className="min-h-8 rounded-full bg-[#1a1114]/88 px-2.5 py-1 text-[11px] text-danger underline-offset-2 hover:underline"
             >
-              <span className={styles.translationFailure}>{translationNotice} · </span>Erneut versuchen
+              <span className={styles.translationFailure}>{translationNotice} · </span>{text.retry}
             </button>
           ) : (
             <span role="status" className="rounded-full bg-[#0f0e11]/80 px-2.5 py-0.5 text-[11px] text-foreground/80">
@@ -96,7 +89,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
             onClick={resumeSync}
             className="action-secondary min-h-8 border-accent/50 bg-[#0f0e11]/85 px-3 text-xs text-accent-soft hover:bg-[#0f0e11]/95"
           >
-            Synchronisieren
+            {text.resync}
           </button>
         )}
       </div>
@@ -106,7 +99,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
           data-np-scroll
           data-timed={hasTimedLines ? "true" : undefined}
           role="region"
-          aria-label="Songtextzeilen"
+          aria-label={text.lines}
           tabIndex={hasTimedLines ? undefined : 0}
           className={`no-scrollbar ${styles.verses}`}
         >
@@ -135,7 +128,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
                 className={styles.verse}
               >
                 {dots !== null && i === active + 1 && (
-                  <span className={styles.countIn} role="img" aria-label={`Einsatz in ${4 - dots}`}>
+                  <span className={styles.countIn} role="img" aria-label={text.countIn(4 - dots)}>
                     {[1, 2, 3].map((dot) => (
                       <span key={dot} data-lit={dot <= dots} />
                     ))}

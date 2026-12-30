@@ -7,7 +7,8 @@ import { SEARCH_MIN_LENGTH, canSearch, peopleSearchOptions } from "@/lib/catalog
 import { useCatalogSearch } from "@/hooks/useCatalogSearch";
 import { searchFeedback } from "@/lib/searchFeedback";
 import { usePlayerStore } from "@/store/player";
-import { radioHref, stationLabel } from "@/lib/radioStation";
+import { radioHref } from "@/lib/radioStation";
+import { radioStationStrings } from "@/lib/radioStationStrings";
 import type { Track } from "@/types";
 import { useSearchNavigation } from "@/hooks/useSearchNavigation";
 import { useRecentSearches } from "@/hooks/useRecentSearches";
@@ -29,6 +30,8 @@ import ArtistResults from "./_components/ArtistResults";
 import AlbumResults from "./_components/AlbumResults";
 import PlaylistResults from "./_components/PlaylistResults";
 import ProfileResults from "./_components/ProfileResults";
+import { useStrings } from "@/hooks/useStrings";
+import { searchStrings } from "./searchStrings";
 import { pickTopHit, sortSearchTracks, type SearchTab } from "./results";
 
 /** How many results of each type the combined view previews. */
@@ -39,6 +42,7 @@ const PREVIEW_LIBRARY = 5;
 const LIBRARY_TRACKS = 10;
 
 export default function SearchPage() {
+  const s = useStrings(searchStrings);
   const { input, query, tab, sort, preparing, setTab, setSort, openResults, retryRef } = useSearchNavigation();
   const { recent, remember, remove, clear: clearRecent } = useRecentSearches();
   const [importing, setImporting] = useState(false);
@@ -91,10 +95,10 @@ export default function SearchPage() {
   const artists = artistsQ.data ?? [];
   const playlists = playlistsQ.data ?? [];
   const profiles = profilesQ.data ?? [];
-  const activeQueries = [...sources, ...(wantProfiles ? [{ label: "Profile", result: profilesQ }] : [])];
+  const activeQueries = [...sources, ...(wantProfiles ? [{ label: s.tabs.profile, result: profilesQ }] : [])];
   const feedback = searchFeedback([
     ...activeQueries,
-    ...(libraryActive ? [{ label: "Lieblingssongs", result: likes }] : []),
+    ...(libraryActive ? [{ label: s.likedSongs, result: likes }] : []),
   ]);
   useImperativeHandle(retryRef, () => feedback.retry, [feedback.retry]);
   const fetching = activeQueries.some(({ result }) => result.isFetching) || (libraryActive && likes.isFetching);
@@ -123,7 +127,7 @@ export default function SearchPage() {
       state.toggle();
       return;
     }
-    playQueue([track], 0, stationLabel.personal(track), { station: radioHref("song", track.id) });
+    playQueue([track], 0, radioStationStrings.from(track.title), { station: radioHref("song", track.id) });
   };
   const playTrack = (index: number) => {
     playWithRadio(tracks, index);
@@ -146,26 +150,26 @@ export default function SearchPage() {
   return (
     <div className="@container/search flex flex-col gap-7 md:gap-9">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className={idle || importing ? "page-title mr-auto" : "sr-only"}>Suche</h1>
+        <h1 className={idle || importing ? "page-title mr-auto" : "sr-only"}>{s.title}</h1>
         {!idle && !importing && (
           <SearchFilters tab={tab} sort={sort} showSort={enabled && tab === "track"} onTab={setTab} onSort={setSort} />
         )}
         <button
           type="button"
-          aria-label={compactImport ? "Spotify-Import" : undefined}
-          title={compactImport ? "Spotify-Import" : undefined}
+          aria-label={compactImport ? s.import : undefined}
+          title={compactImport ? s.import : undefined}
           className={`action-secondary shrink-0 ${compactImport ? "@max-[43rem]/search:w-11 @max-[43rem]/search:px-0" : ""}`}
           onClick={() => setImporting((current) => !current)}
           aria-expanded={importing}
           aria-controls="search-import"
         >
           <ImportIcon width={17} height={17} />
-          <span className={compactImport ? "@max-[43rem]/search:hidden" : undefined}>{importing ? "Import schließen" : "Spotify-Import"}</span>
+          <span className={compactImport ? "@max-[43rem]/search:hidden" : undefined}>{importing ? s.closeImport : s.import}</span>
         </button>
       </div>
 
       {importing && (
-        <section id="search-import" aria-label="Spotify-Import">
+        <section id="search-import" aria-label={s.import}>
           <ImportPanel />
         </section>
       )}
@@ -183,7 +187,7 @@ export default function SearchPage() {
       )}
 
       {libraryShown.length > 0 && (
-        <ResultSection label="In deiner Bibliothek" heading>
+        <ResultSection label={s.inLibrary} heading>
           <LibraryResults tracks={libraryShown} onPlay={playLibraryTrack} onActivate={rememberLibraryResult} />
         </ResultSection>
       )}
@@ -194,11 +198,11 @@ export default function SearchPage() {
           standalone={!hasResults && !fetching}
           alternative={hasDownloads ? (
             <Link href="/library?tab=downloads" className="action-secondary min-h-11">
-              <DownloadIcon width={16} height={16} /> Downloads
+              <DownloadIcon width={16} height={16} /> {s.downloads}
             </Link>
           ) : (
             <Link href="/library?tab=liked" className="action-secondary min-h-11">
-              <LibraryIcon width={16} height={16} /> Zur Bibliothek
+              <LibraryIcon width={16} height={16} /> {s.toLibrary}
             </Link>
           )}
         />
@@ -208,7 +212,7 @@ export default function SearchPage() {
         <div aria-busy="true" className="flex flex-col gap-3">
           <p role="status" className="flex items-center gap-2 text-sm text-muted">
             <SpinnerIcon aria-hidden="true" className="motion-safe:animate-spin" width={16} height={16} />
-            {hasResults ? "Suche nach weiteren Treffern…" : "Suche läuft…"}
+            {hasResults ? s.searchingMore : s.searching}
           </p>
           {!preparing && !hasResults && !showNotice && (
             <div aria-hidden="true">
@@ -222,36 +226,36 @@ export default function SearchPage() {
         <div className="flex flex-col gap-9">
           {!fetching && !feedback.hasIssue && (
             <p role="status" aria-live="polite" className="sr-only">
-              {loadedCount} {loadedCount === 1 ? "Ergebnis" : "Ergebnisse"} geladen.
+              {s.loaded(loadedCount)}
             </p>
           )}
           {nothing && (
             <EmptyState
               icon={<SearchIcon width={24} height={24} />}
-              title={`Keine Ergebnisse für „${query}“.`}
+              title={s.nothing(query)}
               action={
                 combined ? (
                   <Link href="/genre" className="action-secondary">
-                    Musik entdecken
+                    {s.discoverMusic}
                   </Link>
                 ) : (
                   <button type="button" className="action-secondary" onClick={() => setTab("all")}>
-                    In allen Bereichen suchen
+                    {s.searchEverywhere}
                   </button>
                 )
               }
             >
-              Prüfe die Schreibweise oder versuche es mit weniger Wörtern.
+              {s.nothingHint}
             </EmptyState>
           )}
 
           {combined && topHit && (
             <div className={tracks.length > 0 ? "grid gap-9 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-6" : "max-w-xl"}>
-              <ResultSection label="Top-Treffer" heading className="flex flex-col">
+              <ResultSection label={s.topHit} heading className="flex flex-col">
                 <TopHit hit={topHit} onPlay={playTopHit} onOpen={rememberQuery} />
               </ResultSection>
               {tracks.length > 0 && (
-                <ResultSection label="Titel" heading onShowAll={showAll("track")}>
+                <ResultSection label={s.tabs.track} heading onShowAll={showAll("track")}>
                   <TrackResults tracks={tracks} limit={PREVIEW_TRACKS} onPlay={playTrack} onActivate={rememberResult} />
                 </ResultSection>
               )}
@@ -259,31 +263,31 @@ export default function SearchPage() {
           )}
 
           {tab === "track" && tracks.length > 0 && (
-            <ResultSection label={libraryShown.length > 0 ? "Weitere Titel" : "Titel"} heading={libraryShown.length > 0}>
+            <ResultSection label={libraryShown.length > 0 ? s.moreTracks : s.tabs.track} heading={libraryShown.length > 0}>
               <TrackResults tracks={tracks} onPlay={playTrack} onActivate={rememberResult} />
             </ResultSection>
           )}
 
           {(combined || tab === "artist") && listedArtists.length > 0 && (
-            <ResultSection label="Künstler" heading={combined} onShowAll={showAll("artist")}>
+            <ResultSection label={s.tabs.artist} heading={combined} onShowAll={showAll("artist")}>
               <ArtistResults artists={listedArtists} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
             </ResultSection>
           )}
 
           {wantProfiles && profiles.length > 0 && (
-            <ResultSection label="Profile" heading={combined} onShowAll={showAll("profile")}>
+            <ResultSection label={s.tabs.profile} heading={combined} onShowAll={showAll("profile")}>
               <ProfileResults profiles={combined ? profiles.slice(0, PREVIEW_CARDS) : profiles} layout={layout} onActivate={rememberResult} />
             </ResultSection>
           )}
 
           {(combined || tab === "album") && albums.length > 0 && (
-            <ResultSection label="Alben" heading={combined} onShowAll={showAll("album")}>
+            <ResultSection label={s.tabs.album} heading={combined} onShowAll={showAll("album")}>
               <AlbumResults albums={combined ? albums.slice(0, PREVIEW_CARDS) : albums} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
             </ResultSection>
           )}
 
           {(combined || tab === "playlist") && playlists.length > 0 && (
-            <ResultSection label="Playlists" heading={combined} onShowAll={showAll("playlist")}>
+            <ResultSection label={s.tabs.playlist} heading={combined} onShowAll={showAll("playlist")}>
               <PlaylistResults playlists={combined ? playlists.slice(0, PREVIEW_CARDS) : playlists} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
             </ResultSection>
           )}

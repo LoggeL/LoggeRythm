@@ -16,7 +16,11 @@ import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
 import { CollectionSkeleton, useLoadingPlaceholder } from "@/app/playlist/_components/CollectionPageState";
 import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem, useSaveAsPlaylistItem } from "@/app/playlist/_components/CollectionActions";
 import { tracksSummary } from "@/app/playlist/_components/collectionMeta";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { serverText, serverTextIn } from "@/lib/serverStrings";
 import type { HomeShelf } from "@/types";
+import { mixStrings } from "./mixStrings";
 
 // Home links to mixes from three feeds:
 // - `byl-*` ("because you listened")
@@ -27,118 +31,124 @@ const PERSONAL_MIX_KEYS = new Set(["on-repeat", "forgotten-favorites", "unheard-
 
 function mixSource(key: string, userId: string | null) {
   if (key.startsWith(BECAUSE_YOU_LISTENED_PREFIX)) {
-    return { ...shelfOptions("because", key, userId), label: "Empfehlungen zu deiner Musik" };
+    return { ...shelfOptions("because", key, userId), feed: "because" as const };
   }
   if (PERSONAL_MIX_KEYS.has(key)) {
-    return { queryKey: ["home-personal-mixes", userId], queryFn: () => api.homePersonalMixes(), label: "Aus deinem Hörverlauf" };
+    return { queryKey: ["home-personal-mixes", userId], queryFn: () => api.homePersonalMixes(), feed: "personal" as const };
   }
-  return { ...shelfOptions("mixes", key, userId), label: "Deine Mixe" };
+  return { ...shelfOptions("mixes", key, userId), feed: "mixes" as const };
 }
 
 export default function MixPage({ params }: { params: Promise<{ key: string }> }) {
+  const s = useStrings(mixStrings);
+  const ui = useStrings(uiStrings);
   const { key: rawKey } = use(params);
   const key = decodeURIComponent(rawKey);
   const account = useMe();
   const me = account.data;
   const userId = me ? String(me.id) : null;
-  const source = mixSource(key, userId);
+  const { feed, ...source } = mixSource(key, userId);
   const mixes = useQuery<HomeShelf[]>({
     ...source,
     enabled: userId !== null,
   });
 
   const loading = useLoadingPlaceholder(account.isLoading || mixes.isLoading);
-  if (loading) return <CollectionSkeleton pageTitle="Mix" />;
+  if (loading) return <CollectionSkeleton pageTitle={s.mix} />;
 
   if ((!me && account.isPaused) || (me && mixes.isPaused && mixes.data === undefined)) {
     return (
-      <EmptyState heading title="Keine Verbindung">
-        Dein Mix wird geladen, sobald du wieder online bist.
+      <EmptyState heading title={ui.noConnection}>
+        {s.offline}
       </EmptyState>
     );
   }
   if (!me) {
     // A failed account lookup is not the same as being signed out.
-    if (account.isError) return <QueryError pageTitle="Mix" label="Deine Kontodaten" query={account} />;
+    if (account.isError) return <QueryError pageTitle={s.mix} label={ui.accountData} query={account} />;
     return (
       <EmptyState heading
-        title="Melde dich an, um deine Mixe zu hören"
+        title={s.signInTitle}
         action={
           <Link href="/login" className="action-primary">
-            Anmelden
+            {ui.signIn}
           </Link>
         }
       >
-        Mixe werden aus der Musik zusammengestellt, die du hörst.
+        {s.signInBody}
       </EmptyState>
     );
   }
 
-  if (mixes.data === undefined) return <QueryError pageTitle="Mix" label={source.label} query={mixes} />;
+  if (mixes.data === undefined) return <QueryError pageTitle={s.mix} label={s.feeds[feed]} query={mixes} />;
 
   const mix = mixes.data.find((candidate) => candidate.key === key);
   if (!mix) {
     return (
       <EmptyState heading
-        title="Playlist nicht gefunden"
+        title={s.notFound}
         action={
           <Link href="/" className="action-secondary">
-            Zur Startseite
+            {s.toHome}
           </Link>
         }
       >
-        Dieser Mix gehört nicht mehr zu deinen aktuellen Empfehlungen.
+        {s.notFoundBody}
       </EmptyState>
     );
   }
 
   return (
     <div>
-      <QueryError label="Deine Kontodaten" query={account} className="mb-4" />
-      <QueryError label={source.label} query={mixes} className="mb-4" />
+      <QueryError label={ui.accountData} query={account} className="mb-4" />
+      <QueryError label={s.feeds[feed]} query={mixes} className="mb-4" />
       <MixView mix={mix} />
     </div>
   );
 }
 
 function MixView({ mix }: { mix: HomeShelf }) {
+  const s = useStrings(mixStrings);
+  const locale = useLocale();
   const playQueue = usePlayerStore((state) => state.playQueue);
+  const title = serverText(mix.title);
+  const subtitle = mix.subtitle && serverText(mix.subtitle);
   const tracks = mix.tracks;
   const cover = mix.cover || tracks.find((track) => track.cover)?.cover;
   const queueAll = useQueueAllItem(tracks);
-  const savePlaylist = useSaveAsPlaylistItem(mix.title, tracks, mix.subtitle);
+  const savePlaylist = useSaveAsPlaylistItem(title, tracks, subtitle);
 
   return (
     <>
       <CollectionHero
-        eyebrow="Für dich gemixt"
-        title={mix.title}
-        description={mix.subtitle}
+        eyebrow={s.eyebrow}
+        title={title}
+        description={subtitle}
         metadata={tracksSummary(tracks)}
         coverUrl={cover}
         artwork={<Cover src={cover} eager />}
         actions={
           <>
-            <PlayCollectionButton tracks={tracks} context={mix.title} />
-            <ShuffleCollectionButton tracks={tracks} context={mix.title} />
-            {tracks.length > 0 && <CollectionMenu label="Weitere Optionen für diesen Mix" items={[queueAll, savePlaylist]} />}
+            <PlayCollectionButton tracks={tracks} context={title} otherContext={serverTextIn(locale === "de" ? "en" : "de", mix.title)} />
+            <ShuffleCollectionButton tracks={tracks} context={title} />
+            {tracks.length > 0 && <CollectionMenu label={s.moreOptions} items={[queueAll, savePlaylist]} />}
           </>
         }
       />
       <CollectionTracks count={tracks.length}>
         {tracks.length === 0 ? (
           <EmptyState
-            title="Diese Playlist ist leer"
+            title={s.empty}
             action={
               <Link href="/search" className="action-secondary">
-                Musik entdecken
+                {s.discoverMusic}
               </Link>
             }
           >
-            Höre mehr Musik, damit dieser Mix gefüllt werden kann.
+            {s.emptyBody}
           </EmptyState>
         ) : (
-          tracks.map((track, index) => <TrackRow key={track.id} track={track} index={index} onPlay={() => playQueue(tracks, index, mix.title)} />)
+          tracks.map((track, index) => <TrackRow key={track.id} track={track} index={index} onPlay={() => playQueue(tracks, index, title)} />)
         )}
       </CollectionTracks>
     </>

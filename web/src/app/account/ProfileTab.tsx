@@ -4,34 +4,40 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { playbackSettingsWriter } from "@/lib/playbackSettings";
 import { useAuthProviders, useLogout } from "@/hooks/useAuth";
+import { useStrings } from "@/hooks/useStrings";
 import { api } from "@/lib/api";
 import { fetchLatestApk } from "@/lib/androidRelease";
+import { formatNumber } from "@/lib/i18n";
 import { toast } from "@/store/toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { GoogleMark } from "@/components/GoogleAuthButton";
+import LanguageSwitch from "@/components/LanguageSwitch";
+import { languageStrings } from "@/components/languageStrings";
 import Modal from "@/components/Modal";
 import { EyeIcon, EyeOffIcon } from "@/components/feedbackIcons";
-import { CloseIcon, DownloadIcon, EditIcon, UserIcon, UsersIcon } from "@/components/icons";
+import { CloseIcon, DownloadIcon, EditIcon, GlobeIcon, UserIcon, UsersIcon } from "@/components/icons";
 import { GOOGLE_LINK_START_HREF } from "@/lib/googleAuth";
 import type { PlaybackSettings, User } from "@/types";
 import { userMessage } from "@/lib/userMessage";
 import PasskeysCard from "./PasskeysCard";
 import Switch from "@/components/ui/Switch";
 import { SectionError, SettingsCard, SettingsRow } from "./presentation";
+import { profileTabStrings } from "./profileTabStrings";
 
 const FORM_ID = "edit-profile-form";
 function AndroidAppCard() {
+  const s = useStrings(profileTabStrings).android;
   const apk = useQuery({ queryKey: ["android-apk"], queryFn: fetchLatestApk, staleTime: 60 * 60 * 1000, retry: false });
 
   return (
     <SettingsCard
-      title="Android-App"
-      description="Beim ersten Mal musst du die Installation aus unbekannten Quellen erlauben."
+      title={s.title}
+      description={s.description}
       icon={<DownloadIcon width={18} height={18} />}
       action={
         apk.data ? (
           <a href={apk.data.url} download className="action-primary">
-            <DownloadIcon width={16} height={16} /> APK herunterladen
+            <DownloadIcon width={16} height={16} /> {s.download}
           </a>
         ) : (
           <button
@@ -40,19 +46,19 @@ function AndroidAppCard() {
             disabled={apk.isFetching || apk.isPaused}
             className="action-secondary"
           >
-            {apk.isPaused ? "Wartet auf Verbindung…" : apk.isFetching ? "Version wird geladen…" : "Erneut versuchen"}
+            {apk.isPaused ? s.waiting : apk.isFetching ? s.loading : s.retry}
           </button>
         )
       }
     >
       {apk.data && (
         <p className="text-sm text-muted tabular-nums">
-          Version {apk.data.version} · {(apk.data.sizeBytes / (1024 * 1024)).toLocaleString("de-DE", { maximumFractionDigits: 1 })} MB
+          {s.version(apk.data.version, formatNumber(apk.data.sizeBytes / (1024 * 1024), { maximumFractionDigits: 1 }))}
         </p>
       )}
       {apk.error && (
         <p role="alert" className="error-panel">
-          {apk.data ? "Die angezeigte Version konnte nicht aktualisiert werden." : userMessage(apk.error)}
+          {apk.data ? s.stale : userMessage(apk.error)}
         </p>
       )}
     </SettingsCard>
@@ -68,6 +74,7 @@ function PasswordInput({ id, label, autoComplete, value, onChange, hint, error =
   hint: string;
   error?: string | null;
 }) {
+  const s = useStrings(profileTabStrings).edit;
   const [visible, setVisible] = useState(false);
   return (
     <div className="flex flex-col gap-1.5 text-sm font-medium">
@@ -87,7 +94,7 @@ function PasswordInput({ id, label, autoComplete, value, onChange, hint, error =
         <button
           type="button"
           onClick={() => setVisible((current) => !current)}
-          aria-label={visible ? "Passwort verbergen" : "Passwort anzeigen"}
+          aria-label={visible ? s.hidePassword : s.showPassword}
           aria-pressed={visible}
           className="action-icon absolute right-0.5 top-1/2 h-10 min-h-10 w-10 -translate-y-1/2"
         >
@@ -102,13 +109,15 @@ function PasswordInput({ id, label, autoComplete, value, onChange, hint, error =
 }
 
 function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
+  const strings = useStrings(profileTabStrings);
+  const s = strings.edit;
   const qc = useQueryClient();
   const [form, setForm] = useState({ display_name: me.display_name ?? "", email: me.email, password: "", current_password: "" });
 
   const displayName = form.display_name.trim();
   const email = form.email.trim();
-  const emailError = email ? null : "Die E-Mail darf nicht leer sein.";
-  const passwordError = form.password && form.password.length < 8 ? "Das Passwort braucht mindestens 8 Zeichen." : null;
+  const emailError = email ? null : s.emailMissing;
+  const passwordError = form.password && form.password.length < 8 ? s.passwordTooShort : null;
   const changed = displayName !== (me.display_name ?? "") || email !== me.email || form.password !== "";
   const hasPassword = me.has_password !== false;
   const needsCurrentPassword = hasPassword && (email !== me.email || form.password !== "");
@@ -124,7 +133,7 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
       return api.updateMe(patch);
     },
     onSuccess: () => {
-      toast.success("Profil aktualisiert.");
+      toast.success(profileTabStrings.edit.saved);
       qc.invalidateQueries({ queryKey: ["me"] });
       onClose();
     },
@@ -134,14 +143,14 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
     <Modal
       open
       onClose={onClose}
-      title="Profil bearbeiten"
+      title={s.title}
       footer={
         <>
           <button type="button" onClick={onClose} disabled={save.isPending} className="action-secondary">
-            Abbrechen
+            {s.cancel}
           </button>
           <button type="submit" form={FORM_ID} disabled={save.isPending || incomplete} className="action-primary">
-            {save.isPending ? "Speichert…" : "Speichern"}
+            {save.isPending ? s.saving : s.save}
           </button>
         </>
       }
@@ -157,7 +166,7 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
         className="flex flex-col gap-4 pt-1"
       >
         <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Anzeigename
+          {strings.personal.displayName}
           <input
             data-dialog-autofocus
             autoComplete="nickname"
@@ -168,7 +177,7 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
           />
         </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
-          E-Mail
+          {strings.personal.email}
           <input
             type="email"
             required
@@ -187,30 +196,30 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
         </label>
         <PasswordInput
           id="edit-profile-password"
-          label="Neues Passwort"
+          label={s.newPassword}
           autoComplete="new-password"
           value={form.password}
           onChange={(password) => setForm((current) => ({ ...current, password }))}
           error={passwordError}
           hint={
             hasPassword
-              ? "Leer lassen, um dein Passwort zu behalten."
-              : "Optional – legt zusätzlich ein Passwort für die E-Mail-Anmeldung fest."
+              ? s.keepPasswordHint
+              : s.firstPasswordHint
           }
         />
         {needsCurrentPassword && (
           <PasswordInput
             id="edit-profile-current-password"
-            label="Aktuelles Passwort"
+            label={s.currentPassword}
             autoComplete="current-password"
             value={form.current_password}
             onChange={(current_password) => setForm((current) => ({ ...current, current_password }))}
-            hint="Nötig, um E-Mail oder Passwort zu ändern."
+            hint={s.currentPasswordHint}
           />
         )}
         {save.error && (
           <p role="alert" className="error-panel">
-            Speichern fehlgeschlagen: {userMessage(save.error)}
+            {s.failed(userMessage(save.error))}
           </p>
         )}
       </form>
@@ -220,34 +229,14 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
 
 type DiagnosticsPrivacyField = "diagnostics_transitions" | "diagnostics_audio_performance" | "diagnostics_include_tracks";
 
-const DIAGNOSTICS_PRIVACY_ROWS: { field: DiagnosticsPrivacyField; label: string; description: string }[] = [
-  {
-    field: "diagnostics_transitions",
-    label: "Übergangs-Diagnose senden",
-    description:
-      "Die Android-App meldet, wenn ein Smart-Crossfade nicht ausgerichtet werden konnte oder ein DJ-Übergang abgelehnt wurde. Ausschalten löscht bereits gesendete Übergangsdaten.",
-  },
-  {
-    field: "diagnostics_audio_performance",
-    label: "Audio-Leistungsdaten senden",
-    description:
-      "Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer. Ausschalten löscht bereits gesendete Leistungsdaten.",
-  },
-  {
-    field: "diagnostics_include_tracks",
-    label: "Titel in Diagnosedaten nennen",
-    description:
-      "Diagnosedaten dürfen die IDs der beteiligten Titel enthalten. Ausschalten entfernt sie aus bereits gesendeten Daten.",
-  },
+const DIAGNOSTICS_PRIVACY_FIELDS: readonly DiagnosticsPrivacyField[] = [
+  "diagnostics_transitions",
+  "diagnostics_audio_performance",
+  "diagnostics_include_tracks",
 ];
 
-const DIAGNOSTICS_PRIVACY_TOASTS: Record<DiagnosticsPrivacyField, [string, string]> = {
-  diagnostics_transitions: ["Übergangs-Diagnose wird gesendet.", "Übergangs-Diagnose ist aus; gesendete Daten wurden gelöscht."],
-  diagnostics_audio_performance: ["Audio-Leistungsdaten werden gesendet.", "Audio-Leistungsdaten sind aus; gesendete Daten wurden gelöscht."],
-  diagnostics_include_tracks: ["Diagnosedaten dürfen Titel nennen.", "Diagnosedaten nennen keine Titel mehr."],
-};
-
 function PrivacyCard() {
+  const s = useStrings(profileTabStrings).privacy;
   const saveSettings = playbackSettingsWriter(useQueryClient());
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
@@ -259,13 +248,10 @@ function PrivacyCard() {
     mutationFn: (share: boolean) => api.updateSettings({ share_listening_activity: share }),
     onSuccess: (next) => {
       if (!saveSettings(next)) return;
-      toast.success(
-        next.share_listening_activity
-          ? "Teilen der Höraktivität ist aktiviert."
-          : "Höraktivität ist jetzt privat.",
-      );
+      const { share } = profileTabStrings.privacy;
+      toast.success(next.share_listening_activity ? share.on : share.off);
     },
-    onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(profileTabStrings.privacy.saveFailed(userMessage(err))),
   });
 
   const updateDiagnostics = useMutation({
@@ -273,53 +259,50 @@ function PrivacyCard() {
       api.updateSettings({ privacy: { [field]: value } }),
     onSuccess: (next, { field }) => {
       if (!saveSettings(next)) return;
-      toast.success(DIAGNOSTICS_PRIVACY_TOASTS[field][next.privacy[field] ? 0 : 1]);
+      const text = profileTabStrings.privacy.diagnostics[field];
+      toast.success(next.privacy[field] ? text.on : text.off);
     },
-    onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(profileTabStrings.privacy.saveFailed(userMessage(err))),
   });
 
   const deleteDiagnostics = useMutation({
     mutationFn: api.deleteMyDiagnostics,
     onSuccess: (result) => {
       setConfirmingDelete(false);
-      toast.success(
-        result.deleted === 0
-          ? "Es waren keine Diagnosedaten gespeichert."
-          : `${result.deleted} ${result.deleted === 1 ? "Diagnoseereignis" : "Diagnoseereignisse"} gelöscht.`,
-      );
+      const { remove } = profileTabStrings.privacy;
+      toast.success(result.deleted === 0 ? remove.nothing : remove.done(result.deleted));
     },
-    onError: (err) => toast.error(`Diagnosedaten konnten nicht gelöscht werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(profileTabStrings.privacy.remove.failed(userMessage(err))),
   });
 
   const busy = updateShare.isPending || updateDiagnostics.isPending;
   const audience = data?.listening_activity_audience;
   if (audience !== undefined && audience !== "mutual_follows") {
-    throw new Error("Unbekannte Einstellung für die Sichtbarkeit der Höraktivität (listening_activity_audience).");
+    throw new Error(s.unknownAudience);
   }
   const mutualOnly = audience === "mutual_follows";
 
   return (
     <SettingsCard
-      title="Privatsphäre"
-      description="Alles ist standardmäßig aus. Diagnosedaten sieht nur der Betreiber, sie werden nach 90 Tagen gelöscht."
+      title={s.title}
+      description={s.description}
       icon={<UsersIcon width={18} height={18} />}
     >
       <ConfirmDialog
         open={confirmingDelete}
-        title="Diagnosedaten löschen?"
-        confirmLabel="Löschen"
+        title={s.remove.title}
+        confirmLabel={s.remove.confirm}
         destructive
         busy={deleteDiagnostics.isPending}
         onCancel={() => setConfirmingDelete(false)}
         onConfirm={() => deleteDiagnostics.mutate()}
       >
-        Alle Diagnoseereignisse, die deine Android-App an den Server gesendet hat, werden endgültig gelöscht. Deine
-        Einstellungen bleiben unverändert.
+        {s.remove.body}
       </ConfirmDialog>
       {isLoading && <span className="skeleton block h-11 rounded-xl" />}
       {error && (
         <SectionError
-          label="Die Privatsphäre-Einstellungen"
+          label={s.settings}
           error={error}
           retrying={isFetching}
           onRetry={() => void refetch()}
@@ -328,31 +311,29 @@ function PrivacyCard() {
       {data && (
         <>
           <SettingsRow
-            label="Höraktivität teilen"
-            description={mutualOnly
-              ? "Freunde sehen deinen aktuellen Titel und Gerätenamen und können deiner Jam beitreten. Dafür müsst ihr euch gegenseitig folgen."
-              : "Auf diesem Server können alle freigeschalteten Konten deinen aktuellen Titel und Gerätenamen sehen und deiner Jam beitreten."}
+            label={s.share.label}
+            description={mutualOnly ? s.share.friendsHint : s.share.everyoneHint}
           >
             <Switch
-              label={mutualOnly ? "Höraktivität mit Freunden teilen" : "Höraktivität mit allen freigeschalteten Konten teilen"}
+              label={mutualOnly ? s.share.friendsSwitch : s.share.everyoneSwitch}
               checked={data.privacy.share_listening_activity}
               disabled={busy}
               onChange={(checked) => updateShare.mutate(checked)}
             />
           </SettingsRow>
-          {DIAGNOSTICS_PRIVACY_ROWS.map((row) => (
-            <SettingsRow key={row.field} label={row.label} description={row.description}>
+          {DIAGNOSTICS_PRIVACY_FIELDS.map((field) => (
+            <SettingsRow key={field} label={s.diagnostics[field].label} description={s.diagnostics[field].description}>
               <Switch
-                label={row.label}
-                checked={data.privacy[row.field]}
+                label={s.diagnostics[field].label}
+                checked={data.privacy[field]}
                 disabled={busy}
-                onChange={(checked) => updateDiagnostics.mutate({ field: row.field, value: checked })}
+                onChange={(checked) => updateDiagnostics.mutate({ field, value: checked })}
               />
             </SettingsRow>
           ))}
           <SettingsRow
-            label="Diagnosedaten löschen"
-            description="Entfernt alle bisher gesendeten Diagnoseereignisse dieses Kontos sofort."
+            label={s.remove.label}
+            description={s.remove.description}
           >
             <button
               type="button"
@@ -360,7 +341,7 @@ function PrivacyCard() {
               disabled={deleteDiagnostics.isPending}
               className="action-secondary"
             >
-              Diagnosedaten löschen
+              {s.remove.label}
             </button>
           </SettingsRow>
         </>
@@ -372,35 +353,36 @@ function PrivacyCard() {
 /** Google row of the personal data card: link state and, when the server offers
  *  Google and the account has none yet, the full-page link flow. */
 function GoogleAccountRow({ linked }: { linked: boolean }) {
+  const s = useStrings(profileTabStrings).google;
   const providers = useAuthProviders();
   const canLink = !linked && providers.data?.google === true;
 
   return (
     <SettingsRow
-      label="Google-Konto"
+      label={s.title}
       description={
         linked
-          ? "Du kannst dich mit Google bei diesem Konto anmelden."
+          ? s.linkedHint
           : providers.isError
-            ? `Ob Google angeboten wird, konnte nicht geprüft werden: ${userMessage(providers.error)}`
+            ? s.checkFailed(userMessage(providers.error))
             : canLink
-              ? "Danach meldest du dich mit Google ebenfalls bei diesem Konto an."
+              ? s.linkHint
               : undefined
       }
     >
       {canLink ? (
         // Full-page navigation: the API redirects to Google and back to /account.
         <a href={GOOGLE_LINK_START_HREF} className="action-secondary">
-          <GoogleMark /> Mit Google verknüpfen
+          <GoogleMark /> {s.link}
         </a>
       ) : (
-        <span className="text-sm text-muted">{linked ? "Verknüpft" : "Nicht verknüpft"}</span>
+        <span className="text-sm text-muted">{linked ? s.linked : s.notLinked}</span>
       )}
     </SettingsRow>
   );
 }
 
-/** "Profil" tab: personal data, privacy, Android app download, session and account deletion. */
+/** "Profil" tab: personal data, privacy, Android app download, language, session and account deletion. */
 export default function ProfileTab({
   me,
   googleLinkError,
@@ -411,6 +393,8 @@ export default function ProfileTab({
   googleLinkError: string | null;
   onDismissGoogleLinkError: () => void;
 }) {
+  const s = useStrings(profileTabStrings);
+  const language = useStrings(languageStrings);
   const logout = useLogout();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -418,18 +402,18 @@ export default function ProfileTab({
 
   const signOut = useMutation({
     mutationFn: logout,
-    onError: (err) => toast.error(`Abmelden fehlgeschlagen: ${userMessage(err)}`),
+    onError: (err) => toast.error(profileTabStrings.session.signOutFailed(userMessage(err))),
   });
 
   const deleteAccount = useMutation({
     mutationFn: () => api.deleteMe(),
     onSuccess: () => {
-      toast.success("Konto gelöscht.");
+      toast.success(profileTabStrings.session.removed);
       qc.clear();
       // Reload the document to dispose playback and in-memory account state.
       window.location.replace(new URL("/", window.location.origin).href);
     },
-    onError: (err) => toast.error(`Konto konnte nicht gelöscht werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(profileTabStrings.session.removeFailed(userMessage(err))),
   });
 
   return (
@@ -437,43 +421,43 @@ export default function ProfileTab({
       {editing && <EditProfileDialog me={me} onClose={() => setEditing(false)} />}
       <ConfirmDialog
         open={confirmingDelete}
-        title="Konto endgültig löschen?"
-        confirmLabel="Endgültig löschen"
+        title={s.session.removeTitle}
+        confirmLabel={s.session.removeConfirm}
         destructive
         busy={deleteAccount.isPending}
         onCancel={() => setConfirmingDelete(false)}
         onConfirm={() => deleteAccount.mutate()}
       >
-        Dein Konto wird mit allen Playlists, Likes und deinem Hörverlauf gelöscht. Das kann nicht rückgängig gemacht werden.
+        {s.session.removeBody}
       </ConfirmDialog>
 
       <SettingsCard
-        title="Persönliche Daten"
+        title={s.personal.title}
         icon={<UserIcon width={18} height={18} />}
         action={
           <button type="button" onClick={() => setEditing(true)} className="action-secondary">
-            <EditIcon width={16} height={16} /> Bearbeiten
+            <EditIcon width={16} height={16} /> {s.personal.edit}
           </button>
         }
       >
-        <SettingsRow label="Anzeigename" description="Für andere in Partys und geteilten Playlists sichtbar.">
-          <span className="text-sm text-muted [overflow-wrap:anywhere]">{me.display_name || "Nicht gesetzt"}</span>
+        <SettingsRow label={s.personal.displayName} description={s.personal.displayNameHint}>
+          <span className="text-sm text-muted [overflow-wrap:anywhere]">{me.display_name || s.personal.displayNameMissing}</span>
         </SettingsRow>
-        <SettingsRow label="E-Mail">
+        <SettingsRow label={s.personal.email}>
           <span className="text-sm text-muted [overflow-wrap:anywhere]">{me.email}</span>
         </SettingsRow>
         <SettingsRow
-          label="Passwort"
+          label={s.personal.password}
           description={
             me.has_password === false
-              ? `Anmeldung über ${me.google_linked ? "Google" : "Passkey"} – du kannst jederzeit ein Passwort festlegen.`
-              : "Mindestens 8 Zeichen."
+              ? me.google_linked ? s.personal.signInWithGoogle : s.personal.signInWithPasskey
+              : s.personal.passwordHint
           }
         >
           {me.has_password === false ? (
-            <span className="text-sm text-muted">Kein Passwort gesetzt</span>
+            <span className="text-sm text-muted">{s.personal.noPassword}</span>
           ) : (
-            <span aria-label="Passwort verborgen" className="text-sm tracking-widest text-muted">
+            <span aria-label={s.personal.passwordHidden} className="text-sm tracking-widest text-muted">
               ••••••••
             </span>
           )}
@@ -481,11 +465,11 @@ export default function ProfileTab({
         {typeof me.google_linked === "boolean" && <GoogleAccountRow linked={me.google_linked} />}
         {googleLinkError && (
           <div role="alert" className="error-panel flex items-start justify-between gap-3">
-            <p className="min-w-0 [overflow-wrap:anywhere]">Google konnte nicht verknüpft werden: {googleLinkError}</p>
+            <p className="min-w-0 [overflow-wrap:anywhere]">{s.google.linkFailed(googleLinkError)}</p>
             <button
               type="button"
               onClick={onDismissGoogleLinkError}
-              aria-label="Hinweis schließen"
+              aria-label={s.google.dismiss}
               className="action-icon -my-1.5 h-9 min-h-9 w-9 shrink-0"
             >
               <CloseIcon width={16} height={16} />
@@ -500,15 +484,22 @@ export default function ProfileTab({
 
       <AndroidAppCard />
 
-      <SettingsCard title="Sitzung & Konto">
-        <SettingsRow label="Abmelden" description="Nur auf diesem Gerät.">
+      <SettingsCard
+        title={language.title}
+        description={language.description}
+        icon={<GlobeIcon width={18} height={18} />}
+        action={<LanguageSwitch />}
+      />
+
+      <SettingsCard title={s.session.title}>
+        <SettingsRow label={s.session.signOut} description={s.session.signOutHint}>
           <button type="button" onClick={() => signOut.mutate()} disabled={signOut.isPending} className="action-secondary">
-            {signOut.isPending ? "Wird abgemeldet…" : "Abmelden"}
+            {signOut.isPending ? s.session.signingOut : s.session.signOut}
           </button>
         </SettingsRow>
-        <SettingsRow label="Konto löschen">
+        <SettingsRow label={s.session.remove}>
           <button type="button" onClick={() => setConfirmingDelete(true)} className="action-secondary action-danger">
-            Konto löschen…
+            {s.session.removeAction}
           </button>
         </SettingsRow>
       </SettingsCard>

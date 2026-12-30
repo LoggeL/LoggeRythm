@@ -9,8 +9,10 @@ import {
   useMovePlaylistToFolder,
   usePlaylistFolders,
 } from "@/hooks/usePlaylistFolders";
+import { useStrings } from "@/hooks/useStrings";
 import { folderCountLabel, folderOfPlaylist } from "@/lib/playlistFolders";
 import { userMessage } from "@/lib/userMessage";
+import { playlistToolsStrings } from "./playlistToolsStrings";
 
 const ROW =
   "flex min-h-12 w-full items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 text-left text-sm transition-colors hover:bg-foreground/[0.06] disabled:opacity-60";
@@ -28,6 +30,7 @@ export default function MoveToFolderDialog({
   playlistName: string;
   onClose: () => void;
 }) {
+  const s = useStrings(playlistToolsStrings).folder;
   const folders = usePlaylistFolders();
   const move = useMovePlaylistToFolder();
   const create = useCreatePlaylistFolder();
@@ -58,19 +61,19 @@ export default function MoveToFolderDialog({
       onClose={() => {
         if (!busy) onClose();
       }}
-      title="In Ordner verschieben"
-      description={<>Wähle einen Ordner für „{playlistName}“.</>}
+      title={s.title}
+      description={s.description(playlistName)}
       footer={
         <button type="button" onClick={onClose} disabled={busy} className="action-secondary">
-          Abbrechen
+          {s.cancel}
         </button>
       }
     >
       <div className="flex flex-col gap-4">
-        <QueryError label="Deine Ordner" query={folders} />
+        <QueryError label={s.label} query={folders} />
         {folders.isLoading && (
           <p role="status" className="text-sm text-muted">
-            Ordner werden geladen…
+            {s.loading}
           </p>
         )}
         {folders.data && (
@@ -81,11 +84,11 @@ export default function MoveToFolderDialog({
                 className={ROW}
                 disabled={busy || current === null}
                 aria-current={current === null ? "true" : undefined}
-                onClick={() => moveTo(null, "Mediathek")}
+                onClick={() => moveTo(null, s.library)}
               >
                 <LibraryIcon width={20} height={20} className="shrink-0 text-muted" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate font-semibold">Kein Ordner</span>
-                {current === null && <CheckIcon width={18} height={18} className="text-accent" aria-label="Aktuell" />}
+                <span className="min-w-0 flex-1 truncate font-semibold">{s.none}</span>
+                {current === null && <CheckIcon width={18} height={18} className="text-accent" aria-label={s.current} />}
               </button>
             </li>
             {folders.data.map((folder) => {
@@ -104,7 +107,7 @@ export default function MoveToFolderDialog({
                       <span className="block truncate font-semibold">{folder.name}</span>
                       <span className="block truncate text-xs text-muted">{folderCountLabel(folder.playlist_ids.length)}</span>
                     </span>
-                    {isCurrent && <CheckIcon width={18} height={18} className="text-accent" aria-label="Aktuell" />}
+                    {isCurrent && <CheckIcon width={18} height={18} className="text-accent" aria-label={s.current} />}
                   </button>
                 </li>
               );
@@ -114,7 +117,7 @@ export default function MoveToFolderDialog({
         {folders.data && (
           <form onSubmit={createAndMove} className="flex flex-col gap-2">
             <label className="label-mono" htmlFor={inputId}>
-              Neuer Ordner
+              {s.newFolder}
             </label>
             <div className="flex gap-2">
               <input
@@ -122,13 +125,13 @@ export default function MoveToFolderDialog({
                 className="field-input min-w-0 flex-1"
                 value={newName}
                 onChange={(event) => setNewName(event.target.value)}
-                placeholder="Ordnername"
+                placeholder={s.namePlaceholder}
                 maxLength={120}
                 autoComplete="off"
               />
-              <button type="submit" className="action-secondary shrink-0" disabled={!newName.trim() || busy} aria-label="Ordner erstellen und Playlist hineinverschieben">
+              <button type="submit" className="action-secondary shrink-0" disabled={!newName.trim() || busy} aria-label={s.createAndMove}>
                 <PlusIcon width={18} height={18} aria-hidden="true" />
-                {create.isPending ? "Wird erstellt…" : "Erstellen"}
+                {create.isPending ? s.creating : s.create}
               </button>
             </div>
           </form>
@@ -136,8 +139,8 @@ export default function MoveToFolderDialog({
         {(move.isError || create.isError) && (
           <p role="alert" className="error-panel">
             {move.isError
-              ? `Die Playlist konnte nicht verschoben werden: ${userMessage(move.error)}`
-              : `Der Ordner konnte nicht erstellt werden: ${userMessage(create.error)}`}
+              ? s.moveFailed(userMessage(move.error))
+              : s.createFailed(userMessage(create.error))}
           </p>
         )}
       </div>

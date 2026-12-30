@@ -1,3 +1,5 @@
+import { audioStrings } from "./audioStrings";
+
 type PlaybackElement = Pick<HTMLMediaElement, "error" | "load" | "play">;
 
 /** A failed physical source needs a fresh request before an explicit play. */
@@ -24,14 +26,14 @@ export function wantsLocalPlayback(state: {
 }
 
 export function playbackFailureMessage(status: number | null, mediaCode?: number): string {
-  if (status === 401 || status === 403) return "Bitte melde dich erneut an, um Musik abzuspielen.";
-  if (status === 404 || status === 410) return "Dieser Titel ist derzeit nicht verfügbar.";
-  if (status === 429) return "Zu viele Anfragen. Versuch es in ein paar Minuten erneut.";
+  if (status === 401 || status === 403) return audioStrings.playback.signIn;
+  if (status === 404 || status === 410) return audioStrings.playback.unavailable;
+  if (status === 429) return audioStrings.playback.tooManyRequests;
   if (status === 0 || status === 408 || status === 504 || mediaCode === 2) {
-    return "Verbindung unterbrochen. Prüfe deine Internetverbindung.";
+    return audioStrings.playback.connectionLost;
   }
-  if (status && status >= 500) return "Der Musikdienst ist gerade nicht erreichbar.";
-  if (mediaCode === 3) return "Die Audiodatei konnte nicht gelesen werden.";
-  if (mediaCode === 4) return "Diese Audioquelle lässt sich nicht abspielen.";
-  return "Der Titel konnte nicht geladen werden.";
+  if (status && status >= 500) return audioStrings.playback.serviceDown;
+  if (mediaCode === 3) return audioStrings.playback.unreadable;
+  if (mediaCode === 4) return audioStrings.playback.unsupported;
+  return audioStrings.playback.failed;
 }

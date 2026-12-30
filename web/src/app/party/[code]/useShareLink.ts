@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "@/store/toast";
+import { partyActionStrings } from "../partyActionStrings";
 import { partyFailureMessage } from "../requests";
 
 const subscribeNever = () => () => {};
@@ -29,7 +30,7 @@ export function useShareLink(code: string) {
       if (resetTimer.current !== null) clearTimeout(resetTimer.current);
       resetTimer.current = setTimeout(() => setCopied(false), 1800);
     } catch (error) {
-      toast.error(partyFailureMessage("Link konnte nicht kopiert werden", error));
+      toast.error(partyFailureMessage(partyActionStrings.copyLinkFailed, error));
     }
   };
 

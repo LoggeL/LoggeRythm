@@ -13,6 +13,8 @@ import {
 import FullscreenVisualizer, { type VisualizerStatus } from "@/components/FullscreenVisualizer";
 import SceneVisualizer from "@/components/SceneVisualizer";
 import { InvertIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
+import { nowPlayingStrings } from "./nowPlayingStrings";
 
 /** How a poster is printed; the fullscreen player and the Jam's party screen share it. */
 
@@ -20,7 +22,7 @@ const NIGHT_KEY = "player:poster-night";
 
 function validateNight(value: unknown): boolean {
   if (typeof value !== "boolean") {
-    throw new Error(`Gespeicherte Plakatfarbe ist ungültig: ${JSON.stringify(value)}. Erwartet: true oder false.`);
+    throw new Error(nowPlayingStrings.invalidLights(JSON.stringify(value)));
   }
   return value;
 }
@@ -47,6 +49,7 @@ export function usePosterPrint(cover: string | undefined) {
 type PosterPrint = ReturnType<typeof usePosterPrint>;
 
 export function NightToggle({ print }: { print: PosterPrint }) {
+  const s = useStrings(nowPlayingStrings);
   const { night, scene } = print;
   return (
     <button
@@ -54,8 +57,8 @@ export function NightToggle({ print }: { print: PosterPrint }) {
       onClick={print.toggleNight}
       disabled={scene !== null}
       aria-pressed={night}
-      aria-label={night ? "Licht an (helles Plakat)" : "Licht aus (dunkles Plakat)"}
-      title={scene !== null ? "Visualizer-Szenen laufen immer dunkel" : night ? "Licht an" : "Licht aus"}
+      aria-label={night ? s.lightsOnLabel : s.lightsOffLabel}
+      title={scene !== null ? s.scenesAreDark : night ? s.lightsOn : s.lightsOff}
       className="action-icon h-10 w-10"
     >
       <InvertIcon width={19} height={19} />

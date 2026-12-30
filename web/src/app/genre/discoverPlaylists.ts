@@ -1,10 +1,11 @@
 import type { PlaylistSummary } from "@/types";
 import { userMessage } from "@/lib/userMessage";
+import { discoverStrings } from "./discoverStrings";
 
 /** One card of the Discover playlists row. */
 export interface DiscoverPlaylist {
   playlist: PlaylistSummary;
-  /** The signed-in user owns it, so the card says "Von dir" instead of naming an owner. */
+  /** The signed-in user owns it, so the card says "By you" instead of naming an owner. */
   own: boolean;
 }
 
@@ -22,7 +23,7 @@ function assertUniqueIds(playlists: readonly PlaylistSummary[], source: string):
   const seen = new Set<string>();
   for (const playlist of playlists) {
     const id = String(playlist.id);
-    if (seen.has(id)) throw new Error(`${source} enthalten die Playlist ${id} mehrfach.`);
+    if (seen.has(id)) throw new Error(discoverStrings.duplicate(source, id));
     seen.add(id);
   }
 }
@@ -34,8 +35,8 @@ function assertUniqueIds(playlists: readonly PlaylistSummary[], source: string):
  * collaborates on someone else's (`own: false`).
  */
 export function mergeDiscoverPlaylists(own: readonly PlaylistSummary[], community: readonly PlaylistSummary[]): DiscoverPlaylist[] {
-  assertUniqueIds(own, "Eigene Playlists");
-  assertUniqueIds(community, "Community-Playlists");
+  assertUniqueIds(own, discoverStrings.ownPlaylists);
+  assertUniqueIds(community, discoverStrings.communityPlaylists);
   const libraryIds = new Set(own.map((playlist) => String(playlist.id)));
   return [
     ...own.map((playlist) => ({
@@ -48,12 +49,12 @@ export function mergeDiscoverPlaylists(own: readonly PlaylistSummary[], communit
 
 export function discoverPlaylistsQuery(own: PlaylistsSource, community: PlaylistsSource): PlaylistsSource<DiscoverPlaylist[]> {
   const sources = [
-    { label: "Eigene Playlists", query: own },
-    { label: "Community-Playlists", query: community },
+    { label: discoverStrings.ownPlaylists, query: own },
+    { label: discoverStrings.communityPlaylists, query: community },
   ];
   const failed = sources.filter(({ query }) => query.isError);
   for (const { label, query } of failed) {
-    if (!query.error) throw new Error(`${label} melden einen Fehler ohne Ursache.`);
+    if (!query.error) throw new Error(discoverStrings.noCause(label));
   }
   const rows = mergeDiscoverPlaylists(own.data ?? [], community.data ?? []);
   const complete = own.data !== undefined && community.data !== undefined;

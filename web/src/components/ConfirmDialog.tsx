@@ -1,10 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { frameStrings } from "@/components/frameStrings";
 import Modal from "@/components/Modal";
+import { useStrings } from "@/hooks/useStrings";
 
 /**
- * Asks before an action that cannot be undone. The safe choice ("Abbrechen")
+ * Asks before an action that cannot be undone. The safe choice ("Cancel")
  * receives initial focus so Enter never confirms by accident.
  */
 export default function ConfirmDialog({
@@ -12,7 +14,7 @@ export default function ConfirmDialog({
   title,
   children,
   confirmLabel,
-  cancelLabel = "Abbrechen",
+  cancelLabel,
   destructive = false,
   busy = false,
   onConfirm,
@@ -23,6 +25,7 @@ export default function ConfirmDialog({
   /** What will happen, in one or two sentences. */
   children: ReactNode;
   confirmLabel: string;
+  /** "Cancel" when omitted. */
   cancelLabel?: string;
   destructive?: boolean;
   /** Disables both buttons while the confirmed action is running. */
@@ -30,6 +33,7 @@ export default function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const s = useStrings(frameStrings);
   return (
     <Modal
       open={open}
@@ -40,7 +44,7 @@ export default function ConfirmDialog({
       footer={
         <>
           <button type="button" data-dialog-autofocus onClick={onCancel} disabled={busy} className="action-secondary">
-            {cancelLabel}
+            {cancelLabel ?? s.cancel}
           </button>
           <button
             type="button"
@@ -48,7 +52,7 @@ export default function ConfirmDialog({
             disabled={busy}
             className={destructive ? "action-secondary action-danger border-danger/45 hover:border-danger hover:bg-danger/10" : "action-primary"}
           >
-            {busy ? "Bitte warten…" : confirmLabel}
+            {busy ? s.pleaseWait : confirmLabel}
           </button>
         </>
       }

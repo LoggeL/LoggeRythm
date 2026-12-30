@@ -19,11 +19,12 @@ function gridBox(env: PaintEnv) {
 export function reliefDayparts(env: PaintEnv): string | null {
   const d = need(env.data.relief, "relief").dayparts;
   const parts: string[] = [];
-  if (d.morgens !== null) parts.push(`Morgens ${d.morgens}`);
-  if (d.tags !== null) parts.push(`${parts.length ? "tagsüber" : "Tagsüber"} ${d.tags}`);
-  if (d.abends !== null) parts.push(`${parts.length ? "abends" : "Abends"} ${d.abends}`);
-  if (d.nachts !== null) parts.push(`${parts.length ? "nachts" : "Nachts"} ${d.nachts}`);
-  return parts.length ? t("relief.dayparts", { parts: parts.join(", ") }) : null;
+  if (d.morgens !== null) parts.push(t("relief.daypart.morgens", { bpm: d.morgens }));
+  if (d.tags !== null) parts.push(t("relief.daypart.tags", { bpm: d.tags }));
+  if (d.abends !== null) parts.push(t("relief.daypart.abends", { bpm: d.abends }));
+  if (d.nachts !== null) parts.push(t("relief.daypart.nachts", { bpm: d.nachts }));
+  const list = parts.join(", ");
+  return parts.length ? t("relief.dayparts", { parts: list.charAt(0).toUpperCase() + list.slice(1) }) : null;
 }
 
 export const relief: Painter = {

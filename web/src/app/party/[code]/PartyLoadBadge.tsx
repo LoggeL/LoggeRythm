@@ -1,6 +1,10 @@
+"use client";
+
 import { ClockIcon, SpinnerIcon } from "@/components/icons";
 import { AlertCircleIcon } from "@/components/feedbackIcons";
+import { useStrings } from "@/hooks/useStrings";
 import type { PartyLoadState } from "@/types";
+import { partyQueueStrings } from "./partyQueueStrings";
 
 /**
  * Transient preload/buffer/error indicator for a party track.
@@ -17,6 +21,7 @@ export default function PartyLoadBadge({
   error: string | null;
   buffering?: boolean;
 }) {
+  const s = useStrings(partyQueueStrings);
   const key: "buffering" | "loading" | "queued" | "failed" | null =
     state === "failed"
       ? "failed"
@@ -31,7 +36,7 @@ export default function PartyLoadBadge({
   if (!key) return null;
 
   if (key === "failed") {
-    const title = error ? `Laden fehlgeschlagen: ${error}` : "Laden fehlgeschlagen";
+    const title = s.loadFailed(error);
     return (
       <span
         title={title}
@@ -40,13 +45,13 @@ export default function PartyLoadBadge({
         className="inline-flex shrink-0 items-center gap-1 font-mono text-[0.625rem] font-medium uppercase tracking-[0.12em] text-danger"
       >
         <AlertCircleIcon width={13} height={13} aria-hidden />
-        <span aria-hidden="true">Fehler</span>
+        <span aria-hidden="true">{s.error}</span>
       </span>
     );
   }
 
   if (key === "queued") {
-    const title = "Wird als Nächstes im Hintergrund vorgeladen";
+    const title = s.loadQueued;
     return (
       <span
         title={title}
@@ -59,10 +64,7 @@ export default function PartyLoadBadge({
     );
   }
 
-  const title =
-    key === "buffering"
-      ? "Dein Player puffert diesen Titel gerade"
-      : "Wird gerade auf dem Server vorgeladen";
+  const title = key === "buffering" ? s.buffering : s.loading;
   return (
     <span
       title={title}

@@ -8,6 +8,7 @@ import { assertStoredTracks, currentTrack, usePlayerStore } from "@/store/player
 import { toast } from "@/store/toast";
 import type { PlaybackSettings, Track, User } from "@/types";
 import { userMessage } from "@/lib/userMessage";
+import { playerStoreStrings } from "./playerStoreStrings";
 
 const RECENT_MAX = 30;
 const EMPTY_RECENT: Track[] = [];
@@ -15,13 +16,13 @@ const EMPTY_RECENT: Track[] = [];
 export function getRecentTracks(userId: string): Track[] {
   const key = accountStorageKey("sf_recent_tracks", userId);
   const list = readLocalJsonSnapshot(key, EMPTY_RECENT);
-  assertStoredTracks(key, list, "Eine Liste zuletzt gehörter Titel");
+  assertStoredTracks(key, list, playerStoreStrings.history.expectedList);
   return list;
 }
 
 export function pushRecent(userId: string, track: Track): void {
   const key = accountStorageKey("sf_recent_tracks", userId);
-  assertStoredTracks(key, [track], "Eine Liste zuletzt gehörter Titel");
+  assertStoredTracks(key, [track], playerStoreStrings.history.expectedList);
   const list = getRecentTracks(userId);
   const next = [track, ...list.filter((t) => t.id !== track.id)].slice(0, RECENT_MAX);
   writeLocalJsonValue(key, next);
@@ -93,11 +94,11 @@ export function createPlayRecorder(client: QueryClient) {
     }
     retry = false;
     if (settings.status === "error") {
-      if (!settings.error) throw new Error("Privatsphäre nicht prüfbar: Fehlerdetails der Wiedergabeeinstellungen fehlen.");
-      toast.error(`Hörverlauf nicht gespeichert. Privatsphäre konnte nicht geprüft werden: ${userMessage(settings.error)}`);
+      if (!settings.error) throw new Error(playerStoreStrings.history.privacyDetailsMissing);
+      toast.error(playerStoreStrings.history.notSavedPrivacyUnknown(userMessage(settings.error)));
       return;
     }
-    if (!settings.data) throw new Error("Privatsphäre nicht prüfbar: Wiedergabeeinstellungen fehlen.");
+    if (!settings.data) throw new Error(playerStoreStrings.history.privacySettingsMissing);
     // Protect the time between clicking "Private Sitzung" and the server's
     // response. A slow PATCH must not expose the first song in local history.
     const startingPrivate = client.isMutating({
@@ -114,7 +115,7 @@ export function createPlayRecorder(client: QueryClient) {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       // Offline listening is local to this account. Never replay old plays on
       // reconnect, when the account or its privacy settings may have changed.
-      if (!announcedOffline) toast.info("Du bist offline. Dein Hörverlauf bleibt auf diesem Gerät.");
+      if (!announcedOffline) toast.info(playerStoreStrings.history.offline);
       announcedOffline = true;
       pending = null;
       return;
@@ -127,7 +128,7 @@ export function createPlayRecorder(client: QueryClient) {
     }).catch((error: unknown) => {
       if (pending === request) retry = true;
       if (usePlayerStore.getState().accountId === owner) {
-        toast.error(`Hörverlauf konnte nicht gespeichert werden: ${userMessage(error)}`);
+        toast.error(playerStoreStrings.history.saveFailed(userMessage(error)));
       }
     });
   };

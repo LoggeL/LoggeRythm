@@ -2,14 +2,17 @@
 
 import Cover from "@/components/ui/Cover";
 import { PlayIcon } from "@/components/icons";
+import { browseStrings } from "@/components/browse/browseStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 /** Compact "jump back in" tile: artwork, title, and play on click. */
 export default function QuickTile({ title, subtitle, cover, onPlay }: { title: string; subtitle: string; cover?: string | null; onPlay: () => void }) {
+  const s = useStrings(browseStrings);
   return (
     <button
       type="button"
       onClick={onPlay}
-      aria-label={`${title} von ${subtitle} abspielen`}
+      aria-label={s.play(title, subtitle)}
       className="group press flex h-14 min-w-0 items-center gap-3 overflow-hidden rounded-[var(--radius-art)] border border-hairline bg-foreground/[0.04] pr-2 text-left hover:border-foreground/20 hover:bg-foreground/[0.09] sm:h-16 sm:pr-3"
     >
       <Cover src={cover} className="h-14 w-14 sm:h-16 sm:w-16" />

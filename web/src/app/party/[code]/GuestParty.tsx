@@ -7,9 +7,11 @@ import { TextField } from "@/components/AuthFields";
 import { AuthShell } from "@/components/AuthCard";
 import { InfoCircleIcon } from "@/components/feedbackIcons";
 import { SpinnerIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
 import MembersCard from "./MembersCard";
 import PartyQueue from "./PartyQueue";
 import PartySearch from "./PartySearch";
+import { partyPageStrings } from "./partyPageStrings";
 import { PartyBlocked, PartyEnded, PartySkeleton } from "./PartyStates";
 import { useGuestParty } from "./useGuestParty";
 import { usePartySearch } from "./usePartySearch";
@@ -22,6 +24,7 @@ const NICKNAME_MAX = 40;
  * when the host allows it.
  */
 export default function GuestParty({ code }: { code: string }) {
+  const s = useStrings(partyPageStrings);
   const guest = useGuestParty(code);
   const search = usePartySearch();
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -37,7 +40,7 @@ export default function GuestParty({ code }: { code: string }) {
   if (phase.kind === "ended") {
     return (
       <GuestFrame>
-        <PartyEnded reason={phase.reason} homeHref="/login" homeLabel="Anmelden" />
+        <PartyEnded reason={phase.reason} homeHref="/login" homeLabel={s.signIn} />
       </GuestFrame>
     );
   }
@@ -45,10 +48,10 @@ export default function GuestParty({ code }: { code: string }) {
     return (
       <GuestFrame>
         <PartyBlocked
-          title="Jam nicht verfügbar"
+          title={s.unavailable}
           message={phase.message}
-          retryLabel="Erneut laden"
-          busyLabel="Jam wird geladen…"
+          retryLabel={s.reload}
+          busyLabel={s.loading}
           busy={false}
           onRetry={() => void guest.reload()}
         />
@@ -74,25 +77,25 @@ export default function GuestParty({ code }: { code: string }) {
     <GuestFrame>
       <div className="animate-in">
         <header className="mb-8">
-          <p className="page-eyebrow">Jam {party.code}</p>
-          <h1 className="page-title">{party.name || "Jam"}</h1>
+          <p className="page-eyebrow">{s.jamWithCode(party.code)}</p>
+          <h1 className="page-title">{party.name || s.jam}</h1>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
             <p className="label-mono flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
               <span className="flex items-center gap-2 text-accent">
                 <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />
-                Live
+                {s.live}
               </span>
               <span aria-hidden="true" className="text-subtle">/</span>
               <span className="min-w-0 break-words">
-                Host <span className="normal-case text-foreground">{party.host_name}</span>
+                {s.hostBefore}<span className="normal-case text-foreground">{party.host_name}</span>
               </span>
               <span aria-hidden="true" className="text-subtle">/</span>
               <span className="min-w-0 break-words">
-                Du bist <span className="normal-case text-foreground">{party.viewer_name}</span> (Gast)
+                {s.youAre.before}<span className="normal-case text-foreground">{party.viewer_name}</span>{s.youAre.after}
               </span>
             </p>
             <button type="button" onClick={() => setConfirmLeave(true)} disabled={guest.queueLocked} className="action-secondary">
-              {guest.leaving ? "Jam wird verlassen…" : "Jam verlassen"}
+              {guest.leaving ? s.leaving : s.leave}
             </button>
           </div>
         </header>
@@ -101,7 +104,7 @@ export default function GuestParty({ code }: { code: string }) {
           <div className="error-panel mb-4 flex flex-wrap items-center justify-between gap-3">
             <p role="alert" className="min-w-0">{guest.streamError}</p>
             <button type="button" onClick={guest.retryStream} className="action-secondary min-h-9 px-4 text-xs">
-              Erneut verbinden
+              {s.reconnect}
             </button>
           </div>
         )}
@@ -109,10 +112,8 @@ export default function GuestParty({ code }: { code: string }) {
         <p className="mb-8 flex items-start gap-3 border-l-2 border-border py-0.5 pl-4 text-sm leading-relaxed text-muted">
           <InfoCircleIcon width={18} height={18} className="mt-0.5 shrink-0 text-muted" />
           <span>
-            <span className="font-medium text-foreground">Die Musik läuft bei {party.host_name}.</span>{" "}
-            {guestsCanControl
-              ? "Der Host erlaubt allen die Wiedergabe-Steuerung – du kannst Songs starten, pausieren, umsortieren und entfernen."
-              : "Du kannst Songs zur Warteschlange hinzufügen und deine eigenen wieder entfernen, solange sie noch nicht laufen."}
+            <span className="font-medium text-foreground">{s.musicPlaysAt(party.host_name)}</span>{" "}
+            {guestsCanControl ? s.guestCanControl : s.guestCanAdd}
           </span>
         </p>
 
@@ -158,9 +159,9 @@ export default function GuestParty({ code }: { code: string }) {
 
         <ConfirmDialog
           open={confirmLeave}
-          title="Jam verlassen?"
-          confirmLabel="Verlassen"
-          cancelLabel="Bleiben"
+          title={s.leaveTitle}
+          confirmLabel={s.leaveShort}
+          cancelLabel={s.stay}
           destructive
           busy={guest.leaving}
           onCancel={() => setConfirmLeave(false)}
@@ -169,7 +170,7 @@ export default function GuestParty({ code }: { code: string }) {
             void guest.leave();
           }}
         >
-          Dein Nickname wird freigegeben. Über den Einladungslink kannst du jederzeit wieder beitreten.
+          {s.leaveBodyGuest}
         </ConfirmDialog>
       </div>
     </GuestFrame>
@@ -195,6 +196,7 @@ function NicknameForm({
   error: string | null;
   onJoin: (nickname: string) => Promise<void>;
 }) {
+  const s = useStrings(partyPageStrings);
   const [nickname, setNickname] = useState("");
   const trimmed = nickname.trim();
   const submit = (event: FormEvent) => {
@@ -205,16 +207,16 @@ function NicknameForm({
   return (
     <AuthShell compact>
       <form onSubmit={submit} aria-labelledby="guest-join-title">
-        <p className="page-eyebrow">{left ? "Du hast die Jam verlassen" : `Jam ${code}`}</p>
+        <p className="page-eyebrow">{left ? s.youLeft : s.jamWithCode(code)}</p>
         <h1 id="guest-join-title" className="text-[clamp(2rem,5vw,2.75rem)] font-extrabold leading-none tracking-[-0.04em] [text-wrap:balance]">
-          {left ? "Wieder mitmachen?" : "Bei der Jam mitmachen"}
+          {left ? s.rejoinTitle : s.joinTitle}
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-muted">
-          Ohne Konto – nur mit einem Nickname.
+          {s.joinBody}
         </p>
         <div className="mt-8">
           <TextField
-            label="Nickname"
+            label={s.nickname}
             value={nickname}
             onChange={(event) => setNickname(event.target.value)}
             maxLength={NICKNAME_MAX}
@@ -222,17 +224,17 @@ function NicknameForm({
             autoFocus
             required
             error={error}
-            hint={`Für alle in der Jam sichtbar · max. ${NICKNAME_MAX} Zeichen`}
+            hint={s.nicknameHint(NICKNAME_MAX)}
           />
         </div>
         <button type="submit" disabled={!trimmed || joining} aria-busy={joining} className="action-primary mt-6 min-h-12 w-full text-[15px]">
           {joining && <SpinnerIcon width={18} height={18} aria-hidden className="animate-spin motion-reduce:animate-none" />}
-          {joining ? "Tritt bei…" : "Beitreten"}
+          {joining ? s.joining : s.join}
         </button>
         <p className="mt-6 text-sm text-muted">
-          Du hast ein Konto?{" "}
+          {s.haveAccount}{" "}
           <Link href="/login" className="font-medium text-foreground underline underline-offset-4">
-            Anmelden
+            {s.signIn}
           </Link>
         </p>
       </form>

@@ -4,6 +4,7 @@
  * and, minus the text, for the story stage.
  */
 import type { ExhibitId, WrappedExhibition } from "./contract";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 import { computeFrame, FORMAT_SIZE, type Format, type Frame } from "./grid";
 import {
   artRect,
@@ -109,7 +110,7 @@ export function renderPosterCanvas(scene: Scene, key: StageKey, format: Format, 
   canvas.width = Math.round(comp.frame.W);
   canvas.height = Math.round(comp.frame.H);
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!ctx) throw new Error(exhibitionErrorStrings.canvas);
   drawWall(ctx, comp.env);
   drawChrome(ctx, comp);
   ctx.save();
@@ -123,7 +124,7 @@ export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error("Hörjahr: PNG-Export fehlgeschlagen (toBlob lieferte nichts)."));
+      else reject(new Error(exhibitionErrorStrings.pngExport));
     }, "image/png");
   });
 }

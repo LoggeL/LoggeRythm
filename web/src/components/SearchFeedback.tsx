@@ -4,7 +4,10 @@ import { useCallback, useSyncExternalStore, type ReactNode } from "react";
 import { InfoCircleIcon, WifiOffIcon } from "@/components/feedbackIcons";
 import { ClockIcon, RefreshIcon } from "@/components/icons";
 import type { searchFeedback } from "@/lib/searchFeedback";
-import { formatGermanList, retryAfterSeconds, subscribeCountdown } from "@/lib/rateLimit";
+import { formatLabelList, retryAfterSeconds, subscribeCountdown } from "@/lib/rateLimit";
+import { searchFeedbackStrings } from "@/lib/searchFeedbackStrings";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 /** A single quiet line beside useful results, or a recovery view when there are none. */
 export default function SearchFeedback({
@@ -18,6 +21,8 @@ export default function SearchFeedback({
   alternative?: ReactNode;
   className?: string;
 }) {
+  const s = useStrings(searchFeedbackStrings);
+  const ui = useStrings(uiStrings);
   const { paused, problems, cached, rateLimit, hasIssue, retryable, retry } = feedback;
   const remaining = useRetryCountdown(rateLimit?.retryAfterAt ?? null, rateLimit?.retryAfterSec ?? null);
   if (!hasIssue) return null;
@@ -25,18 +30,18 @@ export default function SearchFeedback({
   const coolingDown = remaining !== null && remaining > 0;
   const waiting = coolingDown && !retryable;
   const single = problems.length === 1 && !paused ? problems[0] : null;
-  const title = paused ? "Du bist offline" : single?.reason ?? "Die Suche ist unvollständig";
+  const title = paused ? s.offline : single?.reason ?? s.incomplete;
   const Icon = paused ? WifiOffIcon : feedback.delayed ? ClockIcon : InfoCircleIcon;
   const message = (
     <div role={paused ? "status" : "alert"} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
       <p className={standalone ? "font-display text-2xl font-bold tracking-tight sm:text-3xl" : "text-sm font-semibold"}>{title}</p>
       <div className={standalone ? "mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted" : "mt-0.5 text-[13px] leading-relaxed text-muted"}>
-        {paused && <p>Die Suche geht weiter, sobald du wieder online bist.</p>}
-        {single ? <p>{single.scope} konnten nicht {cached ? "aktualisiert" : "geladen"} werden.</p> : (
+        {paused && <p>{s.offlineBody}</p>}
+        {single ? <p>{cached ? s.refreshFailed(single.scope) : s.loadFailed(single.scope)}</p> : (
           problems.map(({ scope, reason }) => <p key={reason}><span className="font-medium">{scope}</span> · {reason}</p>)
         )}
-        {cached && <p>Du siehst die letzten Treffer für {cached}.</p>}
-        {coolingDown && retryable && rateLimit && <p>{formatGermanList(rateLimit.labels)} können in {remaining} s erneut geladen werden.</p>}
+        {cached && <p>{s.cached(cached)}</p>}
+        {coolingDown && retryable && rateLimit && <p>{s.retryableIn(formatLabelList(rateLimit.labels), remaining)}</p>}
       </div>
     </div>
   );
@@ -49,7 +54,7 @@ export default function SearchFeedback({
     >
       {!standalone && waiting ? <span aria-hidden="true" className="sm:hidden">{remaining} s</span> : null}
       <RefreshIcon aria-hidden="true" className={!standalone && waiting ? "max-sm:hidden" : undefined} width={16} height={16} />
-      <span className={standalone ? undefined : "max-sm:sr-only"}>{waiting ? `Erneut versuchen (${remaining} s)` : "Erneut versuchen"}</span>
+      <span className={standalone ? undefined : "max-sm:sr-only"}>{waiting ? ui.retryIn(remaining) : ui.retry}</span>
     </button>
   );
 

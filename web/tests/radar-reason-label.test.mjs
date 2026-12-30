@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RADAR_RULE, radarReasonLabel } from "../src/lib/radarReason.ts";
+import { radarReasonLabel } from "../src/lib/radarReason.ts";
+import { releaseRadarStrings } from "../src/lib/releaseRadarStrings.ts";
 
 const reason = (change) => ({
   kind: "played",
@@ -64,7 +65,8 @@ test("contradictory or unknown reasons fail loudly instead of rendering nonsense
 });
 
 test("the rule sentence names both ways into the radar and its window", () => {
-  assert.match(RADAR_RULE, /denen du folgst/);
-  assert.match(RADAR_RULE, /in den letzten 90 Tagen mindestens zweimal gehört/);
-  assert.equal(RADAR_RULE.split(". ").length, 1);
+  const { rule } = releaseRadarStrings;
+  assert.match(rule, /denen du folgst/);
+  assert.match(rule, /in den letzten 90 Tagen mindestens zweimal gehört/);
+  assert.equal(rule.split(". ").length, 1);
 });

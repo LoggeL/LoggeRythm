@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { currentTrack, usePlayerStore } from "@/store/player";
+import { useStrings } from "@/hooks/useStrings";
 import { api } from "@/lib/api";
 import { decodeListeningStats } from "@/lib/listeningStats";
 import { toast } from "@/store/toast";
@@ -11,6 +12,7 @@ import Cover from "@/components/ui/Cover";
 import { EditIcon } from "@/components/icons";
 import type { User, UserStats } from "@/types";
 import { userMessage } from "@/lib/userMessage";
+import { accountStrings } from "./accountStrings";
 import { Badge, formatCount, Metric, SectionError, StatusBadge } from "./presentation";
 
 /**
@@ -19,6 +21,7 @@ import { Badge, formatCount, Metric, SectionError, StatusBadge } from "./present
  * moves below the tabs, on the Hörprofil only, so settings start on the first screen.
  */
 export default function ProfileHeader({ me, listeningTab }: { me: User; listeningTab: boolean }) {
+  const s = useStrings(accountStrings);
   const qc = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
   const liveTrack = usePlayerStore(currentTrack);
@@ -34,10 +37,10 @@ export default function ProfileHeader({ me, listeningTab }: { me: User; listenin
   const uploadAvatar = useMutation({
     mutationFn: (file: File) => api.uploadAvatar(file),
     onSuccess: () => {
-      toast.success("Profilbild aktualisiert.");
+      toast.success(accountStrings.header.photoUpdated);
       qc.invalidateQueries({ queryKey: ["me"] });
     },
-    onError: (err) => toast.error(`Profilbild konnte nicht hochgeladen werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(accountStrings.header.photoFailed(userMessage(err))),
   });
 
   function handleAvatarFile(event: React.ChangeEvent<HTMLInputElement>) {
@@ -48,14 +51,14 @@ export default function ProfileHeader({ me, listeningTab }: { me: User; listenin
 
   return (
     <>
-      <header aria-label="Dein Profil" className="flex items-center gap-4 sm:items-end sm:gap-5">
+      <header aria-label={s.header.label} className="flex items-center gap-4 sm:items-end sm:gap-5">
         <input ref={fileInput} type="file" accept="image/*" tabIndex={-1} aria-hidden="true" onChange={handleAvatarFile} className="hidden" />
         <button
           type="button"
           onClick={() => fileInput.current?.click()}
           disabled={uploadAvatar.isPending}
-          aria-label="Profilbild ändern"
-          title="Profilbild ändern"
+          aria-label={s.header.changePhoto}
+          title={s.header.changePhoto}
           className="group relative shrink-0 rounded-full disabled:opacity-60"
         >
           <Avatar src={me.avatar_url} name={me.display_name} size={112} className="cover-shadow max-sm:h-16! max-sm:w-16! max-sm:text-[27px]!" />
@@ -67,15 +70,15 @@ export default function ProfileHeader({ me, listeningTab }: { me: User; listenin
           </span>
         </button>
         <div className="min-w-0 flex-1">
-          <p className="page-eyebrow max-sm:hidden">Konto</p>
+          <p className="page-eyebrow max-sm:hidden">{s.header.eyebrow}</p>
           <h1 className="page-title max-sm:text-[1.625rem]!">{me.display_name}</h1>
           <p className="mt-1 text-xs sm:mt-2 sm:text-sm text-muted [overflow-wrap:anywhere]">{me.email}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2 sm:mt-3">
             <StatusBadge approved={!!me.is_approved} />
-            {me.is_admin && <Badge tone="accent">Admin</Badge>}
+            {me.is_admin && <Badge tone="accent">{s.admin}</Badge>}
             {uploadAvatar.isPending && (
               <span role="status" className="text-xs text-muted">
-                Profilbild wird hochgeladen…
+                {s.header.photoUploading}
               </span>
             )}
           </div>
@@ -83,28 +86,28 @@ export default function ProfileHeader({ me, listeningTab }: { me: User; listenin
       </header>
 
       <div className={`@container order-1 flex flex-col gap-4 sm:order-none sm:gap-6 ${listeningTab ? "" : "max-sm:hidden"}`}>
-        {stats.error && <SectionError label="Die Hörzahlen" error={stats.error} retrying={stats.isFetching} onRetry={() => void stats.refetch()} />}
+        {stats.error && <SectionError label={s.header.stats} error={stats.error} retrying={stats.isFetching} onRetry={() => void stats.refetch()} />}
         {stats.isLoading && (
-          <div role="status" aria-label="Hörzahlen werden geladen" className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-hairline py-4 @4xl:grid-cols-3">
+          <div role="status" aria-label={s.header.statsLoading} className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-hairline py-4 @4xl:grid-cols-3">
             {Array.from({ length: 3 }).map((_, index) => (
               <span key={index} className="skeleton block h-[4.5rem] rounded-[var(--radius-card)] last:col-span-2 @4xl:h-20 @4xl:last:col-span-1" />
             ))}
           </div>
         )}
         {stats.data && (
-          <dl aria-label="Kennzahlen" className="grid grid-cols-2 border-y border-hairline py-4 @4xl:grid-cols-[auto_auto_minmax(0,1fr)]">
-            <Metric size="lg" value={formatCount(stats.data.total_plays)} label="Wiedergaben gesamt" className="py-1 pr-4 @4xl:pr-7" />
+          <dl aria-label={s.header.figures} className="grid grid-cols-2 border-y border-hairline py-4 @4xl:grid-cols-[auto_auto_minmax(0,1fr)]">
+            <Metric size="lg" value={formatCount(stats.data.total_plays)} label={s.header.totalPlays} className="py-1 pr-4 @4xl:pr-7" />
             <Metric
               size="lg"
               value={formatCount(stats.data.total_plays_month)}
-              label="In den letzten 30 Tagen"
+              label={s.header.recentPlays}
               className="border-l border-hairline py-1 pl-4 @4xl:px-7"
             />
             <Metric
               size="lg"
               truncate
               value={stats.data.top_artists[0]?.label ?? "–"}
-              label="Meistgehörter Künstler"
+              label={s.header.topArtist}
               className="col-span-2 mt-4 border-t border-hairline pt-4 @4xl:col-span-1 @4xl:mt-0 @4xl:border-l @4xl:border-t-0 @4xl:py-1 @4xl:pl-7"
             />
           </dl>
@@ -114,7 +117,7 @@ export default function ProfileHeader({ me, listeningTab }: { me: User; listenin
           <div className="flex w-fit max-w-full items-center gap-3 rounded-full bg-white/[0.06] py-1.5 pl-1.5 pr-4">
             <Cover src={signalTrack.cover} className="h-9 w-9 rounded-full" />
             <p className="min-w-0 truncate text-sm">
-              <span className="text-muted">{isPlaying && liveTrack ? "Jetzt läuft" : "Zuletzt gehört"} · </span>
+              <span className="text-muted">{isPlaying && liveTrack ? s.header.nowPlaying : s.header.lastPlayed} · </span>
               <span className="font-semibold">{signalTrack.title}</span>
               <span className="text-muted"> · {signalTrack.artist}</span>
             </p>

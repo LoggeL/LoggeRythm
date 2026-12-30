@@ -15,6 +15,7 @@ import {
 } from "@/lib/offlineDownloads";
 import { cacheOfflineLyricsMap } from "@/lib/offlineLyrics";
 import { prepareOfflinePlayback } from "@/lib/offlineShell";
+import { offlineStrings } from "@/lib/offlineStrings";
 import { api } from "@/lib/api";
 import { refreshDownloadedTracks } from "@/store/downloads";
 import { toast } from "@/store/toast";
@@ -79,7 +80,7 @@ export function useDownloads() {
     tracks: Track[],
     options: { kind?: DownloadKind; cover?: string } = {},
   ) {
-    if (activeOperation.current) throw new Error("Ein Offline-Download wird bereits verarbeitet.");
+    if (activeOperation.current) throw new Error(offlineStrings.busy);
     activeOperation.current = true;
     setProgress({ id, done: 0, total: tracks.length });
     try {
@@ -97,11 +98,11 @@ export function useDownloads() {
         });
         if (!Array.isArray(manifest?.tracks) || !Number.isSafeInteger(manifest.revision)
           || manifest.track_count !== manifest.tracks.length || String(manifest.playlist_id) !== id) {
-          throw new Error("Die Titelliste für den Download ist ungültig.");
+          throw new Error(offlineStrings.manifestInvalid);
         }
         if (manifest.tracks.length !== tracks.length
           || manifest.tracks.some((entry, i) => entry?.deezer_id !== String(tracks[i].id))) {
-          throw new Error("Die Playlist hat sich geändert. Lade die Seite neu und versuche es noch einmal.");
+          throw new Error(offlineStrings.playlistChanged);
         }
       }
 
@@ -126,8 +127,7 @@ export function useDownloads() {
         }));
       });
       await refreshDownloadedTracks();
-      const lyrics = lyricsCount === 1 ? " und 1 Songtext" : lyricsCount > 1 ? ` und ${lyricsCount} Songtexte` : "";
-      toast.success(`„${name}“: ${tracks.length} Titel${lyrics} offline gespeichert.`);
+      toast.success(offlineStrings.saved(name, tracks.length, lyricsCount));
     } catch (cause) {
       await refreshAfterFailure(cause);
     } finally {
@@ -141,7 +141,7 @@ export function useDownloads() {
   }
 
   async function removeDownload(id: string, tracks?: Track[]) {
-    if (activeOperation.current) throw new Error("Ein Offline-Download wird bereits verarbeitet.");
+    if (activeOperation.current) throw new Error(offlineStrings.busy);
     activeOperation.current = true;
     try {
       const current = readLocalJsonSnapshot(DOWNLOADS_STORAGE_KEY, EMPTY);
@@ -176,8 +176,8 @@ export function useDownloads() {
   }
 
   async function clearAllDownloads() {
-    if (activeOperation.current) throw new Error("Ein Offline-Download wird bereits verarbeitet.");
-    if (!supported) throw new Error("Dieser Browser unterstützt keine Offline-Downloads.");
+    if (activeOperation.current) throw new Error(offlineStrings.busy);
+    if (!supported) throw new Error(offlineStrings.unsupported);
     activeOperation.current = true;
     try {
       await withDownloadLock(() => clearOfflineCaches(() => setDownloads({})));

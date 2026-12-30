@@ -1,7 +1,9 @@
 "use client";
 
 import Avatar from "@/components/Avatar";
+import { useStrings } from "@/hooks/useStrings";
 import type { PlaylistCollaborator } from "@/types";
+import { collaboratorStrings } from "./collaboratorStrings";
 
 const MAX_VISIBLE = 5;
 
@@ -29,10 +31,11 @@ export default function CollaboratorAvatars({
   totalCount: number;
   onClick?: () => void;
 }) {
+  const s = useStrings(collaboratorStrings);
   const members: MemberAvatarEntry[] = [
     {
       key: "owner",
-      name: ownerName || "Eigentümer",
+      name: ownerName || s.owner,
       avatarUrl: ownerAvatarUrl,
       isOwner: true,
     },
@@ -40,7 +43,7 @@ export default function CollaboratorAvatars({
   for (const collaborator of collaborators) {
     members.push({
       key: `u:${collaborator.user_id}`,
-      name: collaborator.display_name || "Unbekannt",
+      name: collaborator.display_name || s.unknown,
       avatarUrl: collaborator.avatar_url,
     });
   }
@@ -53,8 +56,8 @@ export default function CollaboratorAvatars({
     .join(", ");
   const title =
     members.length > 3
-      ? `${summaryNames} +${members.length - 3} weitere`
-      : summaryNames || `${totalCount} Mitwirkende`;
+      ? s.more(summaryNames, members.length - 3)
+      : summaryNames || s.count(totalCount);
 
   const stack = (
     <>
@@ -77,7 +80,7 @@ export default function CollaboratorAvatars({
         )}
       </span>
       <span className="text-xs font-medium text-muted">
-        {totalCount} {totalCount === 1 ? "Person" : "Personen"}
+        {s.people(totalCount)}
       </span>
     </>
   );
@@ -91,7 +94,7 @@ export default function CollaboratorAvatars({
         className="inline-flex items-center gap-2 rounded-full pr-1.5 align-middle transition-opacity hover:opacity-85"
       >
         {stack}
-        <span className="sr-only"> Mitwirkende anzeigen ({title})</span>
+        <span className="sr-only">{s.showDetails(title)}</span>
       </button>
     );
   }

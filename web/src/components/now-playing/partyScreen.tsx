@@ -4,8 +4,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { usePartyStore } from "@/store/party";
 import { useUiModalsStore } from "@/store/uiModals";
+import { useStrings } from "@/hooks/useStrings";
+import { formatDate, subscribeLocale } from "@/lib/i18n";
 import { reactionLeftPct } from "@/lib/poster";
 import type { PartyReaction } from "@/types";
+import { nowPlayingStrings } from "./nowPlayingStrings";
 import styles from "./fullscreen.module.css";
 
 /** What a poster needs when it runs on a screen for a room. */
@@ -37,15 +40,20 @@ export function useIdleChrome(active: boolean): boolean {
   return active && idle;
 }
 
-const subscribeMinute = (listener: () => void) => {
+const subscribeClock = (listener: () => void) => {
   const id = window.setInterval(listener, 5_000);
-  return () => window.clearInterval(id);
+  const stopLocale = subscribeLocale(listener);
+  return () => {
+    window.clearInterval(id);
+    stopLocale();
+  };
 };
-const clockNow = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+/** "09:05" or "9:05 AM" */
+const clockNow = () => formatDate(new Date(), { hour: "2-digit", minute: "2-digit" });
 const clockOnServer = () => "";
 
 export function Clock() {
-  const now = useSyncExternalStore(subscribeMinute, clockNow, clockOnServer);
+  const now = useSyncExternalStore(subscribeClock, clockNow, clockOnServer);
   return <time className={styles.clock}>{now}</time>;
 }
 
@@ -62,7 +70,7 @@ export function useScreenAwake(active: boolean): string | null {
     const request = async () => {
       if (document.visibilityState !== "visible") return;
       if (!("wakeLock" in navigator)) {
-        setProblem("Dieser Browser kann den Bildschirm nicht wach halten.");
+        setProblem(nowPlayingStrings.cannotStayAwake);
         return;
       }
       try {
@@ -73,7 +81,7 @@ export function useScreenAwake(active: boolean): string | null {
           setProblem(null);
         }
       } catch (cause) {
-        setProblem(`Bildschirm kann einschlafen: ${cause instanceof Error ? cause.message : String(cause)}`);
+        setProblem(nowPlayingStrings.mayFallAsleep(cause instanceof Error ? cause.message : String(cause)));
       }
     };
     void request();
@@ -106,11 +114,12 @@ export function useJamLink(): { code: string; url: string } | null {
 
 /** The QR sticker on the sleeve: guests scan it and add songs. */
 export function JamSticker({ code, url }: { code: string; url: string }) {
+  const s = useStrings(nowPlayingStrings);
   return (
-    <aside className={styles.sticker} aria-label={`Jam beitreten mit dem Code ${code}`}>
+    <aside className={styles.sticker} aria-label={s.joinWithCode(code)}>
       <QRCodeSVG value={url} level="M" bgColor="#ffffff" fgColor="#0b0a0d" className={styles.qr} />
       <p>
-        Scannen und Songs wünschen
+        {s.scanToRequest}
         <strong>{code}</strong>
       </p>
     </aside>

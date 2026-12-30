@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { playlistStrings } from "@/lib/playlistStrings";
 import type { Track } from "@/types";
 
 export interface SaveAsPlaylistDraft {
@@ -21,7 +22,7 @@ export const useSaveAsPlaylistStore = create<SaveAsPlaylistState>((set) => ({
   session: 0,
   open: (draft) => {
     if (!Array.isArray(draft.tracks) || draft.tracks.length === 0) {
-      throw new Error("Es sind keine Titel zum Speichern als Playlist vorhanden.");
+      throw new Error(playlistStrings.nothingToSave);
     }
     set((state) => ({
       draft: {

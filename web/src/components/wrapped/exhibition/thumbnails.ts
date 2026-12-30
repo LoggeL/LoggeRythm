@@ -1,14 +1,16 @@
 "use client";
 
 /**
- * Story posters at p = 1 as object URLs, rendered once per scene and shared by the
+ * Story posters at p = 1 as object URLs, rendered once per scene and language and shared by the
  * hero, the Rundgang and the Druckstudio picker. Rendering is queued one poster per
  * task so the page stays responsive; a failed render is reported per exhibit.
  */
 import { useEffect, useState } from "react";
+import { useLocale } from "@/hooks/useStrings";
 import type { ExhibitId } from "@/lib/exhibition/contract";
 import { canvasToPng, renderPosterCanvas } from "@/lib/exhibition/poster";
 import { defaultOptions, type Scene } from "@/lib/exhibition/scene";
+import { getLocale, type AppLocale } from "@/lib/i18n";
 
 type Entry = Promise<string>;
 
@@ -30,14 +32,16 @@ const nextTask = () => new Promise<void>((resolve) => window.setTimeout(resolve,
 
 /** Object URL of the default story poster of `id` at `width` px. */
 export function storyPosterUrl(scene: Scene, id: ExhibitId, width: number): Promise<string> {
-  if (released.has(scene)) throw new Error(`Hörjahr: Poster ${id} für eine freigegebene Szene angefordert.`);
+  if (released.has(scene)) throw new Error(`Exhibition: poster ${id} was requested for a released scene.`);
   const cache = cacheOf(scene);
-  const key = `${id}@${width}`;
+  const locale = getLocale();
+  const key = `${id}@${width}@${locale}`;
   const existing = cache.get(key);
   if (existing) return existing;
   const job = queue.then(async () => {
     await nextTask();
-    if (released.has(scene)) throw new Error(`Hörjahr: Poster ${id} nicht mehr nötig (Szene ersetzt).`);
+    if (released.has(scene)) throw new Error(`Exhibition: poster ${id} is no longer needed (scene replaced).`);
+    if (getLocale() !== locale) throw new Error(`Exhibition: poster ${id} is no longer needed (language changed).`);
     const canvas = renderPosterCanvas(scene, id, "story", defaultOptions(scene.data, { mode: "poster" }), width);
     const blob = await canvasToPng(canvas);
     const url = URL.createObjectURL(blob);
@@ -76,28 +80,31 @@ export type ThumbState = { url: string } | { error: string };
 
 /** Progressive thumbnails for `ids` (state fills as each poster is ready). */
 export function useStoryThumbnails(scene: Scene | null, ids: readonly ExhibitId[], width: number): Partial<Record<ExhibitId, ThumbState>> {
-  const [state, setState] = useState<{ scene: Scene | null; thumbs: Partial<Record<ExhibitId, ThumbState>> }>({ scene: null, thumbs: {} });
+  const locale = useLocale();
+  const [state, setState] = useState<{ scene: Scene | null; locale: AppLocale; thumbs: Partial<Record<ExhibitId, ThumbState>> }>({ scene: null, locale, thumbs: {} });
   const idsKey = ids.join(",");
 
   useEffect(() => {
     if (!scene) return;
     let cancelled = false;
+    const add = (id: ExhibitId, thumb: ThumbState) =>
+      setState((prev) => ({ scene, locale, thumbs: { ...(prev.scene === scene && prev.locale === locale ? prev.thumbs : {}), [id]: thumb } }));
     for (const id of idsKey.split(",").filter(Boolean) as ExhibitId[]) {
       storyPosterUrl(scene, id, width).then(
         (url) => {
-          if (!cancelled) setState((prev) => ({ scene, thumbs: { ...(prev.scene === scene ? prev.thumbs : {}), [id]: { url } } }));
+          if (!cancelled) add(id, { url });
         },
         (error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
           console.error(`Hörjahr: Poster ${id} konnte nicht gerendert werden:`, error);
-          if (!cancelled) setState((prev) => ({ scene, thumbs: { ...(prev.scene === scene ? prev.thumbs : {}), [id]: { error: message } } }));
+          if (!cancelled) add(id, { error: message });
         },
       );
     }
     return () => {
       cancelled = true;
     };
-  }, [scene, idsKey, width]);
+  }, [scene, idsKey, width, locale]);
 
-  return state.scene === scene ? state.thumbs : {};
+  return state.scene === scene && state.locale === locale ? state.thumbs : {};
 }

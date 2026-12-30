@@ -1,6 +1,10 @@
+"use client";
+
 import type { LyricsData } from "@/hooks/useLyrics";
 import { useLyricsWait } from "@/components/LyricsRetry";
+import { useStrings } from "@/hooks/useStrings";
 import { userMessage } from "@/lib/userMessage";
+import { wordTimingStrings } from "@/components/wordTimingStrings";
 
 const PILL = "label-mono rounded-full border bg-[#0f0e11]/80 px-2.5 py-0.5 text-[10px]";
 
@@ -9,6 +13,7 @@ const PILL = "label-mono rounded-full border bg-[#0f0e11]/80 px-2.5 py-0.5 text-
  * its reason. `quiet` shows only the work in progress and the failure.
  */
 export default function WordTimingStatus({ lyrics, quiet = false }: { lyrics: LyricsData; quiet?: boolean }) {
+  const s = useStrings(wordTimingStrings);
   const { updateError, progress, hasWordTimings, wordAlignment } = lyrics;
   const wait = useLyricsWait(updateError);
 
@@ -16,7 +21,7 @@ export default function WordTimingStatus({ lyrics, quiet = false }: { lyrics: Ly
     const reason = userMessage(updateError);
     return (
       <span role="status" className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-foreground/80">
-        <span title={reason}>{lyrics.wantAi && !lyrics.isAiGenerated ? "KI-Text fehlt" : "Aktualisierung fehlgeschlagen"}</span>
+        <span title={reason}>{lyrics.wantAi && !lyrics.isAiGenerated ? s.aiMissing : s.updateFailed}</span>
         <button
           type="button"
           onClick={lyrics.retry}
@@ -25,7 +30,7 @@ export default function WordTimingStatus({ lyrics, quiet = false }: { lyrics: Ly
           className="min-h-8 rounded-full border border-white/15 bg-backdrop/70 px-2.5 py-1 text-foreground underline-offset-2 hover:underline"
         >
           <span className="sr-only">{reason} </span>
-          {wait ? `Erneut in ${wait}` : "Text erneut prüfen"}
+          {wait ? s.retryIn(wait) : s.retry}
         </button>
       </span>
     );
@@ -44,14 +49,14 @@ export default function WordTimingStatus({ lyrics, quiet = false }: { lyrics: Ly
 
   const partial = wordAlignment && wordAlignment.aligned_lines < wordAlignment.text_lines;
   const label = !hasWordTimings
-    ? "Zeile für Zeile"
+    ? s.lineByLine
     : partial
-      ? `Wort für Wort · ${wordAlignment.aligned_lines} von ${wordAlignment.text_lines} Zeilen`
-      : "Wort für Wort";
+      ? s.partlyWordByWord(wordAlignment.aligned_lines, wordAlignment.text_lines)
+      : s.wordByWord;
   const title = wordAlignment && !hasWordTimings
-    ? "Die KI hat die Wörter dieses Textes nicht im Gesang wiedergefunden."
+    ? s.noneAligned
     : partial
-      ? "Die übrigen Zeilen hat die KI nicht sicher herausgehört."
+      ? s.someUnaligned
       : undefined;
   return (
     <span title={title} className={`${PILL} ${hasWordTimings ? "border-accent/45 text-accent-soft" : "border-white/14 text-foreground/85"}`}>

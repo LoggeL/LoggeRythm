@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef } from "react";
 import type { StageClock } from "@/lib/exhibition/clock";
+import { exhibitionErrorStrings } from "@/lib/exhibition/exhibitionErrorStrings";
 import { drawChrome, type Composition } from "@/lib/exhibition/poster";
 import type { Focus } from "@/lib/exhibition/scene";
 import { breathScale, EASE_CSS } from "@/lib/exhibition/timeline";
@@ -36,7 +37,7 @@ function sizeCanvas(canvas: HTMLCanvasElement, cssW: number, cssH: number): numb
 
 function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!ctx) throw new Error(exhibitionErrorStrings.canvas);
   return ctx;
 }
 

@@ -3,9 +3,11 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useMe } from "@/hooks/useAuth";
-import { RADAR_TITLE, useReleaseRadar, useReleaseRadarSeen } from "@/hooks/useReleaseRadar";
+import { useReleaseRadar, useReleaseRadarSeen } from "@/hooks/useReleaseRadar";
 import { usePlayerStore } from "@/store/player";
-import { RADAR_RULE, radarReasonLabel } from "@/lib/radarReason";
+import { formatDate } from "@/lib/i18n";
+import { radarReasonLabel } from "@/lib/radarReason";
+import { releaseRadarStrings } from "@/lib/releaseRadarStrings";
 import type { RadarReason } from "@/types";
 import TrackRow from "@/components/TrackRow";
 import { RowListSkeleton } from "@/components/Skeleton";
@@ -18,6 +20,12 @@ import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
 import { useLoadingPlaceholder } from "@/app/playlist/_components/CollectionPageState";
 import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem, useSaveAsPlaylistItem } from "@/app/playlist/_components/CollectionActions";
 import { tracksSummary } from "@/app/playlist/_components/collectionMeta";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { stringsFor } from "@/lib/i18n";
+import { radarStrings } from "./radarStrings";
+
+const TIMESTAMP: Intl.DateTimeFormatOptions = { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" };
 
 /**
  * Why a track is in the radar, with the watched artist linked. That artist is
@@ -38,6 +46,10 @@ function RadarReasonNote({ reason }: { reason: RadarReason }) {
 }
 
 export default function RadarPage() {
+  const s = useStrings(radarStrings);
+  const locale = useLocale();
+  const { title, rule } = useStrings(releaseRadarStrings);
+  const ui = useStrings(uiStrings);
   const account = useMe();
   const me = account.data;
   const playQueue = usePlayerStore((s) => s.playQueue);
@@ -46,7 +58,7 @@ export default function RadarPage() {
   const tracks = radar.data ?? [];
   const cover = tracks.find((t) => t.cover)?.cover;
   const queueAll = useQueueAllItem(tracks);
-  const savePlaylist = useSaveAsPlaylistItem(RADAR_TITLE, tracks, RADAR_RULE);
+  const savePlaylist = useSaveAsPlaylistItem(title, tracks, rule);
   // Deferred, so the loaded titles cross-fade in instead of replacing the placeholder rows at once.
   const loading = useLoadingPlaceholder(account.isLoading || radar.isLoading);
   const offline = (!me && account.isPaused) || (me && radar.isPaused && radar.data === undefined);
@@ -59,83 +71,83 @@ export default function RadarPage() {
   return (
     <div>
       <CollectionHero
-        eyebrow="Für dich"
-        title={RADAR_TITLE}
-        description={RADAR_RULE}
+        eyebrow={s.eyebrow}
+        title={title}
+        description={rule}
         clampDescription={false}
-        metadata={offline ? "Offline" : loading ? "Wird geladen…" : tracksSummary(tracks)}
+        metadata={offline ? s.offline : loading ? ui.loadingBusy : tracksSummary(tracks)}
         coverUrl={cover}
         artwork={<Cover src={cover} eager />}
         actions={
           <>
-            <PlayCollectionButton tracks={tracks} context={RADAR_TITLE} />
-            <ShuffleCollectionButton tracks={tracks} context={RADAR_TITLE} />
+            <PlayCollectionButton tracks={tracks} context={title} otherContext={stringsFor(releaseRadarStrings, locale === "de" ? "en" : "de").title} />
+            <ShuffleCollectionButton tracks={tracks} context={title} />
             {tracks.length > 0 && (
-              <CollectionMenu label="Weitere Optionen für den Release Radar" items={[queueAll, savePlaylist]} />
+              <CollectionMenu label={s.moreOptions} items={[queueAll, savePlaylist]} />
             )}
             <button
               type="button"
               onClick={() => radar.refresh()}
               disabled={!me || radar.running || radar.isPaused}
               aria-busy={radar.running}
-              aria-label="Release Radar aktualisieren"
-              title="Release Radar aktualisieren"
+              aria-label={s.refresh}
+              title={s.refresh}
               className="action-icon h-11 w-11"
             >
               <RefreshIcon aria-hidden="true" width={22} height={22} className={radar.running ? "animate-spin" : undefined} />
             </button>
             {(radar.running || radar.updatedAt) && (
               <span role="status" className={`label-mono normal-case tracking-[0.04em] ${radar.running ? "" : "text-success"}`}>
-                {radar.running ? `Release Radar wird aktualisiert (${radar.completed ?? 0}/${radar.total ?? "…"})` : `Stand ${new Date(radar.updatedAt!).toLocaleString("de-DE")}`}
+                {radar.running ? s.refreshing(radar.completed ?? 0, radar.total ?? "…") : s.updated(formatDate(radar.updatedAt!, TIMESTAMP))}
               </span>
             )}
           </>
         }
       />
 
-      <QueryError label="Die Titel im Release Radar" query={radar} className="mb-4" />
+      <QueryError label={s.tracks} query={radar} className="mb-4" />
       {radar.missing.length > 0 && (
         <p role="status" className="mb-4 text-sm text-danger">
-          Von Deezer nicht geladen: {radar.missing.slice(0, 3).join(", ")}
+          {s.missing(radar.missing.slice(0, 3).join(", "))}
           {radar.missing.length > 3 && ` +${radar.missing.length - 3}`}
         </p>
       )}
-      <QueryError label="Deine Kontodaten" query={account} className="mb-4" />
+      <QueryError label={ui.accountData} query={account} className="mb-4" />
 
-      <CollectionTracks count={loading ? 0 : tracks.length} noteLabel="Warum im Radar">
+      <CollectionTracks count={loading ? 0 : tracks.length} noteLabel={s.note}>
         {loading ? (
           <RowListSkeleton />
         ) : offline ? (
-          <EmptyState title="Keine Verbindung">
-            Der Release Radar wird geladen, sobald du wieder online bist.
+          <EmptyState title={ui.noConnection}>
+            {s.offlineBody}
           </EmptyState>
         ) : !me ? (
           // A failed account lookup is reported above; only a signed-out
           // session is asked to sign in.
           account.isError ? null : (
             <EmptyState
-              title="Melde dich an, um deinen Release Radar zu hören"
+              title={s.signIn}
               action={
                 <Link href="/login" className="action-primary">
-                  Anmelden
+                  {ui.signIn}
                 </Link>
               }
             />
           )
         ) : radar.isError && radar.data === undefined ? null : tracks.length === 0 ? (
           <EmptyState
-            title="Noch keine frischen Releases"
+            title={s.empty}
             action={
               <Link href="/search" className="action-secondary">
-                Künstler finden
+                {s.findArtists}
               </Link>
             }
           >
-            Folge Künstler:innen oder höre mehr Musik, dann füllt sich dein Radar.
+            {s.emptyBody}
           </EmptyState>
         ) : (
           tracks.map((track, i) => (
-            <TrackRow key={track.id} track={track} index={i} onPlay={() => playQueue(tracks, i, RADAR_TITLE)} note={<RadarReasonNote reason={track.radar_reason} />} />
+            <TrackRow key={track.id} track={track} index={i} onPlay={() => playQueue(tracks, i, title)} note={<RadarReasonNote reason={track.radar_reason} />} />
           ))
         )}
       </CollectionTracks>

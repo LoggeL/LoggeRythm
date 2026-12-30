@@ -4,7 +4,8 @@ import test from "node:test";
 import ts from "typescript";
 
 // The pure helpers of the import-job hooks; React and API imports are dropped
-// because only the hook functions (never called here) use them.
+// because only the hook functions (never called here) use them. The helpers
+// need their texts, so those two modules are added back.
 const source = await readFile(new URL("../src/hooks/useImportJobs.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, {
   fileName: "useImportJobs.ts",
@@ -16,8 +17,12 @@ const compiled = ts.transpileModule(source, {
     ],
   },
 }).outputText;
+const textImports = [
+  ["importJobStrings", "../src/hooks/importJobStrings.ts"],
+  ["serverText", "../src/lib/serverStrings.ts"],
+].map(([name, file]) => `import { ${name} } from ${JSON.stringify(new URL(file, import.meta.url).href)};\n`).join("");
 const { importJobSummary, importJobTitle, isActiveImport } = await import(
-  `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
+  `data:text/javascript;base64,${Buffer.from(textImports + compiled).toString("base64")}`
 );
 
 function job(overrides) {

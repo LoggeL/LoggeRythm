@@ -7,6 +7,7 @@ import { canControlPartyPlayback, usePartyStore } from "@/store/party";
 import { useUiModalsStore } from "@/store/uiModals";
 import { useHydratedTrack } from "@/hooks/useHydratedTrack";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useStrings } from "@/hooks/useStrings";
 import { hiResCover } from "@/lib/cover";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { ChevronDownIcon, ChevronRightIcon, CinemaIcon } from "@/components/icons";
@@ -34,17 +35,13 @@ import SimilarPanel from "./SimilarPanel";
 import LyricsPanel from "./LyricsPanel";
 import { TransportRow, VolumeRow } from "./Controls";
 import { useSwipeToClose } from "./useSwipeToClose";
+import { nowPlayingStrings } from "./nowPlayingStrings";
 import styles from "./fullscreen.module.css";
 
 /** The poster itself, or one of the sheets laid over it. */
-type ViewKey = "poster" | "lyrics" | "queue" | "similar";
+const VIEWS = ["poster", "lyrics", "queue", "similar"] as const;
+type ViewKey = (typeof VIEWS)[number];
 
-const VIEWS: { key: ViewKey; label: string }[] = [
-  { key: "poster", label: "Plakat" },
-  { key: "lyrics", label: "Text" },
-  { key: "queue", label: "Folgt" },
-  { key: "similar", label: "Ähnlich" },
-];
 /**
  * Fullscreen now-playing view: the song as a living gig poster. Two inks from
  * the cover, the sung line as giant type, the sleeve printed in dots that the
@@ -52,6 +49,7 @@ const VIEWS: { key: ViewKey; label: string }[] = [
  * mode makes it a screen for a room.
  */
 export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: () => void; offlineOnly?: boolean }) {
+  const text = useStrings(nowPlayingStrings);
   const rawTrack = usePlayerStore(currentTrack);
   const track = useHydratedTrack(rawTrack, !offlineOnly);
   const error = usePlayerStore((s) => s.error);
@@ -81,7 +79,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
   const latestReaction = usePartyStore((s) => (s.active ? s.party?.latest_reaction ?? null : null));
 
   const [view, setView] = useState<ViewKey>("poster");
-  const views = offlineOnly ? VIEWS.filter((item) => item.key !== "similar") : VIEWS;
+  const views = offlineOnly ? VIEWS.filter((key) => key !== "similar") : VIEWS;
   const [signalStatus, setSignalStatus] = useState<VisualizerStatus>("waiting");
   const print = usePosterPrint(track?.cover);
   const { preferences, scene, night } = print;
@@ -113,10 +111,10 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    const current = views.findIndex((item) => item.key === view);
+    const current = views.findIndex((key) => key === view);
     const target =
       event.key === "Home" ? 0 : event.key === "End" ? views.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + views.length) % views.length;
-    const key = views[target].key;
+    const key = views[target];
     setView(key);
     rootRef.current?.querySelector<HTMLButtonElement>(`#now-playing-tab-${key}`)?.focus();
   };
@@ -135,7 +133,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
       ref={rootRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Vollbildplayer"
+      aria-label={text.fullscreenPlayer}
       data-player-hotkeys
       data-night={night ? "true" : undefined}
       data-party={partyMode ? "true" : undefined}
@@ -147,7 +145,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
       className={`${styles.root} fixed inset-0 z-[80] h-dvh animate-[sheetUp_.34s_var(--ease-out)] motion-reduce:animate-none lg:animate-[fadeIn_.28s_var(--ease-out)]`}
     >
       <header className={styles.rail}>
-        <button data-dialog-autofocus type="button" onClick={onClose} aria-label="Schließen" title="Schließen (Esc)" className="action-icon h-11 w-11">
+        <button data-dialog-autofocus type="button" onClick={onClose} aria-label={text.close} title={text.closeHint} className="action-icon h-11 w-11">
           <ChevronDownIcon width={26} height={26} />
         </button>
         {station && queueContext && !offlineOnly ? (
@@ -156,20 +154,20 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
             onClick={onClose}
             className={`${styles.source} ${styles.stationLink}`}
             data-context="true"
-            aria-label={`Zum Radio: ${queueContext}`}
+            aria-label={text.toRadio(queueContext)}
           >
-            <span>{recommended ? "Empfehlung für" : "Wiedergabe aus"}</span>
+            <span>{recommended ? text.recommendedFor : text.playingFrom}</span>
             <strong>{queueContext}</strong>
             <ChevronRightIcon width={16} height={16} aria-hidden="true" />
           </Link>
         ) : (
           <p className={styles.source} data-context={queueContext ? "true" : undefined}>
-            <span>{!queueContext ? "Jetzt läuft" : recommended ? "Empfehlung für" : "Wiedergabe aus"}</span>
+            <span>{!queueContext ? text.nowPlaying : recommended ? text.recommendedFor : text.playingFrom}</span>
             {queueContext && <strong>{queueContext}</strong>}
           </p>
         )}
-        <div role="tablist" aria-label="Playeransicht" data-np-scroll className={`${styles.tabs} no-scrollbar`}>
-          {views.map(({ key, label }) => (
+        <div role="tablist" aria-label={text.playerView} data-np-scroll className={`${styles.tabs} no-scrollbar`}>
+          {views.map((key) => (
             <button
               key={key}
               type="button"
@@ -181,7 +179,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
               onClick={() => setView(key)}
               onKeyDown={moveTab}
             >
-              {label}
+              {text.views[key]}
             </button>
           ))}
         </div>
@@ -191,8 +189,8 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
             type="button"
             onClick={togglePartyMode}
             aria-pressed={partyMode}
-            aria-label={partyMode ? "Party-Modus beenden" : "Party-Modus (für TV und Monitor)"}
-            title={partyMode ? "Party-Modus beenden (C)" : "Party-Modus (C)"}
+            aria-label={partyMode ? text.exitPartyMode : text.partyMode}
+            title={partyMode ? text.exitPartyModeHint : text.partyModeHint}
             className="action-icon h-10 w-10"
           >
             <CinemaIcon width={18} height={18} />
@@ -241,21 +239,21 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
         </div>
       </div>
 
-      <section className={`${styles.meta} like-celebration-surface`} aria-label="Laufender Titel">
+      <section className={`${styles.meta} like-celebration-surface`} aria-label={text.currentTrack}>
         {!offlineOnly && <LikeButton key={track.id} track={track} />}
         <div className={styles.name}>
           <TrackTitle linked={!offlineOnly} track={track} onNavigate={onClose} className={styles.title} />
           <p>
             <ArtistLinks linked={!offlineOnly} track={track} onNavigate={onClose} linkClassName="hover:underline" />
-            {addedBy && <span> · gewünscht von {addedBy}</span>}
+            {addedBy && <span>{text.requestedBy(addedBy)}</span>}
           </p>
         </div>
         {!offlineOnly && <TrackMenu track={track} />}
         {upNext && (
-          <button type="button" className={styles.upNext} onClick={next} disabled={!canControl} title={canControl ? "Jetzt abspielen" : undefined}>
+          <button type="button" className={styles.upNext} onClick={next} disabled={!canControl} title={canControl ? text.playNow : undefined}>
             <Cover src={upNext.cover} className={styles.upNextCover} eager />
             <span>
-              <small>Danach</small>
+              <small>{text.next}</small>
               <b>{upNext.title}</b>
               <i>{trackArtistLabel(upNext)}</i>
             </span>

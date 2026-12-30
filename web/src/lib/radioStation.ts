@@ -1,21 +1,19 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { api } from "@/lib/api";
 import type { Genre, Playlist, Track } from "@/types";
+import { radioStationStrings } from "./radioStationStrings";
 
+/** Names and hints are in `radioStationStrings.moods`. */
 export const MOOD_STATIONS = [
-  { tag: "chill", title: "Chill-Radio", hint: "Zurücklehnen und durchatmen", tone: "gradient-teal" },
-  { tag: "focus", title: "Fokus-Radio", hint: "Konzentriert bleiben", tone: "gradient-blue" },
-  { tag: "workout", title: "Workout-Radio", hint: "Tempo für Training und Lauf", tone: "gradient-orange" },
-  { tag: "party", title: "Party-Radio", hint: "Laut, hell, tanzbar", tone: "gradient-pink" },
+  { tag: "chill", tone: "gradient-teal" },
+  { tag: "focus", tone: "gradient-blue" },
+  { tag: "workout", tone: "gradient-orange" },
+  { tag: "party", tone: "gradient-pink" },
 ] as const;
 
-export const stationLabel = {
-  personal: (track: Track) => `Radio – ${track.title}`,
-  genre: (genre: Genre) => `${genre.name}-Radio`,
-};
-
+type MoodTag = (typeof MOOD_STATIONS)[number]["tag"];
 type StationKind = "song" | "mood" | "genre" | "tag" | "playlist";
-type Station = { kind: StationKind; id: string } | { kind: "liked" };
+type Station = { kind: Exclude<StationKind, "mood">; id: string } | { kind: "mood"; id: MoodTag } | { kind: "liked" };
 export type RadioPreview = {
   title: string;
   context: string;
@@ -24,6 +22,30 @@ export type RadioPreview = {
   cover?: string;
   tracks: Track[];
 };
+
+/**
+ * What a station is called in the app language. `name` is the title of the
+ * song or playlist, or the genre, it starts from; the others name themselves.
+ */
+export function stationText(station: Station, name: string): Pick<RadioPreview, "type" | "title" | "context" | "subtitle"> {
+  const s = radioStationStrings;
+  const type = s.types[station.kind];
+  switch (station.kind) {
+    case "song":
+    case "playlist":
+      return { type, title: name, context: s.from(name) };
+    case "genre":
+      return { type, title: name, context: s.named(name) };
+    case "tag":
+      return { type, title: s.named(station.id), context: s.named(station.id) };
+    case "mood": {
+      const { title, hint } = s.moods[station.id];
+      return { type, title, context: title, subtitle: hint };
+    }
+    case "liked":
+      return { type, title: s.likedTitle, context: s.likedContext };
+  }
+}
 
 export function radioHref(kind: StationKind, id: string | number) {
   return `/radio/${kind}/${encodeURIComponent(String(id))}`;
@@ -46,7 +68,8 @@ export function parseStation(parts: readonly string[]): Station | null {
     if (error instanceof URIError) return null;
     throw error;
   }
-  if (kind === "mood" && MOOD_STATIONS.some((s) => s.tag === id)) return { kind, id };
+  const mood = MOOD_STATIONS.find((s) => s.tag === id);
+  if (kind === "mood" && mood) return { kind, id: mood.tag };
   if (kind === "tag" && id && id === id.trim() && id.length <= 120 && !/\p{Cc}/u.test(id) && id !== "." && id !== "..") return { kind, id };
   if (kind === "playlist" && /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id))) return { kind, id };
   if (kind === "genre" && /^\d{1,32}$/.test(id)) return { kind, id };
@@ -64,7 +87,7 @@ function validTrack(track: Track): boolean {
 
 function uniqueTracks(tracks: Track[], seed?: Track) {
   if (!Array.isArray(tracks) || !tracks.every(validTrack)) {
-    throw new Error("Die Titelliste für dieses Radio ist ungültig.");
+    throw new Error(radioStationStrings.invalidTracks);
   }
   const seen = new Set(seed ? [seed.id] : []);
   const fresh = tracks.filter(({ id }) => {
@@ -93,10 +116,10 @@ export async function loadRadio(
         client.getQueryData<Track>(["radio-song", id]) ?? client.getQueryData<Track>(["track", id]) ?? api.track(id, signal),
         api.radio(id, signal),
       ]);
-      if (!validTrack(song) || song.id !== id) throw new Error("Der Starttitel für das Radio ist ungültig.");
+      if (!validTrack(song) || song.id !== id) throw new Error(radioStationStrings.invalidSong);
       return {
-        type: "Song-Radio", title: song.title, subtitle: song.artist, cover: song.cover,
-        context: stationLabel.personal(song), tracks: uniqueTracks(tracks, song),
+        ...stationText(station, song.title), subtitle: song.artist, cover: song.cover,
+        tracks: uniqueTracks(tracks, song),
       };
     }
     case "genre": {
@@ -105,36 +128,21 @@ export async function loadRadio(
         client.getQueryData<Genre[]>(["genres"])?.find((g) => String(g.id) === id) ?? api.genreProfile(id, signal),
         api.genreChart(id, signal),
       ]);
-      if (String(genre.id) !== id || !genre.name?.trim()) throw new Error("Das Genre für dieses Radio ist ungültig.");
-      return {
-        type: "Genre-Radio", title: genre.name, cover: genre.picture,
-        context: stationLabel.genre(genre), tracks: uniqueTracks(chart.tracks),
-      };
+      if (String(genre.id) !== id || !genre.name?.trim()) throw new Error(radioStationStrings.invalidGenre);
+      return { ...stationText(station, genre.name), cover: genre.picture, tracks: uniqueTracks(chart.tracks) };
     }
     case "tag":
-    case "mood": {
-      const mood = station.kind === "mood" ? MOOD_STATIONS.find((s) => s.tag === station.id) : undefined;
-      const title = mood?.title ?? `${station.id}-Radio`;
-      return {
-        type: mood ? "Stimmungs-Radio" : "Künstler-Radio", title, context: title, subtitle: mood?.hint,
-        tracks: uniqueTracks(await api.homeMood(station.id, signal)),
-      };
-    }
+    case "mood":
+      return { ...stationText(station, station.id), tracks: uniqueTracks(await api.homeMood(station.id, signal)) };
     case "playlist": {
       const { id } = station;
       const list = client.getQueryData<Playlist>(["playlist", id]) ?? await api.playlist(id, signal);
-      if (String(list.id) !== id || !list.name?.trim()) throw new Error("Die Playlist für dieses Radio ist ungültig.");
-      return {
-        type: "Playlist-Radio", context: `Radio – ${list.name}`, title: list.name, cover: list.cover_url,
-        tracks: await fromLibrary(api, list.tracks, signal),
-      };
+      if (String(list.id) !== id || !list.name?.trim()) throw new Error(radioStationStrings.invalidPlaylist);
+      return { ...stationText(station, list.name), cover: list.cover_url, tracks: await fromLibrary(api, list.tracks, signal) };
     }
     case "liked": {
       const songs = client.getQueryData<Track[]>(["likes"]) ?? await api.likes(signal);
-      return {
-        type: "Radio", title: "Lieblingssongs", context: "Lieblingssongs-Radio",
-        tracks: await fromLibrary(api, songs, signal),
-      };
+      return { ...stationText(station, ""), tracks: await fromLibrary(api, songs, signal) };
     }
   }
 }

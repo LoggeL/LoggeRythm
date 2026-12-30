@@ -49,6 +49,7 @@ function tagged(children: ReactNode, attribute: "data-traverse-card" | "data-tra
 }
 
 /** `view-transition-class` of each part in flight (globals.css, "View transitions"). */
+// i18n-ignore: class names
 const SHARE_CLASS: Record<MorphPart, string> = { art: "morph", title: "morph-text", meta: "morph-meta" };
 
 function Shared({ name, part, children }: { name: string | undefined; part: MorphPart; children: ReactNode }) {

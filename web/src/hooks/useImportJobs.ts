@@ -2,7 +2,9 @@
 
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { importJobStrings } from "@/hooks/importJobStrings";
 import { api } from "@/lib/api";
+import { serverText } from "@/lib/serverStrings";
 import { toast } from "@/store/toast";
 import type { ImportJobState, ImportJobStatus } from "@/types";
 import { userMessage } from "@/lib/userMessage";
@@ -31,11 +33,11 @@ export function useImportJobResult(job: ImportJobStatus | undefined) {
   return useQuery({
     queryKey: ["import-job", job?.id],
     queryFn: async () => {
-      if (!job) throw new Error("Kein Import ausgewählt.");
+      if (!job) throw new Error("No import selected.");
       const detail = await api.importJob(job.id);
       if (detail.status !== "done" || !detail.result) {
         throw new Error(
-          `Import ${detail.id} hat kein Ergebnis (Status: ${detail.status}).`,
+          importJobStrings.noResult(detail.id, detail.status),
         );
       }
       return detail;
@@ -50,15 +52,15 @@ export function useImportJobResult(job: ImportJobStatus | undefined) {
 export function importJobSummary(job: ImportJobStatus): string {
   switch (job.status) {
     case "queued":
-      return "Wartet auf Start…";
+      return importJobStrings.queued;
     case "running":
       return job.total === 0
-        ? "Liest die Titel von Spotify…"
-        : `${job.processed}/${job.total} abgeglichen · ${job.matched} gefunden`;
+        ? importJobStrings.reading
+        : importJobStrings.progress(job.processed, job.total, job.matched);
     case "done":
-      return `Fertig · ${job.matched}/${job.total} Titel gefunden`;
+      return importJobStrings.done(job.matched, job.total);
     case "failed":
-      return `Fehlgeschlagen: ${job.error ?? "ohne Fehlermeldung vom Server"}`;
+      return importJobStrings.failed(job.error == null ? importJobStrings.noServerError : serverText(job.error));
   }
 }
 
@@ -86,17 +88,17 @@ export function ImportJobWatcher() {
       if (!before || !isActiveImport({ status: before }) || isActiveImport(job)) continue;
       if (job.status === "done") {
         toast.success(
-          `Spotify-Import fertig: ${importJobTitle(job)} (${job.matched}/${job.total} Titel). Abholen unter Suche → Spotify-Import.`,
+          importJobStrings.finishedNotice(importJobTitle(job), job.matched, job.total),
         );
       } else {
-        toast.error(`Spotify-Import fehlgeschlagen: ${importJobTitle(job)}. ${job.error ?? ""}`.trim());
+        toast.error(importJobStrings.failedNotice(importJobTitle(job), serverText(job.error ?? "")).trim());
       }
     }
   }, [jobs.data]);
 
   const { isError, error, errorUpdatedAt } = jobs;
   useEffect(() => {
-    if (isError) toast.error(`Spotify-Importe konnten nicht abgefragt werden: ${userMessage(error)}`);
+    if (isError) toast.error(importJobStrings.pollFailed(userMessage(error)));
   }, [isError, error, errorUpdatedAt]);
 
   return null;

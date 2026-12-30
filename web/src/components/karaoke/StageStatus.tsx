@@ -4,13 +4,16 @@ import type { ReactNode } from "react";
 import type { UseKaraokeResult } from "@/hooks/useKaraoke";
 import type { StemEngineState } from "@/lib/karaoke/stemEngine";
 import type { KaraokeStage as KaraokePipelineStage, Track } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
+import { serverText } from "@/lib/serverStrings";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import Cover from "@/components/ui/Cover";
 import { CheckIcon, MicrophoneIcon, RefreshIcon, SpinnerIcon } from "@/components/icons";
+import { stageStrings } from "./stageStrings";
 import styles from "./karaoke.module.css";
 
-const PIPELINE_STEPS = ["Audio laden", "Gesang trennen", "Songtext abgleichen", "Tonhöhen erkennen"] as const;
+const PIPELINE_STEPS = ["audio", "vocals", "lyrics", "pitch"] as const;
 
 function stepIndexForStage(stage: KaraokePipelineStage): number {
   switch (stage) {
@@ -32,8 +35,8 @@ function stepIndexForStage(stage: KaraokePipelineStage): number {
 
 function formatEta(etaSec: number | null): string | null {
   if (etaSec === null || !Number.isFinite(etaSec) || etaSec < 0) return null;
-  if (etaSec < 1) return "gleich fertig";
-  return `ca. ${formatTime(Math.ceil(etaSec))} verbleibend`;
+  if (etaSec < 1) return stageStrings.status.almostDone;
+  return stageStrings.status.eta(formatTime(Math.ceil(etaSec)));
 }
 
 function Waiting({ children }: { children: ReactNode }) {
@@ -101,55 +104,57 @@ function TrackSummary({ track, children }: { track: Track; children?: ReactNode 
 }
 
 function Preparing({ track, karaoke }: { track: Track; karaoke: UseKaraokeResult }) {
+  const strings = useStrings(stageStrings);
+  const s = strings.status;
   const { status } = karaoke;
-  if (!status) throw new Error("Der Karaoke-Status der laufenden Vorbereitung fehlt.");
+  if (!status) throw new Error("The karaoke status of the running preparation is missing.");
   const queued = status.status === "queued";
   const activeStep = stepIndexForStage(status.stage);
   const percent = Math.max(0, Math.min(100, Math.round((status.progress || 0) * 100)));
   return (
     <>
-      <h2 className={styles.heroTitle}>Song wird vorbereitet</h2>
+      <h2 className={styles.heroTitle}>{s.preparing}</h2>
       <TrackSummary track={track}>
         <span className="font-mono text-sm font-bold text-accent tabular-nums">{percent}%</span>
       </TrackSummary>
-      <ol className={styles.stepList} aria-label="Fortschrittsschritte">
-        {PIPELINE_STEPS.map((label, index) => {
+      <ol className={styles.stepList} aria-label={s.stepList}>
+        {PIPELINE_STEPS.map((step, index) => {
           const state = activeStep > index ? "done" : activeStep === index ? "active" : "pending";
           return (
-            <li key={label} className={styles.stepItem} data-state={state} aria-current={state === "active" ? "step" : undefined}>
+            <li key={step} className={styles.stepItem} data-state={state} aria-current={state === "active" ? "step" : undefined}>
               <span className={styles.stepNum}>{state === "done" ? <CheckIcon width={13} height={13} /> : index + 1}</span>
-              <span className="font-semibold">{label}</span>
+              <span className="font-semibold">{s.steps[step]}</span>
             </li>
           );
         })}
       </ol>
-      <div className={styles.progressTrack} role="progressbar" aria-label="Vorbereitung" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+      <div className={styles.progressTrack} role="progressbar" aria-label={s.progress} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
         <div className={styles.progressBar} style={{ width: `${Math.max(4, percent)}%` }} />
       </div>
       <div className={styles.progressMeta}>
-        <span>{status.detail || (queued ? "In der Warteschlange…" : "Verarbeitung läuft…")}</span>
-        <span className="shrink-0">{formatEta(status.eta_s) ?? (queued ? "Andere Songs sind zuerst dran" : "Restzeit wird berechnet…")}</span>
+        <span>{status.detail ? serverText(status.detail) : queued ? s.queued : s.processing}</span>
+        <span className="shrink-0">{formatEta(status.eta_s) ?? (queued ? s.othersFirst : s.calculating)}</span>
       </div>
       {karaoke.error && <ErrorText>{karaoke.error}</ErrorText>}
       <button type="button" onClick={() => void karaoke.cancel()} disabled={karaoke.isCancelling} className="action-secondary min-h-11 px-5 text-sm">
-        {karaoke.isCancelling ? "Wird abgebrochen…" : "Abbrechen"}
+        {karaoke.isCancelling ? s.canceling : strings.cancel}
       </button>
     </>
   );
 }
 
 function NotPrepared({ track, karaoke }: { track: Track; karaoke: UseKaraokeResult }) {
+  const s = useStrings(stageStrings).status;
   return (
     <>
       <TrackSummary track={track} />
       <p className={styles.heroDesc}>
-        Dieser Song muss einmal vorbereitet werden. Dabei wird der Gesang von der Begleitung getrennt, der Text Wort für Wort
-        an die Musik angepasst und die Melodie erkannt. Beim Singen siehst du dann, ob du den Ton triffst.
+        {s.explain}
       </p>
       {karaoke.error && <ErrorText>{karaoke.error}</ErrorText>}
       <button type="button" onClick={() => void karaoke.prepare(false)} disabled={karaoke.isSubmitting} className={styles.ctaPrimary}>
         {karaoke.isSubmitting ? <SpinnerIcon width={18} height={18} className="animate-spin" /> : <MicrophoneIcon width={18} height={18} />}
-        {karaoke.isSubmitting ? "Vorbereitung wird gestartet…" : "Song vorbereiten"}
+        {karaoke.isSubmitting ? s.starting : s.prepare}
       </button>
     </>
   );
@@ -166,37 +171,38 @@ function StatusContent({
   engine: StemEngineState;
   onReloadStems: () => void;
 }) {
+  const s = useStrings(stageStrings).status;
   const { status, error, payload } = karaoke;
-  if (karaoke.isCheckingStatus && !status) return <Waiting>Karaoke für „{track.title}“ wird geprüft…</Waiting>;
+  if (karaoke.isCheckingStatus && !status) return <Waiting>{s.checking(track.title)}</Waiting>;
   if (status?.status === "queued" || status?.status === "preparing") return <Preparing track={track} karaoke={karaoke} />;
   if (status?.status === "failed" || (!status && error)) {
     return (
       <Failure
-        title={status ? "Vorbereitung fehlgeschlagen" : "Karaoke-Status nicht verfügbar"}
-        message={status?.error || error || "Der Server hat keine Ursache für den Fehler genannt."}
-        retryLabel={status ? "Erneut vorbereiten" : "Erneut prüfen"}
+        title={status ? s.failed : s.unavailable}
+        message={(status?.error ? serverText(status.error) : error) || s.noCause}
+        retryLabel={status ? s.retryPrepare : s.retryCheck}
         retrying={karaoke.isSubmitting}
         onRetry={() => void (status ? karaoke.prepare(true) : karaoke.refresh())}
-        secondLabel={status ? "Status prüfen" : "Neu vorbereiten"}
+        secondLabel={status ? s.check : s.prepareAgain}
         onSecond={() => void (status ? karaoke.refresh() : karaoke.prepare(true))}
       />
     );
   }
   if (!status || status.status === "not_prepared") return <NotPrepared track={track} karaoke={karaoke} />;
-  const loadError = error || engine.error || (engine.status === "error" ? "Die Audiospuren konnten nicht dekodiert werden." : null);
+  const loadError = error || engine.error || (engine.status === "error" ? s.decodeFailed : null);
   if (loadError) {
     return (
       <Failure
-        title="Song konnte nicht geladen werden"
+        title={s.loadFailed}
         message={loadError}
-        retryLabel="Erneut laden"
+        retryLabel={s.reload}
         onRetry={() => (payload ? onReloadStems() : void karaoke.refresh())}
-        secondLabel="Neu vorbereiten"
+        secondLabel={s.prepareAgain}
         onSecond={() => void karaoke.prepare(true)}
       />
     );
   }
-  return <Waiting>{payload ? "Begleitung und Gesang werden geladen…" : "Songtext und Melodie werden geladen…"}</Waiting>;
+  return <Waiting>{payload ? s.loadingAudio : s.loadingLyrics}</Waiting>;
 }
 
 /** Everything the stage shows before a song can be sung: checking, preparing, failed, not prepared, loading. */

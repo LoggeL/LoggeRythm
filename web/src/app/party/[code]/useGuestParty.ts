@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { expectedPartyPosition } from "@/lib/partyPosition";
 import { openPartyStream, type PartyLiveState } from "@/lib/partySocket";
+import { partyStrings } from "@/lib/partyStrings";
 import { toast } from "@/store/toast";
 import type { Track } from "@/types";
+import { partyActionStrings } from "../partyActionStrings";
 import { partyFailureMessage } from "../requests";
 
 export type GuestPhase =
@@ -30,12 +32,12 @@ async function readPhase(code: string): Promise<GuestPhase> {
   try {
     const party = await api.getParty(code);
     if (party.ended) {
-      return { kind: "ended", reason: "Diese Jam wurde vom Host beendet." };
+      return { kind: "ended", reason: partyActionStrings.guestEnded };
     }
     return { kind: "joined", party, receivedAt: Date.now() };
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 401) return { kind: "nickname" };
-    return { kind: "error", message: partyFailureMessage("Jam konnte nicht geladen werden", cause) };
+    return { kind: "error", message: partyFailureMessage(partyActionStrings.loadFailed, cause) };
   }
 }
 
@@ -73,7 +75,7 @@ export function useGuestParty(code: string) {
     try {
       const res = await api.partyCachedTracks(code);
       if (!Array.isArray(res.ids)) {
-        throw new Error("API /party/cached-tracks: Eine Liste gültiger Titel-IDs wurde erwartet.");
+        throw new Error(partyActionStrings.cachedTracksInvalid);
       }
       setCacheError(null);
       setCachedIds((prev) => {
@@ -82,7 +84,7 @@ export function useGuestParty(code: string) {
         return next;
       });
     } catch (cause) {
-      const message = partyFailureMessage("Server-Cache konnte nicht geladen werden", cause);
+      const message = partyFailureMessage(partyActionStrings.cachedTracksFailed, cause);
       setCacheError(message);
       toast.error(message);
     }
@@ -102,7 +104,7 @@ export function useGuestParty(code: string) {
       .then((res) => {
         if (cancelled) return;
         if (!Array.isArray(res.ids)) {
-          throw new Error("API /party/cached-tracks: Eine Liste gültiger Titel-IDs wurde erwartet.");
+          throw new Error(partyActionStrings.cachedTracksInvalid);
         }
         setCacheError(null);
         setCachedIds((prev) => {
@@ -113,19 +115,20 @@ export function useGuestParty(code: string) {
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
-        const message = partyFailureMessage("Server-Cache konnte nicht geladen werden", cause);
+        const message = partyFailureMessage(partyActionStrings.cachedTracksFailed, cause);
         setCacheError(message);
         toast.error(message);
       });
     const dispose = openPartyStream(code, (party) => {
       if (party.ended) {
-        toast.info("Die Jam wurde vom Host beendet.");
-        setPhase({ kind: "ended", reason: "Die Jam wurde vom Host beendet." });
+        const reason = partyStrings.endedByHost;
+        toast.info(reason);
+        setPhase({ kind: "ended", reason });
         return;
       }
       const hasKeys = party.members.length > 0 && party.members.every((m) => Boolean(m.key));
       if (hasKeys && party.viewer_key && !party.members.some((m) => m.key === party.viewer_key)) {
-        const reason = "Du wurdest vom Host aus der Jam entfernt.";
+        const reason = partyStrings.removedByHost;
         toast.error(reason);
         setPhase({ kind: "ended", reason });
         return;
@@ -160,7 +163,7 @@ export function useGuestParty(code: string) {
       const party = await api.joinPartyAsGuest(code, nickname);
       setPhase({ kind: "joined", party, receivedAt: Date.now() });
     } catch (cause) {
-      setJoinError(partyFailureMessage("Beitritt fehlgeschlagen", cause));
+      setJoinError(partyFailureMessage(partyActionStrings.guestJoinFailed, cause));
     } finally {
       setJoining(false);
     }
@@ -192,7 +195,7 @@ export function useGuestParty(code: string) {
       await api.leaveParty(code);
       setPhase({ kind: "left" });
     } catch (cause) {
-      toast.error(partyFailureMessage("Jam konnte nicht verlassen werden", cause));
+      toast.error(partyFailureMessage(partyStrings.leaveFailed, cause));
     } finally {
       busy.current = false;
       setLeaving(false);
@@ -221,13 +224,13 @@ export function useGuestParty(code: string) {
     leave,
     rejoin: () => setPhase({ kind: "nickname" }),
     addTrack: (track: Track) =>
-      mutate(`"${track.title}" konnte nicht hinzugefügt werden`, () => api.partyAddTrack(code, track, "end"), "Zur Jam hinzugefügt."),
+      mutate(partyActionStrings.addFailed(track.title), () => api.partyAddTrack(code, track, "end"), partyActionStrings.added),
     addTrackNext: (track: Track) =>
-      mutate(`"${track.title}" konnte nicht als Nächstes eingereiht werden`, () => api.partyAddTrack(code, track, "next"), "Wird als Nächstes in der Jam gespielt."),
+      mutate(partyActionStrings.addNextFailed(track.title), () => api.partyAddTrack(code, track, "next"), partyActionStrings.addedNext),
     removeTrack: (itemId: number, title: string) =>
-      mutate(`"${title}" konnte nicht entfernt werden`, () => api.partyRemoveTrack(code, itemId)),
+      mutate(partyActionStrings.removeFailed(title), () => api.partyRemoveTrack(code, itemId)),
     playAt: (index: number, title: string) =>
-      mutate(`"${title}" konnte nicht abgespielt werden`, async () => {
+      mutate(partyActionStrings.playFailed(title), async () => {
         await api.partySetCurrent(code, index);
         if (!party?.is_playing) {
           await api.partyPatchPlayback(code, true, 0);
@@ -235,14 +238,14 @@ export function useGuestParty(code: string) {
       }),
     moveTrack: (from: number, to: number, title: string) =>
       mutate(
-        `"${title}" konnte nicht nach ${to < from ? "oben" : "unten"} verschoben werden`,
+        partyActionStrings.moveFailed(title, to < from),
         () => api.partyReorder(code, moved(trackIds, from, to)),
       ),
     togglePlayback: () => {
       if (!party || party.current_index < 0 || party.current_index >= party.tracks.length) return;
       // party.position_sec is the server's stored baseline, which can be minutes
       // old while playing: send where the song is now, or pausing rewinds everyone.
-      void mutate("Wiedergabe konnte nicht umgeschaltet werden", () =>
+      void mutate(partyActionStrings.toggleFailed, () =>
         api.partyPatchPlayback(
           code,
           !party.is_playing,
@@ -253,14 +256,14 @@ export function useGuestParty(code: string) {
     nextTrack: () => {
       if (!party || party.current_index + 1 >= party.tracks.length) return;
       const target = party.tracks[party.current_index + 1];
-      void mutate(`"${target.title}" konnte nicht abgespielt werden`, () =>
+      void mutate(partyActionStrings.playFailed(target.title), () =>
         api.partySetCurrent(code, party.current_index + 1),
       );
     },
     prevTrack: () => {
       if (!party || party.current_index <= 0) return;
       const target = party.tracks[party.current_index - 1];
-      void mutate(`"${target.title}" konnte nicht abgespielt werden`, () =>
+      void mutate(partyActionStrings.playFailed(target.title), () =>
         api.partySetCurrent(code, party.current_index - 1),
       );
     },

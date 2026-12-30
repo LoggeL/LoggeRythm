@@ -6,13 +6,16 @@ import { useQuery } from "@tanstack/react-query";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import { MusicNoteIcon, PlayIcon, SavePlaylistIcon, SparklesIcon, SpinnerIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/i18n";
 import {
   INSIGHTS_RANGES,
   decodeUserStatsInsights,
   formatListeningHours,
 } from "@/lib/statsInsights";
+import { statsInsightsStrings } from "@/lib/statsInsightsStrings";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
@@ -25,11 +28,9 @@ import type {
   Track,
   UserStatsInsights,
 } from "@/types";
+import { listeningStatsStrings } from "./listeningStatsStrings";
 
 const RECENT_PREVIEW = 6;
-const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] as const;
-const numberFormatter = new Intl.NumberFormat("de-DE");
-const playLabel = (value: number) => (value === 1 ? "Wiedergabe" : "Wiedergaben");
 const NUMERIC_ID_RE = /^\d+$/;
 
 async function fetchStatsInsights(range: StatsInsightsRange): Promise<UserStatsInsights> {
@@ -51,14 +52,15 @@ function recentToTrack(entry: TimestampedPlay): Track {
 }
 
 function formatPlayedAt(iso: string): string {
+  const text = listeningStatsStrings.recent;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const diffMin = Math.round((Date.now() - date.getTime()) / 60_000);
-  if (diffMin < 1) return "Gerade eben";
-  if (diffMin < 60) return `vor ${diffMin} Min.`;
+  if (diffMin < 1) return text.justNow;
+  if (diffMin < 60) return text.minutesAgo(diffMin);
   const diffHours = Math.round(diffMin / 60);
-  if (diffHours < 24) return `vor ${diffHours} Std.`;
-  return date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+  if (diffHours < 24) return text.hoursAgo(diffHours);
+  return formatDate(date, { day: "2-digit", month: "2-digit" });
 }
 
 function Kpi({
@@ -88,6 +90,8 @@ function ActivityHeatmaps({
   hourly: number[];
   weekday: number[];
 }) {
+  const strings = useStrings(listeningStatsStrings);
+  const s = strings.heatmaps;
   const maxHour = Math.max(1, ...hourly);
   const maxDay = Math.max(1, ...weekday);
   const peakHour = hourly.indexOf(Math.max(...hourly));
@@ -96,22 +100,22 @@ function ActivityHeatmaps({
   if (!hasData) return null;
 
   return (
-    <section aria-label="Hörzeiten-Heatmaps" className="grid gap-4 lg:grid-cols-2">
+    <section aria-label={s.label} className="grid gap-4 lg:grid-cols-2">
       <div className="rounded-[var(--radius-panel)] border border-hairline bg-panel/50 p-4">
         <div className="mb-3 flex items-baseline justify-between gap-2">
-          <h3 className="label-mono">Tageszeit (24 Std.)</h3>
+          <h3 className="label-mono">{s.hours}</h3>
           <span className="font-mono text-[11px] text-muted">
-            Peak: {String(peakHour).padStart(2, "0")}:00 Uhr
+            {s.peak(s.hour(String(peakHour).padStart(2, "0")))}
           </span>
         </div>
-        <div className="grid h-24 grid-cols-24 items-end gap-1" role="img" aria-label="Verteilung der Wiedergaben über 24 Stunden">
+        <div className="grid h-24 grid-cols-24 items-end gap-1" role="img" aria-label={s.hoursChart}>
           {hourly.map((count, hour) => {
             const ratio = count / maxHour;
             const heightPct = count === 0 ? 6 : Math.max(14, Math.round(ratio * 100));
             return (
               <div
                 key={hour}
-                title={`${String(hour).padStart(2, "0")}:00 Uhr · ${count} ${playLabel(count)}`}
+                title={`${s.hour(String(hour).padStart(2, "0"))} · ${strings.plays(count, count)}`}
                 style={{ height: `${heightPct}%` }}
                 className={`rounded-t-sm transition-colors ${
                   count === 0
@@ -137,19 +141,19 @@ function ActivityHeatmaps({
 
       <div className="rounded-[var(--radius-panel)] border border-hairline bg-panel/50 p-4">
         <div className="mb-3 flex items-baseline justify-between gap-2">
-          <h3 className="label-mono">Wochentage</h3>
+          <h3 className="label-mono">{s.weekdaysTitle}</h3>
           <span className="font-mono text-[11px] text-muted">
-            Favorit: {WEEKDAYS[peakDay]}
+            {s.favorite(s.weekdays[peakDay])}
           </span>
         </div>
-        <div className="grid h-24 grid-cols-7 items-end gap-2" role="img" aria-label="Verteilung der Wiedergaben nach Wochentag">
+        <div className="grid h-24 grid-cols-7 items-end gap-2" role="img" aria-label={s.weekdaysChart}>
           {weekday.map((count, idx) => {
             const ratio = count / maxDay;
             const heightPct = count === 0 ? 8 : Math.max(16, Math.round(ratio * 100));
             return (
-              <div key={WEEKDAYS[idx]} className="flex h-full flex-col items-center justify-end gap-1.5">
+              <div key={idx} className="flex h-full flex-col items-center justify-end gap-1.5">
                 <div
-                  title={`${WEEKDAYS[idx]} · ${count} ${playLabel(count)}`}
+                  title={`${s.weekdays[idx]} · ${strings.plays(count, count)}`}
                   style={{ height: `${heightPct}%` }}
                   className={`w-full rounded-t-md transition-colors ${
                     count === 0
@@ -166,7 +170,7 @@ function ActivityHeatmaps({
           })}
         </div>
         <div aria-hidden="true" className="mt-2 grid grid-cols-7 gap-2 text-center font-mono text-[10px] text-subtle">
-          {WEEKDAYS.map((day) => (
+          {s.weekdays.map((day) => (
             <span key={day}>{day}</span>
           ))}
         </div>
@@ -186,12 +190,13 @@ function LinkedRanking({
   hrefFor: (entry: StatEntry) => string;
   roundCover?: boolean;
 }) {
+  const s = useStrings(listeningStatsStrings);
   const max = entries.length > 0 ? Math.max(...entries.map((entry) => entry.count)) : 0;
   return (
     <section className="min-w-0" aria-label={title}>
       <h3 className="label-mono border-b border-hairline pb-2.5">{title}</h3>
       {entries.length === 0 ? (
-        <p className="py-4 text-sm leading-relaxed text-muted">In diesem Zeitraum sind noch keine Wiedergaben erfasst.</p>
+        <p className="py-4 text-sm leading-relaxed text-muted">{s.rankings.empty}</p>
       ) : (
         <ol className="flex flex-col">
           {entries.map((entry, index) => (
@@ -216,8 +221,8 @@ function LinkedRanking({
                     <span className="block h-full bg-foreground/55 transition-colors group-hover:bg-accent" style={{ width: `${(entry.count / max) * 100}%` }} />
                   </div>
                 </div>
-                <span className="min-w-10 shrink-0 text-right font-mono text-sm font-medium tabular-nums" aria-label={`${numberFormatter.format(entry.count)} ${playLabel(entry.count)}`}>
-                  {numberFormatter.format(entry.count)}
+                <span className="min-w-10 shrink-0 text-right font-mono text-sm font-medium tabular-nums" aria-label={s.plays(entry.count, formatNumber(entry.count))}>
+                  {formatNumber(entry.count)}
                   <small aria-hidden="true" className="ml-0.5 text-[0.625rem] font-normal text-subtle">
                     ×
                   </small>
@@ -242,6 +247,7 @@ function TrackRanking({
   periodLabel: string;
   recentById: ReadonlyMap<string, TimestampedPlay>;
 }) {
+  const { rankings: strings, plays } = useStrings(listeningStatsStrings);
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const max = entries.length > 0 ? Math.max(...entries.map((entry) => entry.count)) : 0;
@@ -252,7 +258,7 @@ function TrackRanking({
         const cached = recentById.get(entry.key);
         if (cached) return recentToTrack(cached);
         if (!NUMERIC_ID_RE.test(entry.key)) {
-          throw new Error(`keine gültige Titel-ID (${entry.key})`);
+          throw new Error(listeningStatsStrings.rankings.invalidTrackId(entry.key));
         }
         return await api.track(entry.key);
       }),
@@ -265,11 +271,11 @@ function TrackRanking({
       } else {
         const entry = list[idx];
         const reason = userMessage(result.reason);
-        failures.push(`„${entry.label}“ (${reason})`);
+        failures.push(listeningStatsStrings.rankings.trackFailure(entry.label, reason));
       }
     });
     if (failures.length > 0) {
-      throw new Error(`${failures.length} Titel konnten nicht geladen werden: ${failures.join("; ")}`);
+      throw new Error(listeningStatsStrings.rankings.tracksFailed(failures.length, failures.join("; ")));
     }
     return resolved;
   }
@@ -280,9 +286,9 @@ function TrackRanking({
     setLoadingKey(key);
     try {
       const tracks = await resolveTracks(entries);
-      playQueue(tracks, Math.max(0, startIndex), `Top-Titel (${periodLabel})`);
+      playQueue(tracks, Math.max(0, startIndex), listeningStatsStrings.rankings.queueName(periodLabel));
     } catch (cause) {
-      toast.error(`Top-Titel konnten nicht abgespielt werden: ${userMessage(cause)}`);
+      toast.error(listeningStatsStrings.rankings.playFailed(userMessage(cause)));
     } finally {
       setLoadingKey(null);
     }
@@ -294,12 +300,12 @@ function TrackRanking({
     try {
       const tracks = await resolveTracks(entries);
       openSaveAsPlaylist({
-        defaultName: `Meine Top ${tracks.length} (${periodLabel})`,
-        description: "Aus deinem LoggeRythm-Rückblick erstellt",
+        defaultName: listeningStatsStrings.rankings.playlistName(tracks.length, periodLabel),
+        description: listeningStatsStrings.rankings.playlistDescription,
         tracks,
       });
     } catch (cause) {
-      toast.error(`Top-Titel konnten nicht geladen werden: ${userMessage(cause)}`);
+      toast.error(listeningStatsStrings.rankings.loadFailed(userMessage(cause)));
     } finally {
       setLoadingKey(null);
     }
@@ -318,14 +324,14 @@ function TrackRanking({
               className="action-secondary min-h-8 gap-1.5 px-2.5 text-xs"
             >
               {loadingKey === "all" ? <SpinnerIcon width={13} height={13} className="animate-spin" /> : <PlayIcon width={13} height={13} />}
-              Top {entries.length} abspielen
+              {strings.playTop(entries.length)}
             </button>
             <button
               type="button"
               disabled={loadingKey !== null}
               onClick={() => void saveTopTracks()}
-              aria-label="Top-Titel als Playlist speichern"
-              title="Als Playlist speichern"
+              aria-label={strings.saveTopTracks}
+              title={strings.save}
               className="action-icon h-8 min-h-8 w-8 border border-border"
             >
               {loadingKey === "save" ? <SpinnerIcon width={14} height={14} className="animate-spin" /> : <SavePlaylistIcon width={14} height={14} />}
@@ -334,7 +340,7 @@ function TrackRanking({
         )}
       </div>
       {entries.length === 0 ? (
-        <p className="py-4 text-sm leading-relaxed text-muted">In diesem Zeitraum sind noch keine Wiedergaben erfasst.</p>
+        <p className="py-4 text-sm leading-relaxed text-muted">{strings.empty}</p>
       ) : (
         <ol className="flex flex-col">
           {entries.map((entry, index) => {
@@ -345,7 +351,7 @@ function TrackRanking({
                   type="button"
                   disabled={loadingKey !== null}
                   onClick={() => void playFrom(index)}
-                  aria-label={`${entry.label} abspielen`}
+                  aria-label={strings.play(entry.label)}
                   className="group flex min-h-14 w-full min-w-0 items-center gap-3 rounded-lg px-1 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] disabled:opacity-60"
                 >
                   <span aria-hidden="true" className="w-6 shrink-0 font-mono text-xs tabular-nums text-subtle">
@@ -364,8 +370,8 @@ function TrackRanking({
                       <span className="block h-full bg-foreground/55 transition-colors group-hover:bg-accent" style={{ width: `${(entry.count / max) * 100}%` }} />
                     </div>
                   </div>
-                  <span className="min-w-10 shrink-0 text-right font-mono text-sm font-medium tabular-nums" aria-label={`${numberFormatter.format(entry.count)} ${playLabel(entry.count)}`}>
-                    {numberFormatter.format(entry.count)}
+                  <span className="min-w-10 shrink-0 text-right font-mono text-sm font-medium tabular-nums" aria-label={plays(entry.count, formatNumber(entry.count))}>
+                    {formatNumber(entry.count)}
                     <small aria-hidden="true" className="ml-0.5 text-[0.625rem] font-normal text-subtle">
                       ×
                     </small>
@@ -381,6 +387,7 @@ function TrackRanking({
 }
 
 function RecentList({ tracks }: { tracks: TimestampedPlay[] }) {
+  const strings = useStrings(listeningStatsStrings).recent;
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [expanded, setExpanded] = useState(false);
   if (tracks.length === 0) return null;
@@ -393,17 +400,17 @@ function RecentList({ tracks }: { tracks: TimestampedPlay[] }) {
     <section aria-labelledby="recent-plays-heading" className="min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-2.5">
         <h3 id="recent-plays-heading" className="label-mono">
-          Zuletzt gehört
+          {strings.title}
         </h3>
-        <span className="label-mono tabular-nums">{tracks.length} Titel</span>
+        <span className="label-mono tabular-nums">{strings.count(tracks.length)}</span>
       </div>
       <ol className="flex flex-col">
         {shown.map((track, index) => (
           <li key={`${track.id}-${track.played_at}-${index}`} className="border-b border-hairline">
             <button
               type="button"
-              onClick={() => playQueue(playable, index, "Zuletzt gehört")}
-              aria-label={`${track.title} von ${trackArtistLabel(track)} abspielen`}
+              onClick={() => playQueue(playable, index, strings.title)}
+              aria-label={strings.play(track.title, trackArtistLabel(track))}
               className="group flex min-h-14 w-full min-w-0 items-center gap-3 rounded-lg px-1 py-2 text-left transition-colors hover:bg-foreground/[0.04]"
             >
               <span className="relative shrink-0">
@@ -430,7 +437,7 @@ function RecentList({ tracks }: { tracks: TimestampedPlay[] }) {
       </ol>
       {(hidden > 0 || expanded) && (
         <button type="button" onClick={() => setExpanded((value) => !value)} className="action-secondary mt-3">
-          {expanded ? "Weniger anzeigen" : `Alle ${tracks.length} anzeigen`}
+          {expanded ? strings.showLess : strings.showAll(tracks.length)}
         </button>
       )}
     </section>
@@ -438,8 +445,9 @@ function RecentList({ tracks }: { tracks: TimestampedPlay[] }) {
 }
 
 function StatsSkeleton() {
+  const s = useStrings(listeningStatsStrings);
   return (
-    <div role="status" aria-label="Hörprofil wird geladen" className="flex flex-col gap-6">
+    <div role="status" aria-label={s.loading} className="flex flex-col gap-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {Array.from({ length: 5 }, (_, idx) => (
           <div key={idx} className="skeleton h-24 rounded-[var(--radius-card)]" />
@@ -467,6 +475,8 @@ function StatsSkeleton() {
  * Rich Listening Insights / Personal Wrapped view (`GET /api/me/stats/insights`).
  */
 export default function ListeningStats() {
+  const s = useStrings(listeningStatsStrings);
+  const { ranges } = useStrings(statsInsightsStrings);
   const [range, setRange] = useState<StatsInsightsRange>("30d");
 
   const { data, isLoading, isFetching, error, refetch } = useQuery<UserStatsInsights>({
@@ -475,28 +485,27 @@ export default function ListeningStats() {
     staleTime: 60_000,
   });
 
-
-  const periodLabel = INSIGHTS_RANGES.find((r) => r.key === range)?.label ?? range;
+  const periodLabel = ranges[range];
 
   return (
     <div className="flex min-w-0 flex-col gap-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Zeitraum wählen" className="flex flex-wrap items-center gap-1.5">
+        <div role="group" aria-label={s.choosePeriod} className="flex flex-wrap items-center gap-1.5">
           {INSIGHTS_RANGES.map((item) => (
             <button
-              key={item.key}
+              key={item}
               type="button"
-              aria-pressed={range === item.key}
-              onClick={() => setRange(item.key)}
+              aria-pressed={range === item}
+              onClick={() => setRange(item)}
               className="filter-chip min-h-9 px-3.5 text-xs"
             >
-              {item.label}
+              {ranges[item]}
             </button>
           ))}
         </div>
         <Link href="/wrapped" className="action-secondary min-h-9 gap-2 px-3.5 text-xs">
           <SparklesIcon width={15} height={15} />
-          Hörjahr
+          {s.yearInSound}
         </Link>
       </div>
 
@@ -504,31 +513,31 @@ export default function ListeningStats() {
         <StatsSkeleton />
       ) : error && !data ? (
         <div role="alert" className="error-panel flex flex-col items-start gap-3">
-          <p className="font-semibold text-foreground">Dein Hörprofil konnte nicht geladen werden.</p>
+          <p className="font-semibold text-foreground">{s.loadFailed}</p>
           <p className="text-sm [overflow-wrap:anywhere]">{userMessage(error)}</p>
           <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary min-h-9 px-4 text-xs">
-            {isFetching ? "Wird geladen…" : "Erneut versuchen"}
+            {isFetching ? s.retrying : s.retry}
           </button>
         </div>
       ) : !data || data.play_count === 0 ? (
         <EmptyState
           icon={<MusicNoteIcon />}
-          title={`Noch keine Wiedergaben (${periodLabel})`}
+          title={s.empty.title(periodLabel)}
           action={
             <Link href="/search" className="action-primary">
-              Musik entdecken
+              {s.empty.discover}
             </Link>
           }
         >
-          Spiel Musik ab, dann füllt sich dein Rückblick.
+          {s.empty.body}
         </EmptyState>
       ) : (
         <>
           {error && (
             <div role="alert" className="error-panel flex flex-wrap items-center justify-between gap-3">
-              <p className="min-w-0 [overflow-wrap:anywhere]">Aktualisierung fehlgeschlagen: {userMessage(error)}</p>
+              <p className="min-w-0 [overflow-wrap:anywhere]">{s.refreshFailed(userMessage(error))}</p>
               <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary min-h-9 px-4 text-xs">
-                Erneut versuchen
+                {s.retry}
               </button>
             </div>
           )}
@@ -546,35 +555,35 @@ export default function ListeningStats() {
               }}
             />
             <span className="relative min-w-0">
-              <span className="label-mono block text-[10px] tracking-[0.16em] text-[#c9a25a]">Die Ausstellung</span>
+              <span className="label-mono block text-[10px] tracking-[0.16em] text-[#c9a25a]">{s.exhibition.eyebrow}</span>
               <span className="font-display mt-1.5 block text-2xl font-bold leading-tight tracking-[-0.02em] text-[#f1ece3] sm:text-3xl">
-                Dein Hörjahr {new Date().getFullYear()}
+                {s.exhibition.title(new Date().getFullYear())}
               </span>
               <span className="mt-1.5 block max-w-xl text-sm leading-relaxed text-[#b8b0a3]">
-                Sechzehn Exponate aus deinen Plays – als Story, als Rundgang und als Drucke.
+                {s.exhibition.body}
               </span>
             </span>
             <span className="relative inline-flex shrink-0 items-center gap-2 self-start rounded-full border border-[#c9a25a]/50 px-4 py-2 text-sm font-semibold text-[#f1ece3] transition-colors group-hover:bg-[#c9a25a]/15 sm:self-auto">
               <PlayIcon width={14} height={14} />
-              Ausstellung öffnen
+              {s.exhibition.open}
             </span>
           </Link>
 
-          <dl aria-label="Hörprofil-Kennzahlen" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <Kpi label="Hörzeit" value={formatListeningHours(data.listening_sec)} hint={`${numberFormatter.format(data.play_count)} ${playLabel(data.play_count)}`} />
-            <Kpi label="Verschiedene Titel" value={numberFormatter.format(data.unique_tracks)} />
+          <dl aria-label={s.figures.label} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <Kpi label={s.figures.listeningTime} value={formatListeningHours(data.listening_sec)} hint={s.plays(data.play_count, formatNumber(data.play_count))} />
+            <Kpi label={s.figures.tracks} value={formatNumber(data.unique_tracks)} />
             <Kpi
-              label="Künstler"
-              value={numberFormatter.format(data.unique_artists)}
-              hint={data.new_artists_count > 0 ? `+${numberFormatter.format(data.new_artists_count)} neu entdeckt` : undefined}
+              label={s.figures.artists}
+              value={formatNumber(data.unique_artists)}
+              hint={data.new_artists_count > 0 ? s.figures.newArtists(formatNumber(data.new_artists_count)) : undefined}
             />
             <Kpi
-              label="Aktuelle Serie"
-              value={`${data.current_streak_days} ${data.current_streak_days === 1 ? "Tag" : "Tage"}`}
+              label={s.figures.currentStreak}
+              value={s.figures.days(data.current_streak_days)}
             />
             <Kpi
-              label="Längste Serie"
-              value={`${data.longest_streak_days} ${data.longest_streak_days === 1 ? "Tag" : "Tage"}`}
+              label={s.figures.longestStreak}
+              value={s.figures.days(data.longest_streak_days)}
             />
           </dl>
 
@@ -587,9 +596,9 @@ export default function ListeningStats() {
             }
             return (
               <div className="grid gap-10 lg:grid-cols-2">
-                <TrackRanking title="Meistgehörte Titel" entries={data.top_tracks} periodLabel={periodLabel} recentById={recentById} />
+                <TrackRanking title={s.rankings.tracks} entries={data.top_tracks} periodLabel={periodLabel} recentById={recentById} />
                 <LinkedRanking
-                  title="Meistgehörte Künstler"
+                  title={s.rankings.artists}
                   entries={data.top_artists}
                   roundCover
                   hrefFor={(entry) =>
@@ -604,7 +613,7 @@ export default function ListeningStats() {
 
           {data.top_albums.length > 0 && (
             <LinkedRanking
-              title="Meistgehörte Alben"
+              title={s.rankings.albums}
               entries={data.top_albums}
               hrefFor={(entry) =>
                 NUMERIC_ID_RE.test(entry.key)

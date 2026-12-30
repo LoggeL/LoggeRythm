@@ -33,11 +33,12 @@ const stubs = {
   `),
   "@/lib/api": moduleUrl("export const api = {};"),
   "@/store/toast": moduleUrl("export const toast = { success() {}, error() {} };"),
+  "@/components/LanguageSwitch": moduleUrl("export default function LanguageSwitch() { return null; }"),
   "@/components/ConfirmDialog": moduleUrl("export default function ConfirmDialog() { return null; }"),
   "@/components/Modal": moduleUrl("export default function Modal() { return null; }"),
   "@/components/GoogleAuthButton": svgStub(["GoogleMark"]),
   "@/components/feedbackIcons": svgStub(["EyeIcon", "EyeOffIcon"]),
-  "@/components/icons": svgStub(["CloseIcon", "DownloadIcon", "EditIcon", "UserIcon", "UsersIcon"]),
+  "@/components/icons": svgStub(["CloseIcon", "DownloadIcon", "EditIcon", "GlobeIcon", "UserIcon", "UsersIcon"]),
   "@/types": moduleUrl("export {};"),
   "./PasskeysCard": moduleUrl("export default function PasskeysCard() { return null; }"),
 };

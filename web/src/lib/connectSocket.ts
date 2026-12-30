@@ -6,15 +6,10 @@ import {
   type ConnectClientMessage,
   type ConnectServerMessage,
 } from "@/lib/connectProtocol";
+import { connectStrings } from "@/lib/connectStrings";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000];
-
-const FATAL_CLOSE_MESSAGES: Record<number, string> = {
-  4401: "Connect-Verbindung abgelehnt (4401): Sitzung abgelaufen oder nicht angemeldet.",
-  4403: "Connect-Verbindung abgelehnt (4403): Konto ist nicht freigeschaltet.",
-  4409: "Dieses Gerät wurde durch eine neuere Verbindung ersetzt (4409).",
-};
 
 export interface ConnectSocketCallbacks {
   buildRegister: () => Extract<ConnectClientMessage, { type: "register" }>;
@@ -68,7 +63,7 @@ export class ConnectSocket {
   dispose(): void {
     this.disposed = true;
     this.clearTimers();
-    this.rejectAllPending(new Error("Connect-Verbindung wurde geschlossen."));
+    this.rejectAllPending(new Error(connectStrings.closed));
     this.closeSocket();
   }
 
@@ -78,7 +73,7 @@ export class ConnectSocket {
 
   send(message: ConnectClientMessage): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new Error("Connect-WebSocket ist nicht verbunden.");
+      throw new Error(connectStrings.notConnected);
     }
     this.ws.send(JSON.stringify(message));
   }
@@ -88,14 +83,14 @@ export class ConnectSocket {
     actionLabel: string,
   ): Promise<void> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error(`${actionLabel}: Connect-WebSocket ist nicht verbunden.`));
+      return Promise.reject(new Error(connectStrings.commandNotConnected(actionLabel)));
     }
     const requestId = `req-${Date.now()}-${++this.requestCounter}`;
     const payload = build(requestId);
     return new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(requestId);
-        reject(new Error(`${actionLabel}: Zeitüberschreitung – keine Antwort vom Zielgerät.`));
+        reject(new Error(connectStrings.commandNoAnswer(actionLabel)));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(requestId, { resolve, reject, timer });
       try {
@@ -117,7 +112,7 @@ export class ConnectSocket {
     try {
       socket = new WebSocket(connectWsUrl(window.location.origin));
     } catch (cause) {
-      const message = `Connect-WebSocket konnte nicht geöffnet werden: ${cause instanceof Error ? cause.message : String(cause)}`;
+      const message = connectStrings.openFailed(cause instanceof Error ? cause.message : String(cause));
       this.callbacks.onStatusChange("error", message);
       return;
     }
@@ -132,7 +127,7 @@ export class ConnectSocket {
         const reg = this.callbacks.buildRegister();
         socket.send(JSON.stringify(reg));
       } catch (cause) {
-        const message = `Connect-Registrierung fehlgeschlagen: ${cause instanceof Error ? cause.message : String(cause)}`;
+        const message = connectStrings.registerFailed(cause instanceof Error ? cause.message : String(cause));
         this.callbacks.onStatusChange("error", message);
         socket.close(1011, "register failed");
       }
@@ -141,7 +136,7 @@ export class ConnectSocket {
     socket.onmessage = (event: MessageEvent) => {
       if (this.ws !== socket || this.disposed) return;
       if (typeof event.data !== "string") {
-        const message = "Connect-WS lieferte eine nicht-textuelle Nachricht.";
+        const message = connectStrings.notText;
         this.callbacks.onStatusChange("error", message);
         socket.close(1003, "expected text frame");
         return;
@@ -180,7 +175,7 @@ export class ConnectSocket {
             window.clearTimeout(entry.timer);
             this.pending.delete(parsed.request_id);
             if (parsed.ok) entry.resolve();
-            else entry.reject(new Error(parsed.error || "Befehl auf dem Zielgerät fehlgeschlagen."));
+            else entry.reject(new Error(parsed.error || connectStrings.commandRejected));
           }
         }
       } else if (parsed.type === "error" && parsed.request_id) {
@@ -202,10 +197,10 @@ export class ConnectSocket {
       if (this.disposed) return;
 
       this.rejectAllPending(
-        new Error(`Connect-Verbindung getrennt (Code ${event.code}${event.reason ? `: ${event.reason}` : ""}).`),
+        new Error(connectStrings.disconnected(event.code, event.reason)),
       );
 
-      const fatal = FATAL_CLOSE_MESSAGES[event.code];
+      const fatal = connectStrings.closeCodes[event.code];
       if (fatal) {
         this.callbacks.onStatusChange("error", fatal);
         return;
@@ -213,10 +208,9 @@ export class ConnectSocket {
 
       const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)];
       this.attempt += 1;
-      const reason = event.reason ? ` (${event.reason})` : "";
       const detail = sawWelcome
-        ? `Connect-Verbindung unterbrochen (Code ${event.code}${reason}) – verbinde erneut…`
-        : `Connect-Verbindung fehlgeschlagen (Code ${event.code}${reason}) – erneuter Versuch…`;
+        ? connectStrings.interrupted(event.code, event.reason)
+        : connectStrings.connectFailed(event.code, event.reason);
       this.callbacks.onStatusChange("reconnecting", detail);
       this.reconnectTimer = window.setTimeout(() => {
         this.reconnectTimer = null;
@@ -238,13 +232,13 @@ export class ConnectSocket {
 
   sendTransfer(targetDeviceId: string, play?: boolean): Promise<void> {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return Promise.reject(new Error("Gerätewechsel fehlgeschlagen: Connect-WebSocket ist nicht verbunden."));
+      return Promise.reject(new Error(connectStrings.transferNotConnected));
     }
     const requestId = `transfer-${Date.now()}-${++this.requestCounter}`;
     return new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(requestId);
-        reject(new Error("Gerätewechsel: Zeitüberschreitung – Server hat nicht geantwortet."));
+        reject(new Error(connectStrings.transferNoAnswer));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(requestId, { resolve, reject, timer, targetDeviceId });
       try {

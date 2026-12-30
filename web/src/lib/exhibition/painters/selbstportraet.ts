@@ -1,4 +1,5 @@
 import { EASE, win } from "../timeline";
+import { serverText } from "../format";
 import { t, type StringKey } from "../strings";
 import { catmullRomClosed, selbstAxisAngle, selbstAxisRadius, selbstContourRadius } from "../geometry";
 import { fitMono, line, measureMono, mono, wrapMono } from "../draw";
@@ -10,7 +11,7 @@ import { altText, baseCopy, dist, need, type Painter } from "./common";
 function center(env: PaintEnv) {
   const { A, u } = env;
   const R = Math.min(0.4 * Math.min(A.w, A.h), (A.h / 2 - 38 * u) / 1.12);
-  if (R <= 0) throw new Error(`Hörjahr: Das Selbstporträt hat zu wenig Höhe (${Math.round(A.h / u)}u).`);
+  if (R <= 0) throw new Error(`Exhibition: selbstportraet has too little height (${Math.round(A.h / u)}u).`);
   return { cx: A.x + A.w / 2, cy: A.y + A.h / 2, R };
 }
 
@@ -18,19 +19,21 @@ export const selbstportraet: Painter = {
   copy(env) {
     const { data } = env;
     const s = need(data.selbstportraet, "selbstportraet");
-    const traits = s.traits.slice(0, 2).map((tr) => tr.text_de);
+    const name = serverText(s.archetype, "name");
+    const meaning = serverText(s.archetype, "meaning");
+    const traits = s.traits.slice(0, 2).map((tr) => serverText(tr, "text"));
     return {
       ...baseCopy("selbstportraet"),
       eyebrow: t("selbst.eyebrow"),
-      title: s.archetype.name_de,
+      title: name,
       titleAnim: "letters",
-      lead: s.archetype.meaning_de,
+      lead: meaning,
       notes: traits,
       legend: t("selbst.legend"),
       material: t("selbst.material"),
       masse: t("selbst.masse"),
       windows: { eyebrow: [0.1, 0.4], title: [0.75, 0.9], lead: [0.85, 1], notes: [0.88, 1], werk: [0.85, 1] },
-      alt: altText("selbstportraet", [t("selbst.eyebrow") + ":", `${s.archetype.name_de}.`, s.archetype.meaning_de, ...traits]),
+      alt: altText("selbstportraet", [t("selbst.eyebrow") + ":", `${name}.`, meaning, ...traits]),
     };
   },
   paint(ctx, env, p) {
@@ -44,7 +47,7 @@ export const selbstportraet: Painter = {
       const axis = s.axes[k];
       return Math.max(
         measureMono(ctx, env, t(`selbst.axis.${axis.axis}` as StringKey), 26),
-        measureMono(ctx, env, axis.value === null ? t("selbst.notMeasured") : axis.raw_label_de.toUpperCase(), 24),
+        measureMono(ctx, env, axis.value === null ? t("selbst.notMeasured") : serverText(axis, "raw_label").toUpperCase(), 24),
       ) / 2;
     };
     const topHalf = halfOf(true);
@@ -68,7 +71,7 @@ export const selbstportraet: Painter = {
       ctx.fill();
       ctx.globalAlpha = 1;
       const name = t(`selbst.axis.${axis.axis}` as StringKey);
-      const value = axis.value === null ? t("selbst.notMeasured") : axis.raw_label_de.toUpperCase();
+      const value = axis.value === null ? t("selbst.notMeasured") : serverText(axis, "raw_label").toUpperCase();
       const cos = Math.cos(a);
       if (Math.abs(cos) > 0.5) {
         // The side axes reach almost to the art box's edge: their labels move into the corners
@@ -146,7 +149,7 @@ export const selbstportraet: Painter = {
       key: `axis-${best}`,
       lines: [
         `${t(`selbst.axis.${axis.axis}` as StringKey)} · ${axis.value === null ? t("selbst.notMeasured") : `${axis.value}/100`}`,
-        axis.raw_label_de,
+        serverText(axis, "raw_label"),
         t(`selbst.formula.${axis.axis}` as StringKey),
       ],
       x: cx + Math.cos(selbstAxisAngle(best)) * R,

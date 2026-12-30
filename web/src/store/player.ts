@@ -18,6 +18,7 @@ import {
   toggleQueueShuffle,
   type QueueOrigin,
 } from "./queuePolicy";
+import { playerStoreStrings } from "./playerStoreStrings";
 
 import { buildSmartShuffleQueue, SmartShuffleUnavailableError } from "@/lib/smartShuffle";
 import { isAutoRadioTrack } from "@/lib/autoRadio";
@@ -84,7 +85,7 @@ export interface RemotePlaybackBridge {
 /** Validates a track list read back from localStorage; `source` names the stored value in the error. */
 export function assertStoredTracks(source: string, value: unknown, expected: string): asserts value is Track[] {
   if (!Array.isArray(value)) {
-    throw new Error(`Lokale Daten "${source}": ${expected} wurde erwartet.`);
+    throw new Error(playerStoreStrings.stored(source, playerStoreStrings.storedExpected(expected)));
   }
   for (const [index, track] of value.entries()) {
     if (
@@ -100,7 +101,7 @@ export function assertStoredTracks(source: string, value: unknown, expected: str
         (typeof artist.id !== "string" && typeof artist.id !== "number") ||
         !("name" in artist) || typeof artist.name !== "string")))
     ) {
-      throw new Error(`Lokale Daten "${source}": Titel an Position ${index + 1} hat ein ungültiges Format.`);
+      throw new Error(playerStoreStrings.stored(source, playerStoreStrings.storedTrackInvalid(index + 1)));
     }
   }
 }
@@ -110,7 +111,7 @@ function reportQueueFailure(edit: () => void): void {
   try {
     edit();
   } catch (cause) {
-    toast.error(`Warteschlange nicht geändert: ${userMessage(cause)}`);
+    toast.error(playerStoreStrings.queueNotChanged(userMessage(cause)));
     throw cause;
   }
 }
@@ -129,11 +130,11 @@ let nextTransitionId = 1;
 
 function nowMonotonicMs(): number {
   if (typeof performance === "undefined" || typeof performance.now !== "function") {
-    throw new Error("performance.now() ist in dieser Umgebung nicht verfügbar.");
+    throw new Error("performance.now() is not available in this environment.");
   }
   const now = performance.now();
   if (!Number.isFinite(now)) {
-    throw new Error(`Ungültiger monotoner Zeitstempel: ${String(now)}.`);
+    throw new Error(`Invalid monotonic timestamp: ${String(now)}.`);
   }
   return now;
 }
@@ -671,9 +672,7 @@ export const usePlayerStore = create<PlayerState>()(
           local.length !== partyTrackSongIds.length ||
           local.some((id, i) => id !== String(partyTrackSongIds[i]))
         ) {
-          throw new Error(
-            "Die Warteschlange hat sich während des Party-Starts geändert; die Party übernimmt den Stand vom Server.",
-          );
+          throw new Error(playerStoreStrings.changedDuringPartyStart);
         }
         set({ partyQueueItemIds: [...itemIds] });
       },
@@ -744,7 +743,7 @@ export const usePlayerStore = create<PlayerState>()(
       pruneUpcomingSmartShuffle: () =>
         set((s) => {
           if (s.remoteBridge || s.partyBridge) {
-            throw new Error("Smart-Shuffle-Empfehlungen lassen sich nur in der lokalen Warteschlange entfernen.");
+            throw new Error(playerStoreStrings.suggestionsOnlyLocal);
           }
           return pruneUpcomingSuggestions(s, (track) => s.queueContext !== null && track.recommended_for === s.queueContext);
         }),

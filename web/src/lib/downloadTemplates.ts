@@ -1,9 +1,11 @@
 import type { DownloadTemplate } from "@/types";
+import { downloadTemplatesStrings } from "./downloadTemplatesStrings";
 
 /** Sample song used for the live filename preview on the account page. */
 export const PREVIEW_VALUES: Readonly<Record<string, string>> = {
   artist: "Daft Punk",
   artists: "Daft Punk, Romanthony",
+  // i18n-ignore: name of the sample song
   title: "One More Time",
   album: "Discovery",
   id: "3135553",
@@ -57,11 +59,11 @@ export function downloadChoices(base: string, templates: readonly DownloadTempla
   if (templates.length === 0) return [{ label: base, templateId: null }];
   const defaults = templates.filter((template) => template.is_default);
   if (defaults.length > 1) {
-    throw new Error(`Mehr als eine Standard-Download-Vorlage: ${defaults.map((template) => template.name).join(", ")}.`);
+    throw new Error(downloadTemplatesStrings.severalDefaults(defaults.map((template) => template.name).join(", ")));
   }
   const fallback = defaults[0];
   const choices: DownloadChoice[] = [
-    { label: fallback ? `${base} – ${fallback.name}` : `${base} – Standard`, templateId: null },
+    { label: `${base} – ${fallback ? fallback.name : downloadTemplatesStrings.builtIn}`, templateId: null },
   ];
   for (const template of templates) {
     if (template.id !== fallback?.id) choices.push({ label: `${base} – ${template.name}`, templateId: template.id });

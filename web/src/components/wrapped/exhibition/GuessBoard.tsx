@@ -12,6 +12,8 @@ import { guessRects, GUESS_LABELS } from "@/lib/exhibition/painters/dieFuenf";
 import { t } from "@/lib/exhibition/strings";
 import { quote } from "@/lib/exhibition/format";
 import { rgba } from "@/lib/exhibition/color";
+import { useStrings } from "@/hooks/useStrings";
+import { wrappedStrings } from "./wrappedStrings";
 
 export type GuessResult = "correct" | "wrong" | "none";
 
@@ -23,9 +25,10 @@ export interface GuessBoardProps {
 const PICK_DELAY_MS = 600;
 
 export default function GuessBoard({ comp, onGuess }: GuessBoardProps) {
+  const s = useStrings(wrappedStrings);
   const { env } = comp;
   const fuenf = env.data.die_fuenf;
-  if (!fuenf) throw new Error("Hörjahr: Rateboard ohne Die-Fünf-Daten.");
+  if (!fuenf) throw new Error("Exhibition: guess board without die_fuenf data.");
   const rects = guessRects(env);
   const [picked, setPicked] = useState<number | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -42,7 +45,7 @@ export default function GuessBoard({ comp, onGuess }: GuessBoardProps) {
     if (picked !== null) return;
     const rank = fuenf.guess_ranks[i];
     const entry = fuenf.entries.find((e) => e.rank === rank);
-    if (!entry) throw new Error(`Hörjahr: Rateplatz ${rank} fehlt in Die Fünf.`);
+    if (!entry) throw new Error(`Exhibition: guess rank ${rank} is missing in die_fuenf.`);
     setPicked(i);
     timerRef.current = window.setTimeout(() => {
       onGuess(rank === 1 ? "correct" : "wrong", entry.track);
@@ -57,11 +60,11 @@ export default function GuessBoard({ comp, onGuess }: GuessBoardProps) {
       {rects.map((r, i) => {
         const rank = fuenf.guess_ranks[i];
         const entry = fuenf.entries.find((e) => e.rank === rank);
-        if (!entry) throw new Error(`Hörjahr: Rateplatz ${rank} fehlt in Die Fünf.`);
+        if (!entry) throw new Error(`Exhibition: guess rank ${rank} is missing in die_fuenf.`);
         const track = env.data.tracks[entry.track];
         const label = env.opts.abstrakt
-          ? `Kandidat ${GUESS_LABELS[i]}`
-          : `Kandidat ${GUESS_LABELS[i]}: ${quote(track.title)}`;
+          ? s.candidate(GUESS_LABELS[i])
+          : s.candidateTrack(GUESS_LABELS[i], quote(track.title));
         const isPicked = picked === i;
         return (
           <button

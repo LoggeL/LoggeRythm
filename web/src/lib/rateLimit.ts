@@ -3,6 +3,8 @@
  * Zero React/DOM imports so every Node unit & SSR test can import it directly.
  */
 
+import { rateLimitStrings } from "./rateLimitStrings";
+
 export interface RateLimitErrorLike {
   status?: unknown;
   retryAfterSec?: unknown;
@@ -71,27 +73,19 @@ export function retryAfterSeconds(error: unknown, nowMs = Date.now()): number | 
   return null;
 }
 
-export function formatGermanList(labels: readonly string[]): string {
-  if (labels.length === 0) return "Suche";
-  if (labels.length === 1) return labels[0];
-  if (labels.length === 2) return `${labels[0]} und ${labels[1]}`;
-  return `${labels.slice(0, -1).join(", ")} und ${labels[labels.length - 1]}`;
+/** "A, B und C" or "A, B, and C", depending on the app language; the search itself when nothing is named. */
+export function formatLabelList(labels: readonly string[]): string {
+  return labels.length === 0 ? rateLimitStrings.search : rateLimitStrings.list(labels);
 }
 
-/** Clear German rate-limit copy naming affected areas and the server wait hint. */
+/** Clear rate-limit copy naming affected areas and the server wait hint. */
 export function formatRateLimitNotice(
   labels: readonly string[],
   remainingSec: number | null,
 ): string {
-  const scope = formatGermanList(labels);
-  if (remainingSec !== null && remainingSec > 0) {
-    const unit = remainingSec === 1 ? "Sekunde" : "Sekunden";
-    return `${scope}: Anfragelimit erreicht – bitte in ${remainingSec} ${unit} erneut versuchen.`;
-  }
-  if (remainingSec === 0) {
-    return `${scope}: Anfragelimit war vorübergehend erreicht – du kannst es jetzt erneut versuchen.`;
-  }
-  return `${scope}: Anfragelimit erreicht – bitte kurz warten und erneut versuchen.`;
+  const scope = formatLabelList(labels);
+  if (remainingSec !== null && remainingSec > 0) return rateLimitStrings.retryIn(scope, remainingSec);
+  return remainingSec === 0 ? rateLimitStrings.retryNow(scope) : rateLimitStrings.retrySoon(scope);
 }
 
 /**

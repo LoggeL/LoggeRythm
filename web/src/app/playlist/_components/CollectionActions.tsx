@@ -2,25 +2,31 @@
 
 import { useMemo, useState, type MouseEvent } from "react";
 import type { Track } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
 import { usePlayerStore } from "@/store/player";
 import { openSaveAsPlaylist } from "@/store/saveAsPlaylist";
 import { toast } from "@/store/toast";
 import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
 import { isCollectionQueue } from "./collectionPlayback";
+import { collectionStrings } from "./collectionStrings";
 import { MoreIcon, PauseIcon, PlayIcon, QueueIcon, SavePlaylistIcon, ShuffleIcon, SparklesIcon, SpinnerIcon } from "@/components/icons";
 
 /**
  * The hero's main control: plays the collection from the top, or pauses and
- * resumes it while it is the one playing. `context` is the queue label.
+ * resumes it while it is the one playing. `context` is the queue label;
+ * `otherContext` is the same label in the other language, which a queue
+ * started before a language change still carries.
  */
-export function PlayCollectionButton({ tracks, context }: { tracks: Track[]; context: string }) {
+export function PlayCollectionButton({ tracks, context, otherContext }: { tracks: Track[]; context: string; otherContext?: string }) {
+  const s = useStrings(collectionStrings);
   const playQueue = usePlayerStore((state) => state.playQueue);
   const toggle = usePlayerStore((state) => state.toggle);
   const index = usePlayerStore((state) => state.index);
   const queue = usePlayerStore((state) => state.queue);
   const origins = usePlayerStore((state) => state.origins);
   const queueContext = usePlayerStore((state) => state.queueContext);
-  const active = useMemo(() => isCollectionQueue({ index, queue, origins, queueContext }, context, tracks), [index, queue, origins, queueContext, context, tracks]);
+  const label = otherContext !== undefined && queueContext === otherContext ? otherContext : context;
+  const active = useMemo(() => isCollectionQueue({ index, queue, origins, queueContext }, label, tracks), [index, queue, origins, queueContext, label, tracks]);
   const playing = usePlayerStore((state) => state.isPlaying) && active;
 
   return (
@@ -28,8 +34,8 @@ export function PlayCollectionButton({ tracks, context }: { tracks: Track[]; con
       type="button"
       onClick={() => (active ? toggle() : playQueue(tracks, 0, context))}
       disabled={tracks.length === 0}
-      aria-label={playing ? `${context} pausieren` : `${context} abspielen`}
-      title={playing ? "Pausieren" : "Abspielen"}
+      aria-label={playing ? s.pauseName(context) : s.playName(context)}
+      title={playing ? s.pause : s.play}
       className="play-fab h-14 w-14"
     >
       {playing ? <PauseIcon width={28} height={28} /> : <PlayIcon width={28} height={28} />}
@@ -59,21 +65,22 @@ export function ShuffleCollectionButton({
   context: string;
   smart?: SmartShuffleControl;
 }) {
+  const s = useStrings(collectionStrings);
   const playQueue = usePlayerStore((state) => state.playQueue);
   const shufflePlay = () => playQueue(tracks, "shuffle", context);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const smartActive = smart?.active === true;
   const label = smart?.pending
-    ? "Smart Shuffle startet…"
+    ? s.smartShuffle.starting
     : smartActive
-      ? "Zufällig abspielen (Smart Shuffle läuft)"
-      : "Zufällig abspielen";
-  const title = smart ? `${label} · Smart Shuffle mit Rechtsklick, langem Drücken oder Pfeil nach unten` : label;
+      ? s.smartShuffle.shuffleWhileActive
+      : s.shuffle;
+  const title = smart ? s.smartShuffle.withHint(label) : label;
   const smartLabel = smart?.pending
-    ? "Smart Shuffle startet…"
+    ? s.smartShuffle.starting
     : smartActive
-      ? "Smart Shuffle neu starten"
-      : "Smart Shuffle mit passenden Titeln starten";
+      ? s.smartShuffle.restart
+      : s.smartShuffle.start;
 
   function openMenu(event: MouseEvent<HTMLButtonElement>) {
     if (!smart) return;
@@ -123,6 +130,7 @@ export function ShuffleCollectionButton({
           className={`hidden h-11 min-w-11 items-center justify-center gap-2 rounded-full border text-sm font-semibold hover:bg-white/10 disabled:opacity-50 sm:inline-flex 2xl:px-3 ${smartActive ? "border-accent/40 bg-accent/10 text-accent-soft" : "border-hairline text-foreground"}`}
         >
           <SparklesIcon width={19} height={19} aria-hidden="true" />
+          {/* i18n-ignore: feature name, the same in both languages */}
           <span className="hidden 2xl:inline">Smart Shuffle</span>
         </button>
       )}
@@ -132,7 +140,7 @@ export function ShuffleCollectionButton({
           y={menu.y}
           onClose={() => setMenu(null)}
           items={[
-            { label: "Zufällig abspielen", icon: <ShuffleIcon width={18} height={18} />, onClick: shufflePlay },
+            { label: s.shuffle, icon: <ShuffleIcon width={18} height={18} />, onClick: shufflePlay },
             {
               label: smartLabel,
               icon: <SparklesIcon width={18} height={18} />,
@@ -147,14 +155,15 @@ export function ShuffleCollectionButton({
 
 /** Menu entry that batch-appends the whole collection to the queue in one update. */
 export function useQueueAllItem(tracks: Track[]): ContextMenuItem {
+  const s = useStrings(collectionStrings);
   const addManyToQueue = usePlayerStore((state) => state.addManyToQueue);
   return {
-    label: "Zur Warteschlange",
+    label: s.queueAll,
     icon: <QueueIcon width={18} height={18} />,
     disabled: tracks.length === 0,
     onClick: () => {
       addManyToQueue(tracks);
-      toast.info(`${tracks.length} Titel zur Warteschlange hinzugefügt.`);
+      toast.info(collectionStrings.queued(tracks.length));
     },
   };
 }
@@ -165,8 +174,9 @@ export function useSaveAsPlaylistItem(
   tracks: Track[],
   description?: string,
 ): ContextMenuItem {
+  const s = useStrings(collectionStrings);
   return {
-    label: "Als Playlist speichern",
+    label: s.saveAsPlaylist,
     icon: <SavePlaylistIcon width={18} height={18} />,
     disabled: tracks.length === 0,
     onClick: () => openSaveAsPlaylist({ defaultName, description, tracks }),

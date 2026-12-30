@@ -3,13 +3,16 @@
 import type { Ref } from "react";
 import type { CalibrationSelfCheckResult } from "@/lib/karaoke/micPitch";
 import type { KaraokePayloadResponse } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
 import { CloseIcon, RefreshIcon, SpinnerIcon, VolumeIcon } from "@/components/icons";
 import Switch from "@/components/ui/Switch";
+import { stageStrings } from "./stageStrings";
 import styles from "./karaoke.module.css";
 
 function lyricsQualityLabel({ source, word_alignment: alignment }: KaraokePayloadResponse["lyrics"]): string {
-  const base = !source ? "Songtext" : source.includes("ref") ? "Songtext am Gesang ausgerichtet" : "Songtext aus dem Gesang erkannt";
-  return alignment && alignment.text_lines > 0 ? `${base}, ${alignment.aligned_lines} von ${alignment.text_lines} Zeilen` : base;
+  const s = stageStrings.options;
+  const base = !source ? s.lyricsPlain : source.includes("ref") ? s.lyricsAligned : s.lyricsRecognized;
+  return alignment && alignment.text_lines > 0 ? s.lyricsLines(base, alignment.aligned_lines, alignment.text_lines) : base;
 }
 
 function ToggleRow({
@@ -85,11 +88,13 @@ export default function StageSettings({
   onRecompute: () => void;
   onClose: () => void;
 }) {
+  const strings = useStrings(stageStrings);
+  const s = strings.options;
   return (
-    <div ref={ref} role="dialog" aria-label="Karaoke-Einstellungen" className={styles.popover}>
+    <div ref={ref} role="dialog" aria-label={strings.settingsLabel} className={styles.popover}>
       <div className={styles.popoverRowInline}>
-        <h2 className="font-display text-base font-bold">Einstellungen</h2>
-        <button type="button" onClick={onClose} aria-label="Einstellungen schließen" className="action-icon -my-1 -mr-2 h-9 w-9">
+        <h2 className="font-display text-base font-bold">{strings.settings}</h2>
+        <button type="button" onClick={onClose} aria-label={s.close} className="action-icon -my-1 -mr-2 h-9 w-9">
           <CloseIcon width={16} height={16} />
         </button>
       </div>
@@ -97,7 +102,7 @@ export default function StageSettings({
       <div className={styles.popoverRow}>
         <div className={styles.popoverRowInline}>
           <label htmlFor="karaoke-guide-vocals" className={styles.popoverLabel}>
-            Originalgesang
+            {s.originalVocals}
           </label>
           <span className={styles.popoverValue}>{Math.round(vocalsGain * 100)}%</span>
         </div>
@@ -115,26 +120,26 @@ export default function StageSettings({
       </div>
 
       <ToggleRow
-        title="Aufnahme"
+        title={s.recording}
         hint={
           practicing
-            ? "Während der Übung pausiert die Aufnahme."
-            : "Bleibt in diesem Browser, bis du den Song verlässt. Danach kannst du sie anhören oder exportieren."
+            ? s.recordingPaused
+            : s.recordingHint
         }
         checked={recordingEnabled && !practicing}
         disabled={practicing}
         onChange={onToggleRecording}
       />
       <ToggleRow
-        title="Kopfhörer-Modus"
-        hint="Schaltet die Echo-Unterdrückung aus. Nur einschalten, wenn du Kopfhörer trägst."
+        title={s.headphones}
+        hint={s.headphonesHint}
         checked={headphoneMode}
         disabled={headphoneDisabled}
         onChange={onToggleHeadphoneMode}
       />
       <ToggleRow
-        title="Jede Oktave zählt"
-        hint="Du triffst den Ton auch, wenn du eine Oktave höher oder tiefer singst."
+        title={s.octave}
+        hint={s.octaveHint}
         checked={octaveTolerant}
         onChange={onToggleOctaveTolerant}
       />
@@ -142,7 +147,7 @@ export default function StageSettings({
       <div className={styles.popoverRow}>
         <div className={styles.popoverRowInline}>
           <label htmlFor="karaoke-latency" className={styles.popoverLabel}>
-            Verzögerung ausgleichen
+            {s.latency}
           </label>
           <span className={styles.popoverValue}>{latencyOffsetMs > 0 ? `+${latencyOffsetMs}` : latencyOffsetMs} ms</span>
         </div>
@@ -156,18 +161,21 @@ export default function StageSettings({
           onChange={(event) => onLatencyChange(Number(event.target.value))}
           className="w-full"
         />
-        <p className={styles.popoverHint}>Erhöhe den Wert, wenn deine Stimme auf der Spur zu spät ankommt.</p>
+        <p className={styles.popoverHint}>{s.latencyHint}</p>
       </div>
 
       <div className={styles.popoverRow}>
         <button type="button" onClick={tone.start} disabled={tone.running} className="action-secondary min-h-10 w-full justify-center text-xs">
           {tone.running ? <SpinnerIcon width={14} height={14} className="animate-spin" /> : <VolumeIcon width={14} height={14} />}
-          {tone.running ? "Testton läuft…" : "Tonerkennung mit Testton prüfen"}
+          {tone.running ? s.toneRunning : s.testTone}
         </button>
         {tone.result && (
           <p className="text-xs text-success">
-            Erkannt: {tone.result.detectedHz.toFixed(2)} Hz statt 440 Hz ({tone.result.centsError >= 0 ? "+" : ""}
-            {tone.result.centsError.toFixed(1)} Cent, Klarheit {Math.round(tone.result.clarity * 100)}%)
+            {s.toneResult(
+              tone.result.detectedHz.toFixed(2),
+              `${tone.result.centsError >= 0 ? "+" : ""}${tone.result.centsError.toFixed(1)}`,
+              Math.round(tone.result.clarity * 100),
+            )}
           </p>
         )}
         {tone.error && (
@@ -184,9 +192,9 @@ export default function StageSettings({
           onClick={onRecompute}
           disabled={recomputing}
           className="action-secondary min-h-9 shrink-0 px-3 text-xs"
-          title="Begleitung, Gesang, Text und Tonhöhen neu berechnen"
+          title={s.recomputeTitle}
         >
-          <RefreshIcon width={14} height={14} /> Neu vorbereiten
+          <RefreshIcon width={14} height={14} /> {strings.status.prepareAgain}
         </button>
       </div>
     </div>

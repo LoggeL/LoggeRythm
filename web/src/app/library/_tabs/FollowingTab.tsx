@@ -7,35 +7,38 @@ import QueryState, { type StatefulQuery } from "@/components/browse/QueryState";
 import EmptyState from "@/components/ui/EmptyState";
 import { CardGridSkeleton } from "@/components/Skeleton";
 import { UserIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
 import type { ArtistSummary } from "@/types";
+import { libraryStrings } from "../libraryStrings";
 import ListFilter, { NoFilterMatch } from "./ListFilter";
 import TabHeader from "./TabHeader";
 import { FILTER_THRESHOLD, matchesFilter } from "./filter";
 
 export default function FollowingTab({ query }: { query: StatefulQuery<ArtistSummary[]> }) {
+  const s = useStrings(libraryStrings).following;
   const [term, setTerm] = useState("");
   return (
     <section aria-labelledby="following-heading">
-      <TabHeader id="following-heading" title="Deine Künstler">
+      <TabHeader id="following-heading" title={s.title}>
         <Link href="/radar" className="action-secondary">
-          Release Radar
+          {s.radar}
         </Link>
       </TabHeader>
       <QueryState
         query={query}
-        label="Deine gefolgten Künstler"
+        label={s.label}
         skeleton={<CardGridSkeleton count={6} />}
         empty={
           <EmptyState
             icon={<UserIcon width={24} height={24} />}
-            title="Du folgst noch keinen Künstlern."
+            title={s.empty}
             action={
               <Link href="/search" className="action-secondary">
-                Künstler suchen
+                {s.find}
               </Link>
             }
           >
-            Folge Künstlern, um ihre neuen Titel im Release Radar zu sehen.
+            {s.emptyBody}
           </EmptyState>
         }
       >
@@ -43,7 +46,7 @@ export default function FollowingTab({ query }: { query: StatefulQuery<ArtistSum
           const listed = artists.filter((artist) => matchesFilter(term, artist.name));
           return (
             <>
-              {artists.length > FILTER_THRESHOLD && <ListFilter label="Künstler filtern" value={term} onChange={setTerm} className="mb-4 sm:max-w-64" />}
+              {artists.length > FILTER_THRESHOLD && <ListFilter label={s.filter} value={term} onChange={setTerm} className="mb-4 sm:max-w-64" />}
               {listed.length === 0 ? (
                 <NoFilterMatch term={term} onReset={() => setTerm("")} />
               ) : (

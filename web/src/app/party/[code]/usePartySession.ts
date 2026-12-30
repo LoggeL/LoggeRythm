@@ -3,14 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useParty } from "@/hooks/useParty";
+import { partyStrings } from "@/lib/partyStrings";
 import { usePartyStore } from "@/store/party";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import type { PartySettingsUpdate, Track } from "@/types";
+import { partyActionStrings } from "../partyActionStrings";
 import { leavePartyAndNavigate, partyFailureMessage } from "../requests";
-
-const JOIN_FAILED = "Beitritt zur Jam fehlgeschlagen";
-const LOAD_FAILED = "Jam konnte nicht geladen werden";
 
 /** Move the id at `from` to position `to`, returning the new ordering. */
 function moved(ids: number[], from: number, to: number): number[] {
@@ -81,7 +80,7 @@ export function usePartySession(code: string) {
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        const message = partyFailureMessage(JOIN_FAILED, cause);
+        const message = partyFailureMessage(partyActionStrings.joinFailed, cause);
         setJoinError(message);
         toast.error(message);
       });
@@ -96,7 +95,7 @@ export function usePartySession(code: string) {
       await join();
       setJoinError(null);
     } catch (cause) {
-      const message = partyFailureMessage(JOIN_FAILED, cause);
+      const message = partyFailureMessage(partyActionStrings.joinFailed, cause);
       setJoinError(message);
       toast.error(message);
     } finally {
@@ -110,7 +109,7 @@ export function usePartySession(code: string) {
       await refetch({ throwOnError: true });
       retryStream(code);
     } catch (cause) {
-      toast.error(partyFailureMessage(LOAD_FAILED, cause));
+      toast.error(partyFailureMessage(partyActionStrings.loadFailed, cause));
     } finally {
       setReloading(false);
     }
@@ -124,7 +123,7 @@ export function usePartySession(code: string) {
     try {
       await leavePartyAndNavigate(leave, () => router.push("/"));
     } catch (cause) {
-      const message = partyFailureMessage("Jam konnte nicht verlassen werden", cause);
+      const message = partyFailureMessage(partyStrings.leaveFailed, cause);
       setLeaveError(message);
       toast.error(message);
     } finally {
@@ -141,7 +140,7 @@ export function usePartySession(code: string) {
     try {
       await leavePartyAndNavigate(end, () => router.push("/"));
     } catch (cause) {
-      const message = partyFailureMessage("Jam konnte nicht beendet werden", cause);
+      const message = partyFailureMessage(partyActionStrings.endFailed, cause);
       setLeaveError(message);
       toast.error(message);
     } finally {
@@ -176,7 +175,7 @@ export function usePartySession(code: string) {
       await updateSettings(patch);
       if (successMessage) toast.success(successMessage);
     } catch (cause) {
-      const message = partyFailureMessage("Jam-Einstellungen konnten nicht gespeichert werden", cause);
+      const message = partyFailureMessage(partyActionStrings.settingsFailed, cause);
       setQueueError(message);
       toast.error(message);
     } finally {
@@ -186,29 +185,29 @@ export function usePartySession(code: string) {
 
   const kick = async (memberKey: string, name: string) => {
     await mutateQueue(
-      `${name} konnte nicht entfernt werden`,
+      partyActionStrings.kickFailed(name),
       () => kickMember(memberKey),
-      `${name} wurde aus der Jam entfernt.`,
+      partyActionStrings.kicked(name),
     );
   };
 
   const transferHostTo = async (memberKey: string, name: string) => {
     await mutateQueue(
-      `Host-Rolle konnte nicht an ${name} übergeben werden`,
+      partyActionStrings.transferFailed(name),
       async () => {
         await transferHost(memberKey);
       },
-      `${name} ist jetzt Host der Jam.`,
+      partyActionStrings.transferred(name),
     );
   };
 
   const fillAutoDj = async () => {
     await mutateQueue(
-      "Auto-DJ konnte keine Titel hinzufügen",
+      partyActionStrings.autoDjAddFailed,
       async () => {
         await autoDjFill(5);
       },
-      "Auto-DJ hat passende Titel eingereiht.",
+      partyActionStrings.autoDjAdded,
     );
   };
 
@@ -216,7 +215,7 @@ export function usePartySession(code: string) {
     try {
       await react(emoji);
     } catch (cause) {
-      toast.error(partyFailureMessage("Reaktion konnte nicht gesendet werden", cause));
+      toast.error(partyFailureMessage(partyActionStrings.reactionFailed, cause));
     }
   };
 
@@ -224,18 +223,18 @@ export function usePartySession(code: string) {
     try {
       const res = await voteSkip();
       if (res.skipped) {
-        toast.info("Mehrheit erreicht – Titel wurde übersprungen.");
+        toast.info(partyActionStrings.skipMajority);
       } else {
-        toast.info(`Skip-Stimme gezählt (${res.votes.length}/${res.votes_needed}).`);
+        toast.info(partyActionStrings.skipCounted(res.votes.length, res.votes_needed));
       }
     } catch (cause) {
-      toast.error(partyFailureMessage("Skip-Abstimmung fehlgeschlagen", cause));
+      toast.error(partyFailureMessage(partyActionStrings.skipFailed, cause));
     }
   };
 
   const savePartyAsPlaylist = async (options: { name?: string; collaborative?: boolean }) => {
     const created = await savePlaylist(options);
-    toast.success(`Playlist „${created.name}“ gespeichert.`);
+    toast.success(partyActionStrings.playlistSaved(created.name));
     return created;
   };
 
@@ -247,13 +246,13 @@ export function usePartySession(code: string) {
       return;
     }
     const pos = usePlayerStore.getState().currentTime;
-    void mutateQueue("Wiedergabe konnte nicht umgeschaltet werden", () =>
+    void mutateQueue(partyActionStrings.toggleFailed, () =>
       setPlayback(!party.is_playing, pos),
     );
   };
 
   const playAt = (index: number, title: string) =>
-    mutateQueue(`"${title}" konnte nicht abgespielt werden`, async () => {
+    mutateQueue(partyActionStrings.playFailed(title), async () => {
       if (detached) setDetached(false);
       await setCurrent(index);
       const shouldStartPlaying = !party?.is_playing;
@@ -297,7 +296,7 @@ export function usePartySession(code: string) {
     isLoading,
     /** The background refresh or live stream failed while older data is still shown. */
     isStale: isError,
-    loadError: error ? partyFailureMessage(LOAD_FAILED, error) : "Die API hat keine Jam-Daten zurückgegeben.",
+    loadError: error ? partyFailureMessage(partyActionStrings.loadFailed, error) : partyActionStrings.noData,
     reload,
     reloading,
     joinError,
@@ -313,32 +312,32 @@ export function usePartySession(code: string) {
     /** True while a queue edit or leaving is in flight; disables queue controls. */
     queueLocked: queuePending || leaving,
     addTrack: (track: Track) =>
-      mutateQueue(`"${track.title}" konnte nicht hinzugefügt werden`, () => add(track, "end"), "Zur Jam hinzugefügt."),
+      mutateQueue(partyActionStrings.addFailed(track.title), () => add(track, "end"), partyActionStrings.added),
     addTrackNext: (track: Track) =>
-      mutateQueue(`"${track.title}" konnte nicht als Nächstes eingereiht werden`, () => add(track, "next"), "Wird als Nächstes in der Jam gespielt."),
+      mutateQueue(partyActionStrings.addNextFailed(track.title), () => add(track, "next"), partyActionStrings.addedNext),
     playAt,
     nextTrack: () => {
       if (!party || party.current_index + 1 >= party.tracks.length) return;
       const target = party.tracks[party.current_index + 1];
-      void mutateQueue(`"${target.title}" konnte nicht abgespielt werden`, () =>
+      void mutateQueue(partyActionStrings.playFailed(target.title), () =>
         setCurrent(party.current_index + 1),
       );
     },
     prevTrack: () => {
       if (!party || party.current_index <= 0) return;
       const target = party.tracks[party.current_index - 1];
-      void mutateQueue(`"${target.title}" konnte nicht abgespielt werden`, () =>
+      void mutateQueue(partyActionStrings.playFailed(target.title), () =>
         setCurrent(party.current_index - 1),
       );
     },
     togglePlayback,
     moveTrack: (from: number, to: number, title: string) =>
       mutateQueue(
-        `"${title}" konnte nicht nach ${to < from ? "oben" : "unten"} verschoben werden`,
+        partyActionStrings.moveFailed(title, to < from),
         () => reorder(moved(trackIds, from, to)),
       ),
     removeTrack: (itemId: number, title: string) =>
-      mutateQueue(`"${title}" konnte nicht entfernt werden`, () => remove(itemId)),
+      mutateQueue(partyActionStrings.removeFailed(title), () => remove(itemId)),
     saveSettings,
     kickMember: kick,
     transferHost: transferHostTo,

@@ -1,26 +1,25 @@
 import { api } from "@/lib/api";
 import type { SystemStatus } from "@/types";
+import { statusModelStrings as s } from "./statusModelStrings";
 
 function statusContractError(field: string, expectation: string): never {
-  throw new Error(
-    `Ungültige Antwort von /admin/status: „${field}“ muss ${expectation} sein.`,
-  );
+  throw new Error(s.invalid(field, expectation));
 }
 
 function requireRecord(value: unknown, field: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    statusContractError(field, "ein Objekt");
+    statusContractError(field, s.object);
   }
   return value as Record<string, unknown>;
 }
 
 function requireBoolean(value: unknown, field: string): void {
-  if (typeof value !== "boolean") statusContractError(field, "ein Wahrheitswert");
+  if (typeof value !== "boolean") statusContractError(field, s.boolean);
 }
 
 function requireText(value: unknown, field: string): void {
   if (typeof value !== "string" || value.trim() === "") {
-    statusContractError(field, "nicht-leerer Text");
+    statusContractError(field, s.text);
   }
 }
 
@@ -32,15 +31,13 @@ function requireCount(value: unknown, field: string, positive = false): void {
   ) {
     statusContractError(
       field,
-      positive
-        ? "eine positive ganze Zahl"
-        : "eine nicht-negative ganze Zahl",
+      positive ? s.positiveInteger : s.nonNegativeInteger,
     );
   }
 }
 
 function assertSystemStatus(value: unknown): asserts value is SystemStatus {
-  const root = requireRecord(value, "Antwort");
+  const root = requireRecord(value, s.root);
   const deezer = requireRecord(root.deezer, "deezer");
   const storage = requireRecord(root.storage, "storage");
   const users = requireRecord(root.users, "users");
@@ -66,20 +63,20 @@ function assertSystemStatus(value: unknown): asserts value is SystemStatus {
     if (storage.cleanup_stopped_at !== null || storage.cleanup_error !== null) {
       statusContractError(
         "storage.cleanup_stopped_at",
-        "zusammen mit „storage.cleanup_error“ gesetzt oder null",
+        s.setTogetherWith("storage.cleanup_error"),
       );
     }
   } else {
     requireText(storage.cleanup_stopped_at, "storage.cleanup_stopped_at");
     if (Number.isNaN(Date.parse(storage.cleanup_stopped_at as string))) {
-      statusContractError("storage.cleanup_stopped_at", "ein ISO-Zeitstempel");
+      statusContractError("storage.cleanup_stopped_at", s.timestamp);
     }
     requireText(storage.cleanup_error, "storage.cleanup_error");
   }
   if ((storage.disk_used as number) > (storage.disk_total as number)) {
     statusContractError(
       "storage.disk_used",
-      "kleiner oder gleich „storage.disk_total“",
+      s.atMost("storage.disk_total"),
     );
   }
 
@@ -87,13 +84,13 @@ function assertSystemStatus(value: unknown): asserts value is SystemStatus {
     requireCount(users[field], `users.${field}`);
   }
   if ((users.approved as number) > (users.total as number)) {
-    statusContractError("users.approved", "kleiner oder gleich „users.total“");
+    statusContractError("users.approved", s.atMost("users.total"));
   }
   if ((users.pending as number) > (users.total as number)) {
-    statusContractError("users.pending", "kleiner oder gleich „users.total“");
+    statusContractError("users.pending", s.atMost("users.total"));
   }
   if ((users.admins as number) > (users.total as number)) {
-    statusContractError("users.admins", "kleiner oder gleich „users.total“");
+    statusContractError("users.admins", s.atMost("users.total"));
   }
 
   for (const field of [
@@ -111,7 +108,7 @@ function assertSystemStatus(value: unknown): asserts value is SystemStatus {
   if ((content.invites_used as number) > (content.invites_total as number)) {
     statusContractError(
       "content.invites_used",
-      "kleiner oder gleich „content.invites_total“",
+      s.atMost("content.invites_total"),
     );
   }
 
@@ -148,13 +145,13 @@ export async function fetchSystemStatus(): Promise<SystemStatus> {
 
 export function formatBytes(bytes: number): string {
   if (!Number.isSafeInteger(bytes) || bytes < 0) {
-    statusContractError("Speicherwert", "eine nicht-negative ganze Zahl");
+    statusContractError(s.bytes, s.nonNegativeInteger);
   }
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   const index = Math.floor(Math.log(bytes) / Math.log(1024));
   if (index >= units.length) {
-    statusContractError("Speicherwert", "kleiner als 1 PB");
+    statusContractError(s.bytes, s.belowPetabyte);
   }
   const value = bytes / Math.pow(1024, index);
   return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;

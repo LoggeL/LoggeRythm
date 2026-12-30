@@ -10,7 +10,10 @@ import PreloadHint from "@/components/queue/PreloadHint";
 import QueueAutoRadioFooter from "@/components/queue/QueueAutoRadioFooter";
 import { useClearQueueWithUndo } from "@/components/queue/useClearQueueWithUndo";
 import { useQueueReorder } from "@/components/queue/useQueueReorder";
+import { queueStrings } from "@/components/queue/queueStrings";
+import { useStrings } from "@/hooks/useStrings";
 import { Act, Headliner, Programme, Silence, type QueuedAct } from "./Programme";
+import { programmeStrings } from "./programmeStrings";
 import styles from "./fullscreen.module.css";
 
 /**
@@ -24,6 +27,8 @@ export default function QueuePanel({
   onClose: () => void;
   offlineOnly?: boolean;
 }) {
+  const text = useStrings(queueStrings);
+  const programme = useStrings(programmeStrings);
   const { data: me } = useMe();
   const cur = usePlayerStore(currentTrack);
   const queue = usePlayerStore((s) => s.queue);
@@ -92,13 +97,13 @@ export default function QueuePanel({
   const played = previous.length > 0 && (
     <details className={styles.played}>
       <summary className={styles.actsTitle}>
-        Bereits gespielt ({previous.length})
+        {text.played(previous.length)}
         <ChevronDownIcon width={16} height={16} aria-hidden="true" />
       </summary>
       <ul>
         {[...previous].reverse().map(({ track, index }) => (
           <Act offlineOnly={offlineOnly} key={`prev-${track.id}-${index}`} track={track} onPlay={() => jumpTo(index)} onNavigate={onClose}>
-            <button type="button" onClick={() => removeFromQueue(index)} aria-label={`${track.title} aus Warteschlange entfernen`} title="Entfernen" className="action-icon h-10 w-9">
+            <button type="button" onClick={() => removeFromQueue(index)} aria-label={text.removeTrack(track.title)} title={text.remove} className="action-icon h-10 w-9">
               <CloseIcon width={16} height={16} />
             </button>
           </Act>
@@ -111,10 +116,8 @@ export default function QueuePanel({
     <Programme
       heading={
         upcoming.length === 0 && autoRadioLoading
-          ? "Auto-Radio lädt…"
-          : upcoming.length === 1
-            ? "1 Titel folgt"
-            : `${upcoming.length} Titel folgen`
+          ? text.autoRadioLoading
+          : programme.tracksFollow(upcoming.length)
       }
       actions={
         <>
@@ -123,25 +126,25 @@ export default function QueuePanel({
               type="button"
               onClick={() =>
                 openSaveAsPlaylist({
-                  defaultName: queueContext ? `${queueContext} (Warteschlange)` : "Meine Warteschlange",
+                  defaultName: text.playlistName(queueContext),
                   tracks: queue,
                 })
               }
               className={styles.pill}
             >
               <SavePlaylistIcon width={15} height={15} />
-              Als Playlist speichern
+              {text.saveAsPlaylist}
             </button>
           )}
           {clearing.undo ? (
             <button type="button" onClick={clearing.undo} className={styles.pill}>
-              Leeren rückgängig
+              {programme.undoClear}
             </button>
           ) : (
             clearing.canClear &&
             upcoming.length > 0 && (
               <button type="button" onClick={clearing.clear} className={styles.pill}>
-                Leeren
+                {text.clear}
               </button>
             )
           )}
@@ -160,17 +163,17 @@ export default function QueuePanel({
             {!offlineOnly && <PreloadHint trackId={head.track.id} />}
           </Headliner>
           <div data-np-scroll className={styles.acts}>
-            {section("manual", "Deine nächsten Titel", manual)}
+            {section("manual", text.yourNext, manual)}
             {contextRuns.map((run, runIndex) =>
               run.kind === "auto-radio"
                 ? section(
                     `auto-radio-${runIndex}`,
-                    run.seedLabel ? `Auto-Radio · ähnlich zu ${run.seedLabel}` : "Auto-Radio",
+                    run.seedLabel ? programme.autoRadioLike(run.seedLabel) : text.autoRadio,
                     run.entries,
                   )
                 : section(
                     `context-${runIndex}`,
-                    queueContext ? `Aus ${queueContext}` : "Weitere Titel",
+                    queueContext ? text.from(queueContext) : text.more,
                     run.entries,
                   ),
             )}
@@ -183,7 +186,7 @@ export default function QueuePanel({
           {tailMode === "auto-radio" || tailMode === "radio" ? (
             <>
               {autoRadioLoading && (
-                <div role="status" aria-label="Auto-Radio lädt ähnliche Titel" className={styles.actsSkeleton}>
+                <div role="status" aria-label={programme.autoRadioLoading} className={styles.actsSkeleton}>
                   {Array.from({ length: 4 }, (_, i) => (
                     <span key={i} />
                   ))}
@@ -193,8 +196,8 @@ export default function QueuePanel({
             </>
           ) : (
             <>
-              <Silence headline="Danach ist Stille">
-                <p className={styles.note}>Füge Titel über das Titelmenü hinzu oder starte ein Album oder eine Playlist.</p>
+              <Silence headline={text.silenceTitle}>
+                <p className={styles.note}>{programme.silenceHint}</p>
               </Silence>
               <QueueAutoRadioFooter variant="poster" offlineOnly={offlineOnly} onNavigate={onClose} />
             </>

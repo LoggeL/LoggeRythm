@@ -4,10 +4,13 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { userMessage } from "@/lib/userMessage";
+import { authStrings } from "@/components/authStrings";
+import { useStrings } from "@/hooks/useStrings";
 import AuthCard from "@/components/AuthCard";
 import { SubmitButton, TextField, emailError } from "@/components/AuthFields";
 
 export default function ForgotPasswordPage() {
+  const s = useStrings(authStrings);
   const [email, setEmail] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,26 +40,27 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthCard
-      title="Passwort vergessen?"
-      subtitle="Wir schicken dir einen Link, mit dem du ein neues Passwort setzen kannst."
+      title={s.forgot.title}
+      subtitle={s.forgot.subtitle}
       footer={
         <>
-          <span>Doch wieder eingefallen?</span>
+          <span>{s.forgot.remembered}</span>
           <Link href="/login" className="action-secondary min-h-11">
-            Anmelden
+            {s.signIn}
           </Link>
         </>
       }
     >
       {sentTo ? (
         <p role="status" className="text-sm leading-relaxed">
-          Falls es zu <strong className="[overflow-wrap:anywhere]">{sentTo}</strong> ein Konto gibt, ist jetzt eine Mail mit
-          einem Link unterwegs. Er gilt 60 Minuten. Schau auch im Spam-Ordner nach.
+          {s.forgot.sentBefore}
+          <strong className="[overflow-wrap:anywhere]">{sentTo}</strong>
+          {s.forgot.sentAfter}
         </p>
       ) : (
         <form onSubmit={submit} noValidate aria-busy={loading} className="flex flex-col gap-5">
           <TextField
-            label="E-Mail"
+            label={s.email}
             type="email"
             name="email"
             autoComplete="email"
@@ -76,11 +80,11 @@ export default function ForgotPasswordPage() {
           />
           {error && (
             <p role="alert" className="error-panel">
-              Link konnte nicht verschickt werden: {error}
+              {s.forgot.failed(error)}
             </p>
           )}
-          <SubmitButton loading={loading} loadingLabel="Wird verschickt…">
-            Link anfordern
+          <SubmitButton loading={loading} loadingLabel={s.forgot.busy}>
+            {s.forgot.submit}
           </SubmitButton>
         </form>
       )}

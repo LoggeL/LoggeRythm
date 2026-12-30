@@ -5,7 +5,10 @@ import { createPortal } from "react-dom";
 import { usePlayerStore } from "@/store/player";
 import { useUiModalsStore } from "@/store/uiModals";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useStrings } from "@/hooks/useStrings";
 import { CloseIcon, MoonIcon } from "@/components/icons";
+import { sleepTimerStrings } from "@/components/player/sleepTimerStrings";
+import { formatDate } from "@/lib/i18n";
 
 export const SLEEP_TIMER_PRESETS = [15, 30, 45, 60] as const;
 
@@ -74,6 +77,7 @@ export interface SleepTimerStatus {
 
 /** Shared live sleep-timer snapshot for triggers, popovers, and consolidated audio controls. */
 export function useSleepTimerStatus(): SleepTimerStatus {
+  const strings = useStrings(sleepTimerStrings);
   const sleepAt = usePlayerStore((s) => s.sleepAt);
   const sleepAfterTrack = usePlayerStore((s) => s.sleepAfterTrack);
   const now = useSecondClock(sleepAt != null);
@@ -81,11 +85,11 @@ export function useSleepTimerStatus(): SleepTimerStatus {
   const armed = sleepAt != null || sleepAfterTrack;
   const countdown = sleepAt != null ? formatSleepRemaining(now > 0 ? sleepAt - now : 0) : null;
   const remaining = countdown ?? (sleepAfterTrack ? "1×" : null);
-  const statusLabel = countdown ?? (sleepAfterTrack ? "Titelende" : "Aus");
+  const statusLabel = countdown ?? (sleepAfterTrack ? strings.atTrackEnd : strings.off);
   const endsAt =
     sleepAt == null
       ? null
-      : new Date(sleepAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      : formatDate(sleepAt, { hour: "2-digit", minute: "2-digit" });
 
   return { sleepAt, sleepAfterTrack, armed, remaining, statusLabel, endsAt };
 }
@@ -101,6 +105,7 @@ export function SleepTimerTrigger({
   compact?: boolean;
   className?: string;
 }) {
+  const strings = useStrings(sleepTimerStrings);
   const { sleepAt, armed, remaining } = useSleepTimerStatus();
   const open = useUiModalsStore((s) => s.sleepTimerOpen);
   const setOpen = useUiModalsStore((s) => s.setSleepTimerOpen);
@@ -108,9 +113,9 @@ export function SleepTimerTrigger({
 
   const label = armed
     ? sleepAt != null
-      ? `Sleep-Timer aktiv (${remaining})`
-      : "Sleep-Timer aktiv (Ende des Titels)"
-    : "Sleep-Timer";
+      ? strings.activeFor(remaining)
+      : strings.activeUntilTrackEnd
+    : strings.title;
 
   return (
     <button
@@ -142,7 +147,8 @@ export function SleepTimerTrigger({
 
 /** Inline Sleep-Timer section embedded inside the consolidated audio popover. */
 export function SleepTimerSection() {
-  const { sleepAt, sleepAfterTrack, armed, statusLabel, endsAt } = useSleepTimerStatus();
+  const strings = useStrings(sleepTimerStrings);
+  const { sleepAfterTrack, armed, statusLabel, endsAt } = useSleepTimerStatus();
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
   const setSleepAfterTrack = usePlayerStore((s) => s.setSleepAfterTrack);
 
@@ -156,7 +162,7 @@ export function SleepTimerSection() {
             className={armed ? "shrink-0 text-accent" : "shrink-0 text-muted"}
             aria-hidden="true"
           />
-          Sleep-Timer
+          {strings.title}
         </span>
         <div className="flex items-center gap-2">
           <span
@@ -172,7 +178,7 @@ export function SleepTimerSection() {
               onClick={() => setSleepTimer(null)}
               className="action-secondary min-h-7 px-2 text-[11px]"
             >
-              Stoppen
+              {strings.stop}
             </button>
           )}
         </div>
@@ -180,11 +186,11 @@ export function SleepTimerSection() {
 
       {armed && (
         <p className="font-mono text-[10.5px] text-muted">
-          {sleepAt != null ? `Blendet um ${endsAt} Uhr sanft aus` : "Pause nach dem aktuellen Titel"}
+          {endsAt != null ? strings.fadesOutAt(endsAt) : strings.pausesAfterTrack}
         </p>
       )}
 
-      <div className="grid grid-cols-4 gap-1" role="group" aria-label="Sleep-Timer Dauer wählen">
+      <div className="grid grid-cols-4 gap-1" role="group" aria-label={strings.chooseTimer}>
         {SLEEP_TIMER_PRESETS.map((minutes) => (
           <button
             key={minutes}
@@ -192,7 +198,7 @@ export function SleepTimerSection() {
             onClick={() => setSleepTimer(minutes)}
             className="filter-chip min-h-8 justify-center px-1 font-mono text-[11px] tabular-nums"
           >
-            {minutes} min
+            {strings.minutesShort(minutes)}
           </button>
         ))}
         <button
@@ -201,7 +207,7 @@ export function SleepTimerSection() {
           onClick={() => setSleepAfterTrack(true)}
           className="filter-chip col-span-4 min-h-8 justify-center px-2 text-xs"
         >
-          Ende des aktuellen Titels
+          {strings.endOfTrack}
         </button>
       </div>
     </div>
@@ -224,6 +230,7 @@ function SleepTimerPopover({
   anchorElement: HTMLElement | null;
   onClose: () => void;
 }) {
+  const strings = useStrings(sleepTimerStrings);
   const { sleepAt, sleepAfterTrack, armed, statusLabel, endsAt } = useSleepTimerStatus();
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
   const setSleepAfterTrack = usePlayerStore((s) => s.setSleepAfterTrack);
@@ -276,19 +283,19 @@ function SleepTimerPopover({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Sleep-Timer"
+        aria-label={strings.title}
         className="pop-in fixed inset-x-0 bottom-0 z-[130] flex flex-col gap-3 rounded-t-[var(--radius-panel)] border border-hairline bg-panel p-4 shadow-[0_24px_60px_rgb(0_0_0/0.65)] sm:inset-auto sm:w-80 sm:rounded-[var(--radius-panel)]"
       >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-base font-extrabold tracking-tight text-foreground">Sleep-Timer</h2>
+            <h2 className="font-display text-base font-extrabold tracking-tight text-foreground">{strings.title}</h2>
             {(sleepAt != null || sleepAfterTrack) && (
               <p className="label-mono mt-0.5 text-[10px]">
-                {sleepAt != null ? `Blendet um ${endsAt} Uhr sanft aus` : "Pause nach dem aktuellen Titel"}
+                {endsAt != null ? strings.fadesOutAt(endsAt) : strings.pausesAfterTrack}
               </p>
             )}
           </div>
-          <button data-dialog-autofocus type="button" onClick={onClose} aria-label="Sleep-Timer schließen" className="action-icon h-9 w-9">
+          <button data-dialog-autofocus type="button" onClick={onClose} aria-label={strings.close} className="action-icon h-9 w-9">
             <CloseIcon width={18} height={18} />
           </button>
         </div>
@@ -303,12 +310,12 @@ function SleepTimerPopover({
               onClick={() => setSleepTimer(null)}
               className="action-secondary min-h-8 px-3 text-xs"
             >
-              Stoppen
+              {strings.stop}
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Dauer wählen">
+        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={strings.chooseDuration}>
           {SLEEP_TIMER_PRESETS.map((minutes) => (
             <button
               key={minutes}
@@ -319,7 +326,7 @@ function SleepTimerPopover({
               }}
               className="filter-chip min-h-10 justify-center"
             >
-              {minutes} Minuten
+              {strings.minutes(minutes)}
             </button>
           ))}
           <button
@@ -331,7 +338,7 @@ function SleepTimerPopover({
             }}
             className="filter-chip col-span-2 min-h-10 justify-center"
           >
-            Ende des aktuellen Titels
+            {strings.endOfTrack}
           </button>
         </div>
       </div>

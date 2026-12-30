@@ -1,0 +1,91 @@
+import { defineStrings, formatNumber } from "@/lib/i18n";
+
+/** Track rows, their menu, the like button and the placeholder rows. */
+export const trackStrings = defineStrings({
+  de: {
+    columns: { title: "Titel", album: "Album", duration: "Dauer" },
+    loading: "Titel werden geladen",
+    playTrack: (title: string) => `Abspielen: ${title}`,
+    pauseTrack: (title: string) => `Pausieren: ${title}`,
+    plays: (plays: number, listeners: number) =>
+      `${formatNumber(plays)} Wiedergaben · ${formatNumber(listeners)} Hörer (Last.fm)`,
+    popularity: (percent: number) => `Popularität ${percent} %`,
+
+    like: { label: "Gefällt mir", add: "Liken", remove: "Like entfernen" },
+
+    menu: {
+      moreOptions: "Weitere Optionen",
+      moreOptionsFor: (title: string) => `Weitere Optionen für ${title}`,
+      moveUp: "Nach oben verschieben",
+      moveDown: "Nach unten verschieben",
+      playNext: "Als Nächstes spielen",
+      playNextInParty: "Als Nächstes in Jam",
+      playsNext: "Wird als Nächstes gespielt.",
+      playsNextInParty: "Wird als Nächstes in der Jam gespielt.",
+      addToQueue: "Zur Warteschlange",
+      addToPartyQueue: "Zur Jam-Warteschlange",
+      addedToQueue: "Zur Warteschlange hinzugefügt.",
+      addedToPartyQueue: "Zur Jam-Warteschlange hinzugefügt.",
+      toSongRadio: "Zum Song-Radio",
+      download: "Als MP3 herunterladen",
+      addToPlaylist: "Zu Playlist hinzufügen…",
+      removeFromPlaylist: "Aus Playlist entfernen",
+      toAlbum: "Zum Album",
+      toArtist: "Zum Künstler",
+      karaoke: {
+        preparing: (percent: number) => `Karaoke wird vorbereitet (${percent} %)`,
+        queuedAt: (position: number) => `Karaoke-Warteschlange (Platz ${position})`,
+        queued: "In der Karaoke-Warteschlange",
+        sing: "Im Karaoke singen",
+        addToQueue: "Zur Karaoke-Warteschlange",
+        addedToQueue: (title: string) => `„${title}“ zur Karaoke-Warteschlange hinzugefügt.`,
+        prepare: "Für Karaoke vorbereiten",
+        readyAndQueued: (title: string) => `„${title}“ ist für Karaoke bereit und eingereiht.`,
+        isPreparing: (title: string) => `„${title}“ wird für Karaoke vorbereitet…`,
+      },
+    },
+  },
+  en: {
+    columns: { title: "Title", album: "Album", duration: "Duration" },
+    loading: "Loading tracks",
+    playTrack: (title) => `Play: ${title}`,
+    pauseTrack: (title) => `Pause: ${title}`,
+    plays: (plays, listeners) =>
+      `${formatNumber(plays)} ${plays === 1 ? "play" : "plays"} · ${formatNumber(listeners)} ${listeners === 1 ? "listener" : "listeners"} (Last.fm)`,
+    popularity: (percent) => `Popularity ${percent}%`,
+
+    like: { label: "Like", add: "Like", remove: "Unlike" },
+
+    menu: {
+      moreOptions: "More options",
+      moreOptionsFor: (title) => `More options for ${title}`,
+      moveUp: "Move up",
+      moveDown: "Move down",
+      playNext: "Play next",
+      playNextInParty: "Play next in Jam",
+      playsNext: "Plays next.",
+      playsNextInParty: "Plays next in the Jam.",
+      addToQueue: "Add to queue",
+      addToPartyQueue: "Add to Jam queue",
+      addedToQueue: "Added to the queue.",
+      addedToPartyQueue: "Added to the Jam queue.",
+      toSongRadio: "Go to song radio",
+      download: "Download as MP3",
+      addToPlaylist: "Add to playlist…",
+      removeFromPlaylist: "Remove from playlist",
+      toAlbum: "Go to album",
+      toArtist: "Go to artist",
+      karaoke: {
+        preparing: (percent) => `Preparing karaoke (${percent}%)`,
+        queuedAt: (position) => `Karaoke queue (position ${position})`,
+        queued: "In the karaoke queue",
+        sing: "Sing in karaoke",
+        addToQueue: "Add to karaoke queue",
+        addedToQueue: (title) => `Added “${title}” to the karaoke queue.`,
+        prepare: "Prepare for karaoke",
+        readyAndQueued: (title) => `“${title}” is ready for karaoke and in the queue.`,
+        isPreparing: (title) => `Preparing “${title}” for karaoke…`,
+      },
+    },
+  },
+});

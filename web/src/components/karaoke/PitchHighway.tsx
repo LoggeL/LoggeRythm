@@ -2,7 +2,8 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import type { KaraokePitchData } from "@/types";
-import { PitchCoach, type PitchCue } from "@/lib/karaoke/pitchCoach";
+import { useStrings } from "@/hooks/useStrings";
+import { PitchCoach } from "@/lib/karaoke/pitchCoach";
 import {
   createOctaveDisplayState,
   midiToNoteName,
@@ -12,6 +13,7 @@ import {
   type OctaveDisplayState,
   type PitchComparison,
 } from "@/lib/karaoke/scoring";
+import { pitchHighwayStrings } from "./pitchHighwayStrings";
 import styles from "./karaoke.module.css";
 import coachStyles from "./PitchHighway.module.css";
 
@@ -84,16 +86,6 @@ const CALLOUT_POOL_SIZE = 10;
 const COUNTDOWN_MIN_GAP_SEC = 2.5;
 const COUNTDOWN_WINDOW_SEC = 3.0;
 
-const CUES: Record<PitchCue, string> = {
-  idle: "",
-  center: "Getroffen",
-  hold: "Ton halten",
-  higher: "↑ Höher",
-  lower: "↓ Tiefer",
-  rhythm: "Rhythmus",
-  inTime: "Im Takt",
-};
-
 function updateLabel(node: HTMLSpanElement | null, label: string) {
   if (node && node.textContent !== label) node.textContent = label;
 }
@@ -126,6 +118,7 @@ function drawRoundedRect(
  */
 const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>(
   function PitchHighway({ pitch }, ref) {
+    const s = useStrings(pitchHighwayStrings);
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const pitchRef = useRef(pitch);
@@ -375,15 +368,15 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           let targetLabel: string;
           if (target) {
             const noteName = rapFlagsRef.current[targetIndex] ? "Rap" : midiToNoteName(target.midi);
-            targetLabel = waiting ? `Einsatz · ${noteName}` : `Ziel · ${noteName}`;
+            targetLabel = waiting ? pitchHighwayStrings.upcoming(noteName) : pitchHighwayStrings.target(noteName);
           } else if (targetIndex === -1) {
-            targetLabel = notes.length ? "Keine weiteren Noten" : "Keine Zielnoten";
+            targetLabel = notes.length ? pitchHighwayStrings.noMoreNotes : pitchHighwayStrings.noNotes;
           } else {
-            throw new RangeError(`Die Karaoke-Zielnote ${targetIndex} fehlt in der Tonhöhenspur.`);
+            throw new RangeError(`Karaoke target note ${targetIndex} is missing from the pitch data.`);
           }
           updateLabel(targetRef.current, targetLabel);
-          updateLabel(cueRef.current, CUES[coach.cue]);
-          updateLabel(detailRef.current, waiting ? `in ${Math.ceil(target.start - t)} s` : coach.distance);
+          updateLabel(cueRef.current, pitchHighwayStrings.cues[coach.cue]);
+          updateLabel(detailRef.current, waiting ? pitchHighwayStrings.startsIn(Math.ceil(target.start - t)) : coach.distance);
           if (cueRef.current && cueRef.current.dataset.cue !== coach.cue) {
             cueRef.current.dataset.cue = coach.cue;
           }
@@ -426,11 +419,11 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 : height * 0.38;
 
             if (frame.goldenHits > progress.goldenHits) {
-              spawnCallout("★ GOLD-NOTE!", playheadX + 10, calloutY, "#ffd166", true, 1.15);
+              spawnCallout(pitchHighwayStrings.goldenHit, playheadX + 10, calloutY, "#ffd166", true, 1.15);
               spawnParticleBurst(playheadX, calloutY + 14, 14, true);
             } else if (frame.multiplier > progress.multiplier && frame.multiplier >= 2) {
               spawnCallout(
-                `×${frame.multiplier} COMBO`,
+                pitchHighwayStrings.combo(frame.multiplier),
                 playheadX + 10,
                 calloutY,
                 SIGNAL,
@@ -445,14 +438,14 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               const completedRap = completedIdx >= 0 && rapFlagsRef.current[completedIdx] === true;
               if (completedRap) {
                 if (completedCov >= 0.85) {
-                  spawnCallout("FLOW!", playheadX + 8, calloutY, "#7dd3fc", false, 0.98);
+                  spawnCallout(pitchHighwayStrings.rapGreat, playheadX + 8, calloutY, "#7dd3fc", false, 0.98);
                 } else {
-                  spawnCallout("TIMING!", playheadX + 8, calloutY, "#6fe0a8", false, 0.92);
+                  spawnCallout(pitchHighwayStrings.rapGood, playheadX + 8, calloutY, "#6fe0a8", false, 0.92);
                 }
               } else if (completedCov >= 0.85) {
-                spawnCallout("PERFEKT!", playheadX + 8, calloutY, SIGNAL, false, 1.0);
+                spawnCallout(pitchHighwayStrings.great, playheadX + 8, calloutY, SIGNAL, false, 1.0);
               } else {
-                spawnCallout("STARK!", playheadX + 8, calloutY, "#6fe0a8", false, 0.94);
+                spawnCallout(pitchHighwayStrings.good, playheadX + 8, calloutY, "#6fe0a8", false, 0.94);
               }
             }
           }
@@ -827,7 +820,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 // Subtle label underneath
                 ctx.fillStyle = "rgba(244, 240, 230, 0.72)";
                 ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-                ctx.fillText("EINSATZ", cx, cy + 25);
+                ctx.fillText(pitchHighwayStrings.countIn, cx, cy + 25);
                 ctx.restore();
               }
             }
@@ -1006,9 +999,9 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
     );
 
     return (
-      <div className={`${styles.highwayCard} ${coachStyles.card}`} role="group" aria-label="Tonhöhenspur">
+      <div className={`${styles.highwayCard} ${coachStyles.card}`} role="group" aria-label={s.label}>
         <div className={coachStyles.header}>
-          <div className={coachStyles.readout} role="group" aria-label="Gesangshilfe">
+          <div className={coachStyles.readout} role="group" aria-label={s.guidance}>
             <span className={coachStyles.target} ref={targetRef} />
             <span className={coachStyles.cue} ref={cueRef} />
             <span className={coachStyles.detail} ref={detailRef} />
@@ -1016,17 +1009,17 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           <div className={`${styles.highwayLegend} ${coachStyles.legend}`} aria-hidden="true">
             <span>
               <span className={styles.legendDot} style={{ background: SIGNAL }} />
-              Treffer
+              {s.legendHit}
             </span>
             {hasRapNotes && (
               <span>
                 <span className={styles.legendDot} style={{ background: "#7dd3fc" }} />
-                Rap-Rhythmus
+                {s.legendRap}
               </span>
             )}
             <span>
               <span className={styles.legendDot} style={{ background: "#ffd166" }} />
-              Gold-Note ×2
+              {s.legendGolden}
             </span>
           </div>
         </div>

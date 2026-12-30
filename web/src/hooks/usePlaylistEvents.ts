@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { playlistMutationStrings } from "@/hooks/playlistMutationStrings";
 import { playlistEventsUrl } from "@/lib/api";
 import { toast } from "@/store/toast";
 import type { PlaylistSseEvent } from "@/types";
@@ -16,22 +17,22 @@ export function parsePlaylistSseEvent(raw: string): PlaylistSseEvent {
     parsed = JSON.parse(raw);
   } catch (cause) {
     throw new Error(
-      `Ungültiges JSON im Playlist-Live-Update: ${cause instanceof Error ? cause.message : String(cause)}`,
+      playlistMutationStrings.live.invalidJson(cause instanceof Error ? cause.message : String(cause)),
       { cause },
     );
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Playlist-Live-Update: Ein Objekt wurde erwartet.");
+    throw new Error(playlistMutationStrings.live.notObject);
   }
   const obj = parsed as Record<string, unknown>;
   if (typeof obj.event !== "string" || !VALID_EVENTS.has(obj.event)) {
-    throw new Error(`Playlist-Live-Update: Unbekannter Event-Typ ${JSON.stringify(obj.event)}.`);
+    throw new Error(playlistMutationStrings.live.unknownEvent(JSON.stringify(obj.event)));
   }
   if (typeof obj.revision !== "number" || !Number.isInteger(obj.revision) || obj.revision < 0) {
-    throw new Error(`Playlist-Live-Update: Ungültige Revision ${JSON.stringify(obj.revision)}.`);
+    throw new Error(playlistMutationStrings.live.invalidRevision(JSON.stringify(obj.revision)));
   }
   if (typeof obj.playlist_id !== "number" || !Number.isInteger(obj.playlist_id)) {
-    throw new Error(`Playlist-Live-Update: Ungültige playlist_id ${JSON.stringify(obj.playlist_id)}.`);
+    throw new Error(playlistMutationStrings.live.invalidPlaylistId(JSON.stringify(obj.playlist_id)));
   }
   return {
     playlist_id: obj.playlist_id,
@@ -95,8 +96,8 @@ export function usePlaylistEvents(
         void qc.invalidateQueries({ queryKey: ["playlists"] });
         toast.info(
           outcome === "deleted"
-            ? "Diese Playlist wurde gelöscht."
-            : "Dein Zugriff auf diese Playlist wurde beendet.",
+            ? playlistMutationStrings.live.deleted
+            : playlistMutationStrings.live.revoked,
         );
         return;
       }
@@ -110,7 +111,7 @@ export function usePlaylistEvents(
     es.onerror = () => {
       if (closedByTerminalEvent) return;
       if (es.readyState === EventSource.CLOSED) {
-        toast.error("Live-Verbindung für Playlist-Änderungen wurde beendet.");
+        toast.error(playlistMutationStrings.live.closed);
       }
     };
 

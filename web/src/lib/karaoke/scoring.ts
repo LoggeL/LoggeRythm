@@ -6,6 +6,7 @@
  */
 
 import type { KaraokePitchNote } from "@/types";
+import { singingStrings } from "./singingStrings";
 
 export const PERFECT_SEMITONE_TOLERANCE = 0.65;
 export const GOOD_SEMITONE_TOLERANCE = 1.15;
@@ -94,7 +95,7 @@ export function midiToHz(midi: number): number {
 
 export function hzToMidi(hz: number): number {
   if (!Number.isFinite(hz) || hz <= 0) {
-    throw new RangeError(`Frequenz muss positiv sein; erhalten: ${hz}`);
+    throw new RangeError(`The frequency must be positive; got ${hz}`);
   }
   return 69 + 12 * Math.log2(hz / 440);
 }
@@ -518,7 +519,7 @@ export class KaraokeScorer {
   /** Seconds actually evaluated, including misses but excluding skipped or unplayed sections. */
   getNoteCreditedDuration(index: number): number {
     if (!Number.isInteger(index) || index < 0 || index >= this.notes.length) {
-      throw new RangeError(`Ungültiger Notenindex für die Karaoke-Auswertung: ${index}`);
+      throw new RangeError(singingStrings.invalidNoteIndex(index));
     }
     return this.noteCreditedDuration[index];
   }

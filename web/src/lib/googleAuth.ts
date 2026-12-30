@@ -1,4 +1,5 @@
 import { sanitizeNextPath } from "./authRedirect";
+import { signInStrings } from "./signInStrings";
 
 export type GoogleAuthOrigin = "/login" | "/register";
 
@@ -24,49 +25,20 @@ export function buildGoogleAuthStartHref({
   return `/api/auth/google/start?${params.toString()}`;
 }
 
-const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
-  access_denied: "Die Google-Anmeldung wurde abgebrochen.",
-  invalid_state: "Die Google-Anmeldesitzung ist abgelaufen oder ungültig. Bitte versuche es erneut.",
-  invalid_invite: "Der Einladungscode ist ungültig oder wurde bereits verwendet.",
-  google_email_unverified: "Die E-Mail-Adresse deines Google-Kontos ist nicht verifiziert.",
-  google_account_conflict: "Diese E-Mail-Adresse ist bereits mit einem anderen Google-Konto verknüpft.",
-  google_exchange_failed: "Der Anmeldecode konnte bei Google nicht eingelöst werden. Bitte versuche es erneut.",
-  google_invalid_token: "Die Antwort von Google konnte nicht verifiziert werden. Bitte versuche es erneut.",
-  google_auth_failed: "Google konnte die Anmeldung nicht abschließen.",
-  not_configured: "Die Google-Anmeldung ist auf diesem Server nicht eingerichtet.",
-  google_link_required:
-    "Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich mit Passwort oder Passkey an und verknüpfe Google danach in deinem Profil.",
-  google_account_in_use: "Dieses Google-Konto ist schon mit einem anderen Konto verknüpft.",
-  google_already_linked: "Dein Konto ist schon mit einem anderen Google-Konto verknüpft.",
-};
-
 export function googleOAuthErrorMessage(code: string | null | undefined): string | null {
   const trimmed = code?.trim();
   if (!trimmed) return null;
-  return GOOGLE_ERROR_MESSAGES[trimmed] ?? `Google-Anmeldung fehlgeschlagen (${trimmed}).`;
+  return signInStrings.errors[trimmed] ?? signInStrings.signInFailed(trimmed);
 }
 
 /** Full-page navigation target that links Google to the signed-in account. */
 export const GOOGLE_LINK_START_HREF = "/api/auth/google/link/start";
 
-/** Wording for codes whose sign-in message does not fit the profile link flow. */
-const GOOGLE_LINK_ERROR_MESSAGES: Record<string, string> = {
-  access_denied: "Die Verknüpfung mit Google wurde abgebrochen.",
-  invalid_state:
-    "Die Google-Verknüpfung ist abgelaufen oder gehört zu einer anderen Sitzung. Bitte versuche es erneut.",
-  google_exchange_failed: "Die Antwort von Google konnte nicht eingelöst werden. Bitte versuche es erneut.",
-  google_auth_failed: "Google konnte die Verknüpfung nicht abschließen.",
-  not_configured: "Google ist auf diesem Server nicht eingerichtet.",
-};
-
 export function googleLinkErrorMessage(code: string): string {
   const trimmed = code.trim();
-  if (!trimmed) throw new Error("googleLinkErrorMessage braucht einen Fehlercode.");
-  return (
-    GOOGLE_LINK_ERROR_MESSAGES[trimmed] ??
-    GOOGLE_ERROR_MESSAGES[trimmed] ??
-    `Google-Verknüpfung fehlgeschlagen (${trimmed}).`
-  );
+  if (!trimmed) throw new Error("googleLinkErrorMessage needs an error code.");
+  // `linkErrors` rewords the codes whose sign-in message does not fit the profile link flow.
+  return signInStrings.linkErrors[trimmed] ?? signInStrings.errors[trimmed] ?? signInStrings.linkFailed(trimmed);
 }
 
 export type GoogleLinkReturn = { ok: true; message: string } | { ok: false; message: string };
@@ -87,16 +59,14 @@ export function readGoogleLinkReturn(params: Pick<URLSearchParams, "get" | "has"
     const code = params.get("oauth_error")?.trim();
     return {
       ok: false,
-      message: code
-        ? googleLinkErrorMessage(code)
-        : "Google-Verknüpfung fehlgeschlagen: Der Server hat keinen Fehlercode genannt.",
+      message: code ? googleLinkErrorMessage(code) : signInStrings.linkFailedWithoutCode,
     };
   }
   const linked = params.get("google_linked");
   if (linked !== "1") {
-    return { ok: false, message: `Unerwartete Antwort nach der Google-Verknüpfung (google_linked=${linked}).` };
+    return { ok: false, message: signInStrings.linkUnexpected(linked) };
   }
-  return { ok: true, message: "Google-Konto verknüpft. Du kannst dich jetzt auch mit Google anmelden." };
+  return { ok: true, message: signInStrings.linked };
 }
 
 /**

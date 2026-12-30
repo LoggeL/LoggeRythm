@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api } from "@/lib/api";
+import { offlineStrings } from "@/lib/offlineStrings";
 import { toast } from "@/store/toast";
 import { userMessage } from "@/lib/userMessage";
 
@@ -73,7 +74,7 @@ export const useDownloadedTracks = create<DownloadedState>((set) => ({
         }
         set({ ids, loaded: true });
       } catch (cause) {
-        const error = new Error(`Offline-Cache konnte nicht gelesen werden: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+        const error = new Error(offlineStrings.marker.deviceFailed(cause instanceof Error ? cause.message : String(cause)), { cause });
         set({ error });
         throw error;
       }
@@ -89,11 +90,11 @@ export const useDownloadedTracks = create<DownloadedState>((set) => ({
       try {
         const { ids } = await api.cachedTracks();
         if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || id.trim() === "")) {
-          throw new Error("API /cached-tracks: Eine Liste gültiger Titel-IDs wurde erwartet.");
+          throw new Error(offlineStrings.marker.serverInvalid);
         }
         set({ serverIds: new Set(ids.map(String)), serverLoaded: true });
       } catch (cause) {
-        const serverError = new Error(`Server-Cache konnte nicht geladen werden: ${userMessage(cause)}`, { cause });
+        const serverError = new Error(offlineStrings.marker.serverFailed(userMessage(cause)), { cause });
         set({ serverError });
         throw serverError;
       }

@@ -9,15 +9,17 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
+import { useLocale, useStrings } from "@/hooks/useStrings";
 import type { ExhibitId, HallId } from "@/lib/exhibition/contract";
 import { rgba } from "@/lib/exhibition/color";
-import { exhibitNo } from "@/lib/exhibition/format";
+import { exhibitNo, serverText } from "@/lib/exhibition/format";
 import type { Scene } from "@/lib/exhibition/scene";
 import { EXHIBIT_PLAIN, EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
 import { displayNumber, EASE_CSS, MOTION, SHOWN_HALLS, SHOWN_ORDER, type ShownId } from "@/lib/exhibition/timeline";
 import { storyPosterUrl, useStoryThumbnails, type ThumbState } from "./thumbnails";
 import { errorMessage } from "./share";
 import { usePrefersReducedMotion } from "./useExhibition";
+import { wrappedStrings } from "./wrappedStrings";
 
 export interface RundgangProps {
   scene: Scene;
@@ -49,9 +51,10 @@ function groups(): Group[] {
 const GROUPS = groups();
 
 export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: RundgangProps) {
+  const s = useStrings(wrappedStrings);
   const { data } = scene;
   const colors = data.palette.walls[data.palette.default_wall];
-  const available = SHOWN_ORDER.filter((id) => data.exhibits.some((s) => s.id === id && s.available));
+  const available = SHOWN_ORDER.filter((id) => data.exhibits.some((exhibit) => exhibit.id === id && exhibit.available));
   const thumbs = useStoryThumbnails(scene, available, THUMB_W * 2);
   const [zoom, setZoom] = useState<{ id: ExhibitId; from: DOMRect } | null>(null);
   const tileRefs = useRef(new Map<ExhibitId, HTMLButtonElement>());
@@ -92,7 +95,7 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
 
   const openZoom = (id: ExhibitId) => {
     const el = tileRefs.current.get(id);
-    if (!el) throw new Error(`Hörjahr: Rundgang-Kachel ${id} fehlt.`);
+    if (!el) throw new Error(`Exhibition: the tile of ${id} is missing.`);
     setCurrent(id);
     setZoom({ id, from: el.getBoundingClientRect() });
   };
@@ -104,7 +107,7 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
   }, [zoom]);
 
   return (
-    <section aria-label="Rundgang" className="relative overflow-hidden rounded-[var(--radius-panel)]" style={{ background: colors.bg }}>
+    <section aria-label={s.tour} className="relative overflow-hidden rounded-[var(--radius-panel)]" style={{ background: colors.bg }}>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
@@ -112,7 +115,7 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
       />
       <div
         role="list"
-        aria-label="Bilder"
+        aria-label={s.pictures}
         onKeyDown={onKeyDown}
         className="relative flex flex-col gap-10 px-5 py-10 md:snap-x md:snap-mandatory md:flex-row md:items-end md:gap-0 md:overflow-x-auto md:px-[max(2rem,calc(50vw-170px))] md:pb-14 md:pt-16 [scrollbar-width:thin]"
       >
@@ -148,7 +151,7 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
         ))}
       </div>
       <p className="relative px-5 pb-6 font-mono text-[10px] uppercase tracking-[0.16em] md:text-center" style={{ color: rgba(colors.muted, 0.9) }}>
-        ← → durch alle Bilder · Enter nimmt ein Bild von der Wand
+        {s.tourKeys}
       </p>
       {zoom && <ZoomView scene={scene} id={zoom.id} from={zoom.from} onClose={closeZoom} onEnter={onEnter} onPrint={onPrint} />}
     </section>
@@ -172,10 +175,11 @@ function Tile({
   onOpen: () => void;
   refCb: (el: HTMLButtonElement | null) => void;
 }) {
+  const s = useStrings(wrappedStrings);
   const { data } = scene;
   const colors = data.palette.walls[data.palette.default_wall];
-  const state = data.exhibits.find((s) => s.id === id);
-  if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Antwort.`);
+  const state = data.exhibits.find((exhibit) => exhibit.id === id);
+  if (!state) throw new Error(`Exhibition: exhibit ${id} is missing in the response.`);
   const number = exhibitNo(displayNumber(id));
   const title = `${EXHIBIT_PLAIN[id]} (${EXHIBIT_TITLES[id]})`;
   const label = (
@@ -196,15 +200,15 @@ function Tile({
           type="button"
           tabIndex={current ? 0 : -1}
           aria-disabled="true"
-          aria-label={`Bild ${number}, ${title}: ${t("chrome.restoration", { detail: state.detail_de ?? "" })}`}
+          aria-label={s.missingTile(number, title, t("chrome.restoration", { detail: serverText(state, "detail") ?? "" }))}
           className="relative mx-auto flex flex-col items-center justify-center gap-3 border border-dashed p-6 text-center outline-none focus-visible:ring-2 md:mx-0"
           style={{ width: THUMB_W, height: THUMB_H, borderColor: rgba(colors.muted, 0.45), background: rgba(colors.ink, 0.015), ["--tw-ring-color" as string]: colors.ink }}
         >
           <span className="font-mono text-[11px] uppercase tracking-[0.2em]" style={{ color: colors.ink }}>
-            Fehlt dieses Jahr
+            {s.missingThisYear}
           </span>
           <span className="text-xs leading-relaxed" style={{ color: colors.muted }}>
-            {state.detail_de}
+            {serverText(state, "detail")}
           </span>
         </button>
         <div className="mx-auto w-[270px] md:mx-0">{label}</div>
@@ -219,7 +223,7 @@ function Tile({
         type="button"
         tabIndex={current ? 0 : -1}
         onClick={onOpen}
-        aria-label={`Bild ${number}, ${title} – von der Wand nehmen`}
+        aria-label={s.takeOffWall(number, title)}
         className="relative mx-auto block outline-none transition-transform duration-500 hover:-translate-y-1 focus-visible:-translate-y-1 md:mx-0"
         style={{ width: THUMB_W, height: THUMB_H, transitionTimingFunction: EASE_CSS.settle, visibility: zoomed ? "hidden" : undefined }}
       >
@@ -241,7 +245,7 @@ function Tile({
             <img src={thumb.url} alt="" width={THUMB_W} height={THUMB_H} className="h-full w-full" draggable={false} />
           ) : thumb && "error" in thumb ? (
             <span role="alert" className="flex h-full items-center p-4 text-left font-mono text-[10px] uppercase leading-relaxed" style={{ color: colors.ink, background: "#5a1d1d" }}>
-              Poster nicht darstellbar: {thumb.error}
+              {s.posterFailed(thumb.error)}
             </span>
           ) : (
             <span className="skeleton block h-full w-full" />
@@ -268,6 +272,8 @@ function ZoomView({
   onEnter: (id: ExhibitId) => void;
   onPrint: (id: ExhibitId) => void;
 }) {
+  const s = useStrings(wrappedStrings);
+  const locale = useLocale();
   const { data } = scene;
   const colors = data.palette.walls[data.palette.default_wall];
   const posterRef = useRef<HTMLDivElement>(null);
@@ -292,7 +298,7 @@ function ZoomView({
     return () => {
       cancelled = true;
     };
-  }, [scene, id]);
+  }, [scene, id, locale]);
 
   const reduced = usePrefersReducedMotion();
 
@@ -303,13 +309,13 @@ function ZoomView({
     const to = el.getBoundingClientRect();
     const dx = from.left + from.width / 2 - (to.left + to.width / 2);
     const dy = from.top + from.height / 2 - (to.top + to.height / 2);
-    const s = from.width / to.width;
+    const ratio = from.width / to.width;
     const duration = reduced ? MOTION.reducedCrossfadeMs : MOTION.settleMs;
     const anims = [
       el.animate(
         reduced
           ? [{ opacity: 0 }, { opacity: 1 }]
-          : [{ transform: `translate(${dx}px, ${dy}px) scale(${s})` }, { transform: "none" }],
+          : [{ transform: `translate(${dx}px, ${dy}px) scale(${ratio})` }, { transform: "none" }],
         { duration, easing: EASE_CSS.settle, fill: "both" },
       ),
       backdropRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: duration * 0.7, easing: EASE_CSS.settle, fill: "both" }),
@@ -335,10 +341,10 @@ function ZoomView({
     const to = el.getBoundingClientRect();
     const dx = from.left + from.width / 2 - (to.left + to.width / 2);
     const dy = from.top + from.height / 2 - (to.top + to.height / 2);
-    const s = from.width / to.width;
+    const ratio = from.width / to.width;
     backdropRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, easing: EASE_CSS.dissolve, fill: "forwards" });
     actionsRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });
-    el.animate([{ transform: "none" }, { transform: `translate(${dx}px, ${dy}px) scale(${s})` }], {
+    el.animate([{ transform: "none" }, { transform: `translate(${dx}px, ${dy}px) scale(${ratio})` }], {
       duration: 600,
       easing: EASE_CSS.settle,
       fill: "forwards",
@@ -357,11 +363,11 @@ function ZoomView({
   }, [close]);
 
   const src = large && "url" in large ? large.url : thumb && "url" in thumb ? thumb.url : null;
-  const state = data.exhibits.find((s) => s.id === id);
-  if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Antwort.`);
+  const state = data.exhibits.find((exhibit) => exhibit.id === id);
+  if (!state) throw new Error(`Exhibition: exhibit ${id} is missing in the response.`);
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={`Bild ${exhibitNo(displayNumber(id))}, ${EXHIBIT_TITLES[id]}`} className="fixed inset-0 z-[110] flex flex-col items-center justify-center gap-5 p-4 sm:p-8">
+    <div role="dialog" aria-modal="true" aria-label={s.picture(exhibitNo(displayNumber(id)), EXHIBIT_TITLES[id])} className="fixed inset-0 z-[110] flex flex-col items-center justify-center gap-5 p-4 sm:p-8">
       <div ref={backdropRef} className="absolute inset-0" style={{ background: rgba(colors.bg, 0.94) }} onClick={close} />
       <div
         ref={posterRef}
@@ -370,13 +376,13 @@ function ZoomView({
       >
         {src ? (
           // eslint-disable-next-line @next/next/no-img-element -- generated object URL
-          <img src={src} alt={`Poster: Bild ${exhibitNo(displayNumber(id))}, ${EXHIBIT_TITLES[id]}`} className="h-full w-full" draggable={false} />
+          <img src={src} alt={s.poster(exhibitNo(displayNumber(id)), EXHIBIT_TITLES[id])} className="h-full w-full" draggable={false} />
         ) : (
           <span className="skeleton block h-full w-full" />
         )}
         {large && "error" in large && (
           <p role="alert" className="absolute inset-x-0 bottom-0 bg-[#5a1d1d] p-2 font-mono text-[10px] uppercase text-white">
-            Großes Poster nicht darstellbar: {large.error}
+            {s.largePosterFailed(large.error)}
           </p>
         )}
       </div>
@@ -388,7 +394,7 @@ function ZoomView({
           className="rounded-full px-5 py-2.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
           style={{ background: colors.ink, color: colors.bg }}
         >
-          Hier einsteigen
+          {s.startHere}
         </button>
         <button
           type="button"
@@ -396,12 +402,12 @@ function ZoomView({
           className="rounded-full border px-5 py-2.5 text-sm font-semibold outline-none focus-visible:ring-2"
           style={{ borderColor: rgba(colors.ink, 0.35), color: colors.ink }}
         >
-          Drucken
+          {s.print}
         </button>
         <button
           type="button"
           onClick={close}
-          aria-label="Zurück an die Wand"
+          aria-label={s.backToWall}
           className="grid h-10 w-10 place-items-center rounded-full border outline-none focus-visible:ring-2"
           style={{ borderColor: rgba(colors.ink, 0.2), color: colors.ink }}
         >

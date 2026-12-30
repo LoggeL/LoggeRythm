@@ -2,15 +2,17 @@
 
 import type { RefObject } from "react";
 import type { StemEngineState } from "@/lib/karaoke/stemEngine";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
 import { PauseIcon, PlayIcon, RefreshIcon, VolumeIcon } from "@/components/icons";
+import { stageStrings } from "./stageStrings";
 import styles from "./karaoke.module.css";
 
 const VOCAL_PRESETS = [
-  { label: "Ohne", title: "Nur die Begleitung hören", vocals: 0, instrumental: 1 },
-  { label: "Leise", title: "Originalgesang leise als Hilfe mitlaufen lassen", vocals: 0.25, instrumental: 1 },
-  { label: "Original", title: "Originalgesang in voller Lautstärke", vocals: 1, instrumental: 1 },
-  { label: "Nur Gesang", title: "Begleitung stummschalten", vocals: 1, instrumental: 0 },
+  { id: "none", vocals: 0, instrumental: 1 },
+  { id: "quiet", vocals: 0.25, instrumental: 1 },
+  { id: "original", vocals: 1, instrumental: 1 },
+  { id: "vocalsOnly", vocals: 1, instrumental: 0 },
 ] as const;
 
 /**
@@ -46,7 +48,8 @@ export default function StageConsole({
   onMix: (vocals: number, instrumental: number) => void;
   onVolumeChange: (volume: number) => void;
 }) {
-  const restartLabel = practicing ? "Abschnitt wiederholen" : "Song von vorn starten";
+  const s = useStrings(stageStrings).console;
+  const restartLabel = practicing ? s.repeatSection : s.restartSong;
   return (
     <div className={styles.console}>
       <div className={styles.timelineRow}>
@@ -65,7 +68,7 @@ export default function StageConsole({
             step={0.05}
             defaultValue={0}
             disabled={practicing}
-            aria-label="Karaoke-Position"
+            aria-label={s.position}
             onChange={(event) => onSeek(Number(event.target.value))}
             className={styles.scrubberInput}
           />
@@ -78,36 +81,36 @@ export default function StageConsole({
           <button
             type="button"
             onClick={onTogglePlay}
-            aria-label={playing ? "Karaoke pausieren" : "Karaoke abspielen"}
-            title={playing ? "Pause (Leertaste)" : "Abspielen (Leertaste)"}
+            aria-label={playing ? s.pause : s.play}
+            title={playing ? s.pauseTitle : s.playTitle}
             className={`play-fab ${styles.playBtn}`}
           >
             {playing ? <PauseIcon width={20} height={20} /> : <PlayIcon width={20} height={20} />}
           </button>
           <button type="button" onClick={onRestart} aria-label={restartLabel} title={restartLabel} className={styles.toolBtn}>
             <RefreshIcon width={15} height={15} />
-            <span>{practicing ? "Wiederholen" : "Von vorn"}</span>
+            <span>{practicing ? s.repeat : s.restart}</span>
           </button>
         </div>
 
         <div className={styles.presetBlock}>
           <span id="karaoke-vocals-label" className={styles.presetLabel}>
-            Gesang
+            {s.vocals}
           </span>
           <div className={styles.presetGroup} role="group" aria-labelledby="karaoke-vocals-label">
             {VOCAL_PRESETS.map((preset) => (
               <button
-                key={preset.label}
+                key={preset.id}
                 type="button"
                 disabled={mixLocked}
                 aria-pressed={
                   Math.abs(engine.vocalsGain - preset.vocals) < 0.03 && Math.abs(engine.instrumentalGain - preset.instrumental) < 0.05
                 }
                 onClick={() => onMix(preset.vocals, preset.instrumental)}
-                title={preset.title}
+                title={s.presets[preset.id].title}
                 className={styles.presetBtn}
               >
-                {preset.label}
+                {s.presets[preset.id].label}
               </button>
             ))}
           </div>
@@ -120,7 +123,7 @@ export default function StageConsole({
             min={0}
             max={1}
             step={0.01}
-            aria-label="Karaoke-Lautstärke"
+            aria-label={s.volume}
             value={engine.masterVolume}
             onChange={(event) => onVolumeChange(Number(event.target.value))}
           />

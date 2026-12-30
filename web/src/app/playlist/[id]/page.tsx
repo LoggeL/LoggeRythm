@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { usePlaylist, useRemoveFromPlaylist, useReorderPlaylist } from "@/hooks/useLibrary";
 import { usePlaylistEvents } from "@/hooks/usePlaylistEvents";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { localeTag, stringsFor } from "@/lib/i18n";
 import { usePlayerStore } from "@/store/player";
 import { playlistIdFromParam, playlistPath } from "@/lib/slugs";
 import { numericPlaylistId } from "@/lib/playlistFolders";
@@ -13,6 +15,7 @@ import {
   playlistHeroEyebrow,
   playlistMemberCount,
 } from "@/lib/playlistPermissions";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { userMessage } from "@/lib/userMessage";
 import Avatar from "@/components/Avatar";
 import EmptyState from "@/components/ui/EmptyState";
@@ -37,33 +40,29 @@ import PlaylistQuickAdd from "../_components/PlaylistQuickAdd";
 import PlaylistRecommendations from "../_components/PlaylistRecommendations";
 import SortableTracks from "../_components/SortableTracks";
 import { tracksSummary } from "../_components/collectionMeta";
+import { playlistPageStrings } from "../_components/playlistPageStrings";
 import { usePlaylistCoverUpload } from "../_components/usePlaylistSettings";
 
-const SORT_LABELS = {
-  custom: "Manuell",
-  title: "Titel A–Z",
-  artist: "Künstler A–Z",
-  duration: "Dauer",
-  contributor: "Mitglied",
-};
-type PlaylistSortKey = keyof typeof SORT_LABELS;
+const SORT_KEYS = ["custom", "title", "artist", "duration", "contributor"] as const;
+type PlaylistSortKey = (typeof SORT_KEYS)[number];
 
-function sortPlaylistTracks(tracks: Playlist["tracks"], sort: PlaylistSortKey): Playlist["tracks"] {
+function sortPlaylistTracks(tracks: Playlist["tracks"], sort: PlaylistSortKey, language: string): Playlist["tracks"] {
   if (sort === "custom") return tracks;
   const copy = [...tracks];
-  if (sort === "title") return copy.sort((a, b) => a.title.localeCompare(b.title, "de"));
-  if (sort === "artist") return copy.sort((a, b) => a.artist.localeCompare(b.artist, "de"));
+  if (sort === "title") return copy.sort((a, b) => a.title.localeCompare(b.title, language));
+  if (sort === "artist") return copy.sort((a, b) => a.artist.localeCompare(b.artist, language));
   if (sort === "duration") return copy.sort((a, b) => (a.duration_sec || 0) - (b.duration_sec || 0));
   return copy.sort((a, b) =>
-    (a.added_by?.display_name ?? "").localeCompare(b.added_by?.display_name ?? "", "de"),
+    (a.added_by?.display_name ?? "").localeCompare(b.added_by?.display_name ?? "", language),
   );
 }
 
 function AddedByNote({ addedBy }: { addedBy?: PlaylistCollaboratorUser | null }) {
+  const s = useStrings(playlistPageStrings);
   if (!addedBy) return <span className="text-subtle">–</span>;
-  const name = addedBy.display_name || `Nutzer #${addedBy.id}`;
+  const name = addedBy.display_name || playlistStrings.unnamedUser(addedBy.id);
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 align-middle" title={`Hinzugefügt von ${name}`}>
+    <span className="inline-flex max-w-full items-center gap-1.5 align-middle" title={s.addedBy(name)}>
       <Avatar src={addedBy.avatar_url} name={name} size={18} />
       <Link
         href={`/users/${addedBy.id}`}
@@ -76,18 +75,21 @@ function AddedByNote({ addedBy }: { addedBy?: PlaylistCollaboratorUser | null })
 }
 
 export default function PlaylistPage({ params }: { params: Promise<{ id: string }> }) {
+  const s = useStrings(playlistPageStrings);
   const { id: slug } = use(params);
   const id = playlistIdFromParam(slug);
   const playlist = usePlaylist(id);
 
   return (
-    <CollectionPageState pageTitle="Playlist" query={playlist} label="Die Playlist-Daten" missing="Playlist nicht gefunden">
+    <CollectionPageState pageTitle={s.playlist} query={playlist} label={s.dataLabel} missing={s.notFound}>
       {(data) => <PlaylistView id={id} slug={slug} playlist={data} />}
     </CollectionPageState>
   );
 }
 
 function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playlist: Playlist }) {
+  const s = useStrings(playlistPageStrings);
+  const locale = useLocale();
   const router = useRouter();
   const playQueue = usePlayerStore((state) => state.playQueue);
   const removeTrack = useRemoveFromPlaylist();
@@ -128,15 +130,19 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
           ),
         )
       : tracks;
-    return sortPlaylistTracks(filtered, sort);
-  }, [tracks, filterTerm, isFiltered, sort]);
+    return sortPlaylistTracks(filtered, sort, localeTag(locale));
+  }, [tracks, filterTerm, isFiltered, sort, locale]);
   // Avoid publishing a private search term in the queue context. The same
   // context is used by row play, shuffle, and the collection play/pause button.
-  const playbackContext = [
+  const contextIn = (strings: typeof playlistPageStrings) => [
     playlist.name,
-    ...(isFiltered ? [`${displayedTracks.length} Treffer`] : []),
-    ...(sort !== "custom" ? [SORT_LABELS[sort]] : []),
+    ...(isFiltered ? [strings.matches(displayedTracks.length)] : []),
+    ...(sort !== "custom" ? [strings.sort[sort]] : []),
   ].join(" · ");
+  // A queue started before a language change keeps its label; it still belongs to this list.
+  const otherContext = contextIn(stringsFor(playlistPageStrings, locale === "de" ? "en" : "de"));
+  const playsOtherContext = usePlayerStore((state) => state.queueContext === otherContext);
+  const playbackContext = playsOtherContext ? otherContext : contextIn(s);
   const reorderEnabled = canEditTracks && !isFiltered && sort === "custom";
   const existingTrackIds = useMemo(
     () => new Set(tracks.map((track) => String(track.id))),
@@ -151,7 +157,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
   }, [canonical, dialog, slug, router]);
 
   function pickCover() {
-    if (!coverInput.current) throw new Error("Die Cover-Auswahl ist nicht eingebunden.");
+    if (!coverInput.current) throw new Error("The cover picker is not mounted.");
     coverInput.current.click();
   }
 
@@ -193,7 +199,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
             {!isOwner && playlist.owner_name && (
               <>
                 <span>
-                  von{" "}
+                  {s.byBefore}
                   {playlist.owner_id ? (
                     <Link href={`/users/${playlist.owner_id}`}>
                       {playlist.owner_name}
@@ -209,7 +215,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
             )}
             <span aria-live="polite">
               {isFiltered
-                ? `${displayedTracks.length} von ${tracks.length} ${tracks.length === 1 ? "Titel" : "Titeln"}`
+                ? s.shownOf(displayedTracks.length, tracks.length)
                 : tracksSummary(tracks)}
             </span>
           </span>
@@ -237,40 +243,38 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
       {isCollaborator && !isCollaborative && (
         <div className="mb-5 flex items-start gap-3 rounded-[var(--radius-control)] border border-hairline bg-panel/70 px-4 py-3 text-sm text-muted">
           <InfoCircleIcon width={18} height={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>
-            Die gemeinsame Bearbeitung wurde pausiert. Du kannst diese Playlist weiterhin anhören, aber derzeit keine Titel ändern.
-          </span>
+          <span>{s.collaborationPaused}</span>
         </div>
       )}
 
       {reorder.isError && (
         <p role="alert" className="error-panel mb-4">
-          Die neue Reihenfolge konnte nicht gespeichert werden und wurde zurückgesetzt: {userMessage(reorder.error)}
+          {s.reorderFailed(userMessage(reorder.error))}
         </p>
       )}
       {removeTrack.isError && (
         <p role="alert" className="error-panel mb-4">
-          Der Titel konnte nicht entfernt werden: {userMessage(removeTrack.error)}
+          {s.removeTrackFailed(userMessage(removeTrack.error))}
         </p>
       )}
 
       {tracks.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <ListFilter
-            label="In dieser Playlist suchen"
-            placeholder="Titel filtern"
+            label={s.search}
+            placeholder={s.filterTracks}
             value={filterTerm}
             onChange={setFilterTerm}
             className="min-w-[9rem] flex-1 sm:max-w-72"
           />
           <select
-            aria-label="Playlist sortieren"
+            aria-label={s.sortBy}
             value={sort}
             onChange={(event) => setSort(event.target.value as PlaylistSortKey)}
             className="field-input w-auto shrink-0 rounded-full py-2 pl-3 pr-2 text-xs font-semibold sm:min-h-10"
           >
-            {Object.entries(SORT_LABELS).map(([key, label]) =>
-              key !== "contributor" || showAttribution ? <option key={key} value={key}>{label}</option> : null,
+            {SORT_KEYS.map((key) =>
+              key !== "contributor" || showAttribution ? <option key={key} value={key}>{s.sort[key]}</option> : null,
             )}
           </select>
           {canEditTracks && (isFiltered || sort !== "custom") && (
@@ -282,7 +286,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
               }}
               className="label-mono min-h-9 px-2 text-accent-soft hover:underline"
             >
-              Zurücksetzen zum Umsortieren
+              {s.resetToReorder}
             </button>
           )}
         </div>
@@ -291,21 +295,21 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
       <CollectionTracks
         count={displayedTracks.length}
         reorderable={reorderEnabled}
-        noteLabel={showAttribution ? "Hinzugefügt von" : undefined}
+        noteLabel={showAttribution ? s.addedByHeading : undefined}
       >
         {tracks.length === 0 ? (
           <EmptyState
             icon={<MusicNoteIcon width={26} height={26} />}
-            title="Diese Playlist ist noch leer"
+            title={s.empty}
             action={
               canEditTracks && (
                 <Link href="/search" className="action-primary">
-                  Musik suchen
+                  {s.findMusic}
                 </Link>
               )
             }
           >
-            {canEditTracks ? "Füge Titel direkt unten über die Schnellsuche oder das Menü „…“ eines Songs hinzu." : "Hier wurden noch keine Titel hinzugefügt."}
+            {canEditTracks ? s.emptyEditable : s.emptyReadOnly}
           </EmptyState>
         ) : displayedTracks.length === 0 ? (
           <NoFilterMatch term={filterTerm} onReset={() => setFilterTerm("")} />

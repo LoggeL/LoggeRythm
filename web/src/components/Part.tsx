@@ -2,27 +2,29 @@
 
 import { useEffect, useReducer, useState, type ComponentType, type ReactNode } from "react";
 import Modal from "@/components/Modal";
+import { frameStrings } from "@/components/frameStrings";
 import { SpinnerIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
 
 /** A piece of the interface that lives in its own script file. */
 export interface Part<P> {
-  /** Names it in the error dialog. */
-  label: string;
+  /** Names it in the error dialog, in the current app language. */
+  readonly label: string;
   component: ComponentType<P> | null;
   /** Resolves once the part can be shown. After a failure the next call tries again. */
   load: () => Promise<void>;
 }
 
-export function definePart<P>(label: string, importComponent: () => Promise<ComponentType<P>>): Part<P> {
+export function definePart<P>(label: () => string, importComponent: () => Promise<ComponentType<P>>): Part<P> {
   let loading: Promise<void> | null = null;
   const part: Part<P> = {
-    label,
+    get label() { return label(); },
     component: null,
     load: () => (loading ??= importComponent().then(
       (component) => { part.component = component; },
       (cause: unknown) => {
         loading = null;
-        const reason = cause instanceof Error && cause.name !== "ChunkLoadError" ? cause.message : "Die Programmdatei ist nicht erreichbar.";
+        const reason = cause instanceof Error && cause.name !== "ChunkLoadError" ? cause.message : frameStrings.fileUnreachable;
         throw new Error(reason, { cause });
       },
     )),
@@ -41,6 +43,7 @@ export default function PartView<P>({ part, onDismiss, children }: {
   onDismiss: () => void;
   children: (component: ComponentType<P>) => ReactNode;
 }) {
+  const s = useStrings(frameStrings);
   const [attempt, retry] = useReducer((count: number) => count + 1, 0);
   const [, arrived] = useReducer((count: number) => count + 1, 0);
   const [error, setError] = useState<Error | null>(null);
@@ -60,7 +63,7 @@ export default function PartView<P>({ part, onDismiss, children }: {
   if (part.component) return children(part.component);
   if (!error) {
     return (
-      <div role="status" aria-label={`${part.label} wird geladen`} className="pointer-events-none fixed inset-0 z-[120] grid place-items-center">
+      <div role="status" aria-label={s.partLoading(part.label)} className="pointer-events-none fixed inset-0 z-[120] grid place-items-center">
         <SpinnerIcon width={28} height={28} aria-hidden="true" className="animate-spin text-muted motion-reduce:animate-none" />
       </div>
     );
@@ -70,12 +73,12 @@ export default function PartView<P>({ part, onDismiss, children }: {
       open
       size="sm"
       onClose={onDismiss}
-      title={`${part.label} konnte nicht geladen werden`}
-      description={`${error.message} Falls es weiter fehlschlägt, lade die Seite neu: Nach einem Update fehlen alte Dateien.`}
+      title={s.partFailed(part.label)}
+      description={s.partFailedHint(error.message)}
       footer={
         <>
-          <button type="button" onClick={() => window.location.reload()} className="action-secondary">Seite neu laden</button>
-          <button type="button" data-dialog-autofocus onClick={() => { setError(null); retry(); }} className="action-primary">Erneut versuchen</button>
+          <button type="button" onClick={() => window.location.reload()} className="action-secondary">{s.reloadPage}</button>
+          <button type="button" data-dialog-autofocus onClick={() => { setError(null); retry(); }} className="action-primary">{s.retry}</button>
         </>
       }
     />

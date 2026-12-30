@@ -5,6 +5,8 @@ import type { PlaylistTrack } from "@/types";
 import TrackRow from "@/components/TrackRow";
 import { GripIcon } from "@/components/icons";
 import trackStyles from "@/components/trackList.module.css";
+import { useStrings } from "@/hooks/useStrings";
+import { playlistPageStrings } from "./playlistPageStrings";
 
 /** `from`: index being dragged. `slot`: gap it would drop into (0…length). */
 interface Drag {
@@ -56,6 +58,7 @@ export default function SortableTracks<T extends PlaylistTrack = PlaylistTrack>(
   renderNote?: (track: T, index: number) => ReactNode;
   showAlbum?: boolean;
 }) {
+  const s = useStrings(playlistPageStrings);
   const listRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
   const pointerY = useRef(0);
@@ -73,7 +76,7 @@ export default function SortableTracks<T extends PlaylistTrack = PlaylistTrack>(
 
   function slotAt(clientY: number): number {
     const list = listRef.current;
-    if (!list) throw new Error("Die Titelliste ist nicht eingebunden; Sortieren ist nicht möglich.");
+    if (!list) throw new Error("The track list is not mounted, so it cannot be sorted.");
     const rows = list.querySelectorAll<HTMLElement>("[data-sort-row]");
     for (let index = 0; index < rows.length; index++) {
       const rect = rows[index].getBoundingClientRect();
@@ -85,7 +88,7 @@ export default function SortableTracks<T extends PlaylistTrack = PlaylistTrack>(
   function move(from: number, to: number) {
     if (!onReorder || to === from || to < 0 || to >= tracks.length) return;
     onReorder(from, to);
-    setAnnouncement(`„${tracks[from].title}“ ist jetzt an Position ${to + 1} von ${tracks.length}.`);
+    setAnnouncement(playlistPageStrings.moved(tracks[from].title, to + 1, tracks.length));
   }
 
   // While dragging: scroll the page when the pointer nears its edges, and let
@@ -94,7 +97,7 @@ export default function SortableTracks<T extends PlaylistTrack = PlaylistTrack>(
   useEffect(() => {
     if (!dragging) return;
     const list = listRef.current;
-    if (!list) throw new Error("Die Titelliste ist nicht eingebunden; Sortieren ist nicht möglich.");
+    if (!list) throw new Error("The track list is not mounted, so it cannot be sorted.");
     const scroller = scrollParent(list);
     let frame = requestAnimationFrame(function tick() {
       const rect = scroller.getBoundingClientRect();
@@ -171,7 +174,7 @@ export default function SortableTracks<T extends PlaylistTrack = PlaylistTrack>(
       {onReorder && (
         <>
           <p id={hintId} hidden>
-            Ziehen oder mit den Pfeiltasten nach oben und unten verschieben.
+            {s.dragHint}
           </p>
           <p role="status" className="sr-only">
             {announcement}
@@ -203,9 +206,9 @@ export default function SortableTracks<T extends PlaylistTrack = PlaylistTrack>(
                   <button
                     type="button"
                     data-drag-handle
-                    aria-label={`„${track.title}“ verschieben`}
+                    aria-label={s.dragTrack(track.title)}
                     aria-describedby={hintId}
-                    title="Ziehen zum Sortieren (oder ↑ ↓)"
+                    title={s.dragTitle}
                     className={trackStyles.handle}
                     onPointerDown={(event) => handlePointerDown(event, index)}
                     onPointerMove={handlePointerMove}

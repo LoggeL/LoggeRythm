@@ -6,6 +6,7 @@ import {
   useDeclinePlaylistInvitation,
   useMyPlaylistInvitations,
 } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import { invitationUserName } from "@/lib/playlistPermissions";
 import { playlistPath } from "@/lib/slugs";
 import { userMessage } from "@/lib/userMessage";
@@ -15,6 +16,7 @@ import Cover from "@/components/ui/Cover";
 import QueryError from "@/components/ui/QueryError";
 import { SpinnerIcon } from "@/components/icons";
 import type { PlaylistIncomingInvitation } from "@/types";
+import { libraryStrings } from "../libraryStrings";
 import TabHeader from "./TabHeader";
 
 function InvitationCard({
@@ -32,6 +34,7 @@ function InvitationCard({
   onAccept: () => void;
   onDecline: () => void;
 }) {
+  const s = useStrings(libraryStrings).invitations;
   const { playlist } = invitation;
   const ownerName = invitationUserName(playlist.owner);
   const inviter = invitation.invited_by ?? null;
@@ -53,13 +56,13 @@ function InvitationCard({
             {playlist.name}
           </p>
           <p className="mt-0.5 truncate text-xs text-muted">
-            von {ownerName} · {playlist.track_count} Titel
+            {s.summary(ownerName, playlist.track_count)}
           </p>
           {inviterName && (
             <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
               <Avatar src={inviter?.avatar_url} name={inviterName} size={18} />
               <span className="truncate">
-                Eingeladen von <strong className="font-semibold text-foreground">{inviterName}</strong>
+                {s.invitedByBefore}<strong className="font-semibold text-foreground">{inviterName}</strong>
               </span>
             </p>
           )}
@@ -71,23 +74,23 @@ function InvitationCard({
           onClick={onAccept}
           disabled={busy}
           aria-busy={accepting || undefined}
-          aria-label={`Einladung zu „${playlist.name}“ annehmen`}
+          aria-label={s.acceptLabel(playlist.name)}
           className="action-primary min-h-10 flex-1 px-4 text-sm sm:flex-none"
         >
           {accepting && (
             <SpinnerIcon width={16} height={16} className="animate-spin" aria-hidden="true" />
           )}
-          {accepting ? "Wird angenommen…" : "Annehmen"}
+          {accepting ? s.accepting : s.accept}
         </button>
         <button
           type="button"
           onClick={onDecline}
           disabled={busy}
           aria-busy={declining || undefined}
-          aria-label={`Einladung zu „${playlist.name}“ ablehnen`}
+          aria-label={s.declineLabel(playlist.name)}
           className="action-secondary min-h-10 flex-1 px-4 text-sm sm:flex-none"
         >
-          {declining ? "Wird abgelehnt…" : "Ablehnen"}
+          {declining ? s.declining : s.decline}
         </button>
       </div>
     </li>
@@ -99,6 +102,7 @@ function InvitationCard({
  * user's playlists. Renders nothing while there are none.
  */
 export default function PlaylistInvitations() {
+  const s = useStrings(libraryStrings).invitations;
   const router = useRouter();
   const invitations = useMyPlaylistInvitations();
   const accept = useAcceptPlaylistInvitation();
@@ -106,7 +110,7 @@ export default function PlaylistInvitations() {
   const list = invitations.data;
 
   if (invitations.isError) {
-    return <QueryError label="Deine Playlist-Einladungen" query={invitations} />;
+    return <QueryError label={s.label} query={invitations} />;
   }
   if (!list || list.length === 0) return null;
 
@@ -117,8 +121,8 @@ export default function PlaylistInvitations() {
       onSuccess: (result) => {
         toast.success(
           result.already_member
-            ? `Du bist bereits in „${result.playlist_name}“.`
-            : `Du arbeitest jetzt an „${result.playlist_name}“ mit.`,
+            ? libraryStrings.invitations.alreadyMember(result.playlist_name)
+            : libraryStrings.invitations.joined(result.playlist_name),
         );
         router.push(playlistPath({ id: result.playlist_id, name: result.playlist_name }));
       },
@@ -129,12 +133,8 @@ export default function PlaylistInvitations() {
     <section aria-labelledby="playlist-invitations-heading" className="flex flex-col">
       <TabHeader
         id="playlist-invitations-heading"
-        title="Einladungen"
-        meta={
-          list.length === 1
-            ? "Eine gemeinsame Playlist wartet auf deine Antwort."
-            : `${list.length} gemeinsame Playlists warten auf deine Antwort.`
-        }
+        title={s.title}
+        meta={s.waiting(list.length)}
       />
       <ul className="flex flex-col gap-2.5">
         {list.map((invitation) => (
@@ -158,13 +158,12 @@ export default function PlaylistInvitations() {
       </ul>
       {accept.isError && (
         <p role="alert" className="error-panel mt-3">
-          Einladung konnte nicht angenommen werden: {userMessage(accept.error)}
+          {s.acceptFailed(userMessage(accept.error))}
         </p>
       )}
       {decline.isError && (
         <p role="alert" className="error-panel mt-3">
-          Einladung zu „{decline.variables?.playlistName}“ konnte nicht abgelehnt werden:{" "}
-          {userMessage(decline.error)}
+          {s.declineFailed(decline.variables?.playlistName, userMessage(decline.error))}
         </p>
       )}
     </section>

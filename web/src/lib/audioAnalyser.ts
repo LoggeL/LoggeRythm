@@ -18,6 +18,7 @@ import {
   EQ_BANDS,
   type AudioEffectsSettings,
 } from "./audioEffects";
+import { audioStrings } from "./audioStrings";
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
@@ -117,7 +118,7 @@ let effectsFailureReported = false;
 function reportWithoutEffects(cause: unknown, onFailure: FailureListener): void {
   if (effectsFailureReported) return;
   effectsFailureReported = true;
-  onFailure({ message: `Equalizer und Visualizer sind nicht verfügbar: ${describe(cause)}`, cause, silent: false });
+  onFailure({ message: audioStrings.noEffects(describe(cause)), cause, silent: false });
 }
 
 function describe(cause: unknown): string {
@@ -140,7 +141,7 @@ function startContext(target: AudioContext, onFailure: FailureListener): void {
   target.resume().then(forgetGesture, (cause: unknown) => {
     if (target !== ctx) return; // closed and replaced in the meantime
     if (!(cause instanceof DOMException) || cause.name !== "NotAllowedError") {
-      onFailure({ message: `Tonausgabe konnte nicht gestartet werden: ${describe(cause)}`, cause, silent: decks.size > 0 });
+      onFailure({ message: audioStrings.outputFailed(describe(cause)), cause, silent: decks.size > 0 });
       return;
     }
     if (awaitingGesture) return;
@@ -162,7 +163,7 @@ function startContext(target: AudioContext, onFailure: FailureListener): void {
 export function ensureAnalyser(el: HTMLAudioElement, onFailure: FailureListener): void {
   const Ctor = getCtor();
   if (!Ctor) {
-    reportWithoutEffects("Der Browser unterstützt keine Web-Audio-Ausgabe.", onFailure);
+    reportWithoutEffects(audioStrings.noWebAudio, onFailure);
     return;
   }
   const releaseTimer = pendingRelease.get(el);

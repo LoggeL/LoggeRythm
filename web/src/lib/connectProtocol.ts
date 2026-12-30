@@ -7,6 +7,7 @@ import type {
   DeviceType,
   Track,
 } from "@/types";
+import { connectStrings } from "@/lib/connectStrings";
 
 export const CONNECT_DEVICE_ID_KEY = "sf_connect_device_id";
 export const CONNECT_DEVICE_NAME_KEY = "sf_connect_device_name";
@@ -137,33 +138,33 @@ export type ConnectServerMessage =
     };
 
 function fail(detail: string): never {
-  throw new Error(`Connect-Protokollfehler: ${detail}`);
+  throw new Error(connectStrings.protocolError(detail));
 }
 
 function asRecord(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    fail(`${label} muss ein Objekt sein.`);
+    fail(connectStrings.mustBeObject(label));
   }
   return value as Record<string, unknown>;
 }
 
 function asString(value: unknown, label: string, allowEmpty = false): string {
   if (typeof value !== "string" || (!allowEmpty && value.trim() === "")) {
-    fail(`${label} muss eine${allowEmpty ? "" : " nicht leere"} Zeichenkette sein.`);
+    fail(connectStrings.mustBeText(label, allowEmpty));
   }
   return value;
 }
 
 function asFiniteNumber(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    fail(`${label} muss eine endliche Zahl sein.`);
+    fail(connectStrings.mustBeNumber(label));
   }
   return value;
 }
 
 function asBoolean(value: unknown, label: string): boolean {
   if (typeof value !== "boolean") {
-    fail(`${label} muss ein Wahrheitswert sein.`);
+    fail(connectStrings.mustBeBoolean(label));
   }
   return value;
 }
@@ -174,11 +175,11 @@ function asBoolean(value: unknown, label: string): boolean {
  */
 export function normalizeConnectTrack(track: Track): Track {
   const id = String(track.id ?? "").trim();
-  if (!id) fail("Track ohne gültige ID kann nicht über Connect gesendet werden.");
-  if (typeof track.title !== "string") fail(`Track ${id}: title fehlt.`);
-  if (typeof track.artist !== "string") fail(`Track ${id}: artist fehlt.`);
+  if (!id) fail(connectStrings.trackWithoutId);
+  if (typeof track.title !== "string") fail(connectStrings.trackFieldMissing(id, "title"));
+  if (typeof track.artist !== "string") fail(connectStrings.trackFieldMissing(id, "artist"));
   if (typeof track.duration_sec !== "number" || !Number.isFinite(track.duration_sec)) {
-    fail(`Track ${id}: duration_sec muss eine Zahl sein.`);
+    fail(connectStrings.trackDuration(id));
   }
   return {
     id,
@@ -212,16 +213,16 @@ export function decodeConnectTrack(value: unknown, label: string): Track {
   const album = raw.album === undefined ? "" : asString(raw.album, `${label}.album`, true);
   const cover = raw.cover === undefined ? "" : asString(raw.cover, `${label}.cover`, true);
   const durationSec = asFiniteNumber(raw.duration_sec, `${label}.duration_sec`);
-  if (durationSec < 0) fail(`${label}.duration_sec darf nicht negativ sein.`);
+  if (durationSec < 0) fail(connectStrings.mustNotBeNegative(`${label}.duration_sec`));
   let artists: Track["artists"];
   if (raw.artists !== undefined) {
-    if (!Array.isArray(raw.artists)) fail(`${label}.artists muss eine Liste sein.`);
+    if (!Array.isArray(raw.artists)) fail(connectStrings.mustBeList(`${label}.artists`));
     artists = raw.artists.map((entry, idx) => {
       const rec = asRecord(entry, `${label}.artists[${idx}]`);
       const artistId =
         typeof rec.id === "string" || typeof rec.id === "number"
           ? rec.id
-          : fail(`${label}.artists[${idx}].id muss Zeichenkette oder Zahl sein.`);
+          : fail(connectStrings.mustBeTextOrNumber(`${label}.artists[${idx}].id`));
       return { id: artistId, name: asString(rec.name, `${label}.artists[${idx}].name`, true) };
     });
   }
@@ -230,13 +231,13 @@ export function decodeConnectTrack(value: unknown, label: string): Track {
       ? undefined
       : typeof raw.artist_id === "string" || typeof raw.artist_id === "number"
         ? raw.artist_id
-        : fail(`${label}.artist_id ist ungültig.`);
+        : fail(connectStrings.invalid(`${label}.artist_id`));
   const albumId =
     raw.album_id === undefined || raw.album_id === null
       ? undefined
       : typeof raw.album_id === "string" || typeof raw.album_id === "number"
         ? raw.album_id
-        : fail(`${label}.album_id ist ungültig.`);
+        : fail(connectStrings.invalid(`${label}.album_id`));
 
   return {
     id,
@@ -267,7 +268,7 @@ export function decodeConnectDevice(value: unknown, label: string): ConnectDevic
   const raw = asRecord(value, label);
   const deviceType = asString(raw.device_type, `${label}.device_type`) as DeviceType;
   if (!DEVICE_TYPES.has(deviceType)) {
-    fail(`${label}.device_type "${deviceType}" wird nicht unterstützt.`);
+    fail(connectStrings.unsupportedValue(`${label}.device_type`, deviceType));
   }
   const caps = asRecord(raw.capabilities, `${label}.capabilities`);
   return {
@@ -292,23 +293,23 @@ export function decodeConnectDevice(value: unknown, label: string): ConnectDevic
 
 export function decodeConnectPlayback(value: unknown, label: string): ConnectPlaybackState {
   const raw = asRecord(value, label);
-  if (!Array.isArray(raw.queue)) fail(`${label}.queue muss eine Liste sein.`);
+  if (!Array.isArray(raw.queue)) fail(connectStrings.mustBeList(`${label}.queue`));
   const queue = raw.queue.map((entry, idx) => decodeConnectTrack(entry, `${label}.queue[${idx}]`));
   if (!Array.isArray(raw.origins) || raw.origins.length !== queue.length) {
-    fail(`${label}.origins muss dieselbe Länge wie queue (${queue.length}) haben.`);
+    fail(connectStrings.originsLength(`${label}.origins`, queue.length));
   }
   const origins = raw.origins.map((entry, idx) => {
     if (entry !== "manual" && entry !== "context") {
-      fail(`${label}.origins[${idx}] muss "manual" oder "context" sein.`);
+      fail(connectStrings.originValue(`${label}.origins[${idx}]`));
     }
     return entry;
   });
   const currentIndex = asFiniteNumber(raw.current_index, `${label}.current_index`);
   if (!Number.isInteger(currentIndex) || currentIndex < -1 || currentIndex >= queue.length) {
-    fail(`${label}.current_index ${currentIndex} liegt außerhalb von queue (${queue.length}).`);
+    fail(connectStrings.outsideQueue(`${label}.current_index`, currentIndex, queue.length));
   }
   const repeat = asString(raw.repeat, `${label}.repeat`) as "off" | "all" | "one";
-  if (!REPEAT_MODES.has(repeat)) fail(`${label}.repeat "${repeat}" ist ungültig.`);
+  if (!REPEAT_MODES.has(repeat)) fail(connectStrings.invalidValue(`${label}.repeat`, repeat));
   const positionSec = asFiniteNumber(raw.position_sec, `${label}.position_sec`);
   const durationSec = asFiniteNumber(raw.duration_sec, `${label}.duration_sec`);
   return {
@@ -335,7 +336,7 @@ export function decodeConnectPlayback(value: unknown, label: string): ConnectPla
 
 export function decodeConnectState(value: unknown, label = "state"): ConnectState {
   const raw = asRecord(value, label);
-  if (!Array.isArray(raw.devices)) fail(`${label}.devices muss eine Liste sein.`);
+  if (!Array.isArray(raw.devices)) fail(connectStrings.mustBeList(`${label}.devices`));
   const revision = asFiniteNumber(raw.revision, `${label}.revision`);
   return {
     revision,
@@ -355,12 +356,9 @@ export function parseConnectServerMessage(rawText: string): ConnectServerMessage
   try {
     parsed = JSON.parse(rawText);
   } catch (cause) {
-    throw new Error(
-      `Connect-WS lieferte ungültiges JSON: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
-    );
+    throw new Error(connectStrings.invalidJson(cause instanceof Error ? cause.message : String(cause)), { cause });
   }
-  const msg = asRecord(parsed, "Nachricht");
+  const msg = asRecord(parsed, connectStrings.message);
   const type = asString(msg.type, "type");
   switch (type) {
     case "welcome":
@@ -387,7 +385,7 @@ export function parseConnectServerMessage(rawText: string): ConnectServerMessage
     case "deactivated": {
       const reason = asString(msg.reason, "deactivated.reason");
       if (reason !== "transferred" && reason !== "claimed_by_other_device") {
-        fail(`deactivated.reason "${reason}" ist unbekannt.`);
+        fail(connectStrings.unknownValue("deactivated.reason", reason));
       }
       return {
         type: "deactivated",
@@ -398,7 +396,7 @@ export function parseConnectServerMessage(rawText: string): ConnectServerMessage
     case "command": {
       const action = asString(msg.action, "command.action") as ConnectCommandAction;
       if (!COMMAND_ACTIONS.has(action)) {
-        fail(`Unbekannter Connect-Befehl "${action}".`);
+        fail(connectStrings.unknownCommand(action));
       }
       const payload =
         msg.payload === undefined || msg.payload === null
@@ -445,14 +443,14 @@ export function parseConnectServerMessage(rawText: string): ConnectServerMessage
             : asString(msg.request_id, "error.request_id"),
       };
     default:
-      fail(`Unbekannter Nachrichtentyp "${type}".`);
+      fail(connectStrings.unknownMessage(type));
   }
 }
 
 /** Detect a readable default browser + OS name like "Chrome auf macOS". */
 export function detectBrowserDeviceName(userAgent?: string): string {
   const ua = userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
-  let browser = "Webplayer";
+  let browser = connectStrings.webPlayer;
   if (/Edg\//i.test(ua)) browser = "Edge";
   else if (/OPR\//i.test(ua)) browser = "Opera";
   else if (/Firefox\//i.test(ua)) browser = "Firefox";
@@ -467,7 +465,7 @@ export function detectBrowserDeviceName(userAgent?: string): string {
   else if (/Windows/i.test(ua)) os = "Windows";
   else if (/Linux/i.test(ua)) os = "Linux";
 
-  return os ? `${browser} auf ${os}` : browser;
+  return os ? connectStrings.browserOnSystem(browser, os) : browser;
 }
 
 /** Compute the playhead of a remote playback snapshot accounting for elapsed time. */

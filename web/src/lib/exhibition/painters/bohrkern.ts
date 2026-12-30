@@ -1,6 +1,6 @@
 import { EASE, win } from "../timeline";
 import { t, tn } from "../strings";
-import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtDurationLong, fmtHoursNumber, fmtInt, listeningAmount, quote, yearPhrase } from "../format";
+import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtDurationLong, fmtHoursNumber, fmtInt, listeningAmount, monthShort, quote, yearPhrase } from "../format";
 import { line, mono, wrapMono } from "../draw";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
@@ -32,9 +32,9 @@ export function strata(env: PaintEnv): Stratum[] {
   // most half of the core.
   const seam = inactive > 0 ? Math.min(1.5 * u, (0.5 * c.H) / inactive) : 1.5 * u;
   const avail = c.H - seam * inactive;
-  if (!(avail > 0)) throw new Error(`Hörjahr: Bohrkern ohne Platz für aktive Tage (Kern ${c.H}px, ${inactive} Nähte).`);
+  if (!(avail > 0)) throw new Error(`Exhibition: bohrkern has no room for active days (core ${c.H}px, ${inactive} seams).`);
   const total = data.totals.listening_sec;
-  if (!(total > 0)) throw new Error("Hörjahr: Bohrkern ohne Hörzeit.");
+  if (!(total > 0)) throw new Error("Exhibition: bohrkern without listening time.");
   let y = c.top;
   return data.calendar.map((day) => {
     const active = day.plays > 0;
@@ -99,7 +99,7 @@ export const bohrkern: Painter = {
       }));
       if (!opts.abstrakt) {
         const eq = b.equivalents.find((e) => e.kind === "top_track_loops" && e.track !== null);
-        if (eq && eq.track !== null) notes.push(t("bohrkern.eqTrack", { title: data.tracks[eq.track].title, times: fmtInt(eq.times) }));
+        if (eq && eq.track !== null) notes.push(tn("bohrkern.eqTrack", eq.times, { title: data.tracks[eq.track].title, times: fmtInt(eq.times) }));
       }
     } else {
       title = t("bohrkern.titleNoNumbers");
@@ -177,7 +177,7 @@ export const bohrkern: Painter = {
         if (!s) continue;
         line(ctx, c.x - 18 * u, s.y, c.x - 6 * u, s.y, 1 * u, rgba(colors.muted, 0.6 * tickA));
         if (m % 3 === 1) {
-          mono(ctx, env, ["JAN", "APR", "JUL", "OKT"][(m - 1) / 3], c.x - 24 * u, s.y + 8 * u, { size: 24, color: colors.muted, align: "right", alpha: tickA });
+          mono(ctx, env, monthShort(m), c.x - 24 * u, s.y + 8 * u, { size: 24, color: colors.muted, align: "right", alpha: tickA });
         }
       }
     }
@@ -244,7 +244,7 @@ export const bohrkern: Painter = {
     const cell = env.data.calendar[s.day];
     const date = dateOfDayIndex(env.data.year, s.day);
     const lines = [fmtDate(date, env.data.year)];
-    if (cell.plays === 0) lines.push("Keine Musik");
+    if (cell.plays === 0) lines.push(t("hit.noMusic"));
     else {
       if (env.opts.zahlen) lines.push(`${fmtDuration(cell.sec)} · ${tn("count.plays", cell.plays, { n: fmtInt(cell.plays) })}`);
       if (cell.top_track !== null && !env.opts.abstrakt) lines.push(quote(env.data.tracks[cell.top_track].title));

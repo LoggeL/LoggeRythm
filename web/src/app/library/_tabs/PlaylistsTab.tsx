@@ -20,6 +20,8 @@ import {
   UsersIcon,
 } from "@/components/icons";
 import { usePlaylistFolders } from "@/hooks/usePlaylistFolders";
+import { useStrings } from "@/hooks/useStrings";
+import { localeTag } from "@/lib/i18n";
 import {
   folderCountLabel,
   layoutPlaylistFolders,
@@ -30,9 +32,11 @@ import {
   isOwnedLibraryPlaylist,
   libraryPlaylistSubtitle,
 } from "@/lib/playlistPermissions";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { playlistPath } from "@/lib/slugs";
 import { userMessage } from "@/lib/userMessage";
 import type { PlaylistFolder, PlaylistSummary } from "@/types";
+import { libraryStrings } from "../libraryStrings";
 import ListFilter, { NoFilterMatch } from "./ListFilter";
 import { DeleteFolderDialog, FolderNameDialog } from "./PlaylistFolderDialogs";
 import TabHeader from "./TabHeader";
@@ -42,13 +46,15 @@ const GRID = "grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-2 lg:grid-cols-4 xl:g
 const CARD = "music-card group block w-full min-w-0 p-2.5 text-left sm:p-3";
 
 type SortKey = "recent" | "name";
-type ScopeKey = "all" | "owned" | "shared";
+const SCOPES = ["all", "owned", "shared"] as const;
+type ScopeKey = (typeof SCOPES)[number];
 type FolderDialog = { kind: "create" } | { kind: "rename" | "delete"; folder: PlaylistFolder } | null;
 
-const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "de");
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, localeTag());
 
 /** One playlist; its cover and name travel into the header of the playlist page. */
 function PlaylistTile({ playlist }: { playlist: PlaylistSummary }) {
+  const s = useStrings(playlistStrings);
   const href = playlistPath(playlist);
   const subtitle = libraryPlaylistSubtitle(playlist);
   const morph = useMorphSource(href, { title: playlist.name, cover: playlist.cover_url, subtitle });
@@ -65,8 +71,8 @@ function PlaylistTile({ playlist }: { playlist: PlaylistSummary }) {
           <span
             title={
               playlist.is_collaborative
-                ? "Gemeinsame Playlist"
-                : "Geteilte Playlist"
+                ? s.collaborativePlaylist
+                : s.sharedPlaylist
             }
             className="pointer-events-none absolute bottom-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-full border border-hairline bg-backdrop/85 text-foreground backdrop-blur-sm"
           >
@@ -103,10 +109,11 @@ function FolderRow({
   onRename: () => void;
   onDelete: () => void;
 }) {
+  const s = useStrings(libraryStrings).folders;
   const panelId = useId();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const { folder, playlists } = group;
-  const menuLabel = `Optionen für Ordner „${folder.name}“`;
+  const menuLabel = s.options(folder.name);
 
   function openMenu(event: MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -154,8 +161,8 @@ function FolderRow({
             y={menu.y}
             onClose={() => setMenu(null)}
             items={[
-              { label: "Umbenennen", icon: <EditIcon />, onClick: onRename },
-              { label: "Ordner löschen", icon: <TrashIcon />, danger: true, separated: true, onClick: onDelete },
+              { label: s.rename, icon: <EditIcon />, onClick: onRename },
+              { label: s.delete, icon: <TrashIcon />, danger: true, separated: true, onClick: onDelete },
             ]}
           />
         )}
@@ -164,7 +171,7 @@ function FolderRow({
         <div id={panelId} className="pb-3 pt-1">
           {playlists.length === 0 ? (
             <p className="px-2.5 text-sm text-muted">
-              Noch leer. Verschiebe Playlists über „In Ordner verschieben“ im Menü einer Playlist hierher.
+              {s.empty}
             </p>
           ) : (
             <ul className={GRID}>
@@ -182,17 +189,19 @@ function FolderRow({
 }
 
 function FolderMismatch({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const s = useStrings(libraryStrings).playlists;
   return (
     <div role="alert" className="error-panel flex flex-wrap items-center justify-between gap-3">
-      <span>Deine Ordner passen nicht zu deinen Playlists: {message}</span>
+      <span>{s.mismatch(message)}</span>
       <button type="button" className="action-secondary" onClick={onRetry}>
-        Neu laden
+        {s.reload}
       </button>
     </div>
   );
 }
 
 export default function PlaylistsTab({ query, likedHref, onCreate }: { query: StatefulQuery<PlaylistSummary[]>; likedHref: string; onCreate: () => void }) {
+  const s = useStrings(libraryStrings);
   const foldersQuery = usePlaylistFolders();
   const [term, setTerm] = useState("");
   const [sort, setSort] = useState<SortKey>("recent");
@@ -204,7 +213,7 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
   const meta =
     count === undefined
       ? undefined
-      : `${count} ${count === 1 ? "Playlist" : "Playlists"}${folderCount > 0 ? ` · ${folderCount} Ordner` : ""}`;
+      : s.playlists.count(count, folderCount);
 
   function toggleFolder(id: number) {
     setExpanded((current) => {
@@ -217,29 +226,29 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
 
   return (
     <section aria-labelledby="playlist-heading">
-      <TabHeader id="playlist-heading" title="Deine Playlists" meta={meta} />
+      <TabHeader id="playlist-heading" title={s.playlists.title} meta={meta} />
       <QueryState
         query={query}
-        label="Deine Playlists"
+        label={s.playlists.title}
         skeleton={<CardGridSkeleton count={5} />}
         empty={
           <EmptyState
             icon={<LibraryIcon width={24} height={24} />}
-            title="Hier ist Platz für deine erste Playlist."
+            title={s.playlists.empty}
             action={
               <button type="button" className="action-secondary" onClick={onCreate}>
-                Playlist erstellen
+                {s.createPlaylist}
               </button>
             }
           >
-            Oder importiere eine Playlist über die Suche.
+            {s.playlists.emptyBody}
           </EmptyState>
         }
       >
         {(playlists) => (
           <QueryState
             query={foldersQuery}
-            label="Deine Ordner"
+            label={s.playlists.foldersLabel}
             skeleton={<CardGridSkeleton count={5} />}
             empty={null}
             isEmpty={() => false}
@@ -285,14 +294,8 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                   {(hasShared || playlists.length > FILTER_THRESHOLD) && (
                     <div className="mb-4 flex flex-wrap items-center gap-2">
                       {hasShared && (
-                        <div role="group" aria-label="Playlist-Filter" className="flex items-center gap-1.5">
-                          {(
-                            [
-                              ["all", "Alle"],
-                              ["owned", "Eigene"],
-                              ["shared", "Geteilt"],
-                            ] as const
-                          ).map(([key, label]) => (
+                        <div role="group" aria-label={s.playlists.scopeLabel} className="flex items-center gap-1.5">
+                          {SCOPES.map((key) => (
                             <button
                               key={key}
                               type="button"
@@ -300,22 +303,22 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                               onClick={() => setScope(key)}
                               className="filter-chip"
                             >
-                              {label}
+                              {s.playlists.scope[key]}
                             </button>
                           ))}
                         </div>
                       )}
                       {playlists.length > FILTER_THRESHOLD && (
                         <>
-                          <ListFilter label="Playlists filtern" value={term} onChange={setTerm} className="flex-1 sm:max-w-64" />
+                          <ListFilter label={s.playlists.filter} value={term} onChange={setTerm} className="flex-1 sm:max-w-64" />
                           <select
-                            aria-label="Playlists sortieren"
+                            aria-label={s.playlists.sortBy}
                             value={sort}
                             onChange={(event) => setSort(event.target.value as SortKey)}
                             className="field-input w-auto shrink-0 rounded-full py-2 pl-4 pr-3 text-xs font-semibold sm:min-h-10"
                           >
-                            <option value="recent">Zuletzt erstellt</option>
-                            <option value="name">Name A bis Z</option>
+                            <option value="recent">{s.playlists.sort.recent}</option>
+                            <option value="name">{s.playlists.sort.name}</option>
                           </select>
                         </>
                       )}
@@ -326,10 +329,10 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                       <NoFilterMatch term={term} onReset={() => setTerm("")} />
                     ) : (
                       <EmptyState
-                        title="Keine Playlists in dieser Ansicht"
+                        title={s.playlists.noneInView}
                         action={
                           <button type="button" className="action-secondary" onClick={() => setScope("all")}>
-                            Alle anzeigen
+                            {s.playlists.showAll}
                           </button>
                         }
                       />
@@ -337,7 +340,7 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                   ) : (
                     <>
                       {layout.groups.length > 0 && (
-                        <ul aria-label="Ordner" className="mb-3 flex flex-col gap-0.5">
+                        <ul aria-label={s.folders.list} className="mb-3 flex flex-col gap-0.5">
                           {layout.groups.map((group) => (
                             <FolderRow
                               key={group.folder.id}
@@ -357,7 +360,7 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                               <span className="mb-3 grid aspect-square w-full place-items-center rounded-xl bg-gradient-to-br from-brand to-like text-on-light">
                                 <HeartIcon filled width={44} height={44} />
                               </span>
-                              <span className="block truncate text-sm font-semibold">Lieblingssongs</span>
+                              <span className="block truncate text-sm font-semibold">{s.likedSongs}</span>
                             </Link>
                           </li>
                         )}
@@ -372,7 +375,7 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                               <span className="mb-3 grid aspect-square w-full place-items-center rounded-xl border border-dashed border-border text-muted transition-colors group-hover:border-muted group-hover:text-foreground">
                                 <PlusIcon width={36} height={36} />
                               </span>
-                              <span className="block truncate text-sm font-semibold">Neue Playlist</span>
+                              <span className="block truncate text-sm font-semibold">{s.playlists.newPlaylist}</span>
                             </button>
                           </li>
                         )}
@@ -382,7 +385,7 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                               <span className="mb-3 grid aspect-square w-full place-items-center rounded-xl border border-dashed border-border text-muted transition-colors group-hover:border-muted group-hover:text-foreground">
                                 <FolderIcon width={36} height={36} />
                               </span>
-                              <span className="block truncate text-sm font-semibold">Neuer Ordner</span>
+                              <span className="block truncate text-sm font-semibold">{s.folders.newFolder}</span>
                             </button>
                           </li>
                         )}

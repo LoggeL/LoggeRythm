@@ -31,7 +31,7 @@ export const webteppich: Painter = {
     const { data, opts } = env;
     const w = need(data.webteppich, "webteppich");
     const longest = data.streaks.longest;
-    if (!longest) throw new Error("Hörjahr: Webteppich verfügbar, aber ohne längste Serie.");
+    if (!longest) throw new Error("Exhibition: webteppich is available but has no longest streak.");
     const lead = tn("webteppich.lead", longest.days, { days: longest.days, start: fmtDate(longest.start, data.year), end: fmtDate(longest.end, data.year) });
     const notes: string[] = [];
     if (data.streaks.current) notes.push(tn("webteppich.current", data.streaks.current.days, { days: data.streaks.current.days }));
@@ -203,7 +203,7 @@ export const webteppich: Painter = {
     if (day < 0 || day >= env.data.calendar.length) return null;
     const cell = env.data.calendar[day];
     const lines = [fmtDate(dateOfDayIndex(env.data.year, day), env.data.year)];
-    if (cell.plays === 0) lines.push("Keine Musik");
+    if (cell.plays === 0) lines.push(t("hit.noMusic"));
     else {
       if (env.opts.zahlen) lines.push(fmtDuration(cell.sec));
       if (cell.top_track !== null && !env.opts.abstrakt) lines.push(quote(env.data.tracks[cell.top_track].title));

@@ -11,6 +11,7 @@ import {
   useWithdrawPlaylistInvitation,
 } from "@/hooks/useLibrary";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useStrings } from "@/hooks/useStrings";
 import {
   canInviteToPlaylist,
   invitationDateLabel,
@@ -19,6 +20,7 @@ import {
   inviteSearchQuery,
   playlistMemberCount,
 } from "@/lib/playlistPermissions";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { userMessage } from "@/lib/userMessage";
 import Avatar from "@/components/Avatar";
 import Modal from "@/components/Modal";
@@ -27,6 +29,7 @@ import { InfoCircleIcon } from "@/components/feedbackIcons";
 import { CloseIcon, LogOutIcon, SearchIcon, UserPlusIcon } from "@/components/icons";
 import Switch from "@/components/ui/Switch";
 import type { Playlist } from "@/types";
+import { collaboratorStrings } from "./collaboratorStrings";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -35,6 +38,7 @@ const SEARCH_DEBOUNCE_MS = 300;
  * invitee joins only after accepting in their library.
  */
 function InviteSearch({ id, playlistName }: { id: string; playlistName: string }) {
+  const s = useStrings(collaboratorStrings);
   const [term, setTerm] = useState("");
   const query = inviteSearchQuery(useDebouncedValue(term, SEARCH_DEBOUNCE_MS));
   const typedQuery = inviteSearchQuery(term);
@@ -49,7 +53,7 @@ function InviteSearch({ id, playlistName }: { id: string; playlistName: string }
   return (
     <section aria-labelledby={`${inputId}-heading`} className="flex flex-col gap-2.5">
       <h3 id={`${inputId}-heading`} className="label-mono">
-        Personen einladen
+        {s.invitePeople}
       </h3>
       <div className="relative">
         <SearchIcon
@@ -59,7 +63,7 @@ function InviteSearch({ id, playlistName }: { id: string; playlistName: string }
           className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
         />
         <label htmlFor={inputId} className="sr-only">
-          Konto nach Anzeigenamen suchen
+          {s.searchLabel}
         </label>
         <input
           id={inputId}
@@ -73,36 +77,36 @@ function InviteSearch({ id, playlistName }: { id: string; playlistName: string }
             setTerm(event.target.value);
             if (invite.isError) invite.reset();
           }}
-          placeholder="Anzeigename suchen…"
+          placeholder={s.searchPlaceholder}
           aria-describedby={hintId}
           className="field-input w-full pl-10 text-sm"
         />
       </div>
       <p id={hintId} className="text-xs leading-relaxed text-muted">
-        Eingeladene sehen die Einladung zu „{playlistName}“ in ihrer Bibliothek und können sie annehmen oder ablehnen.
+        {s.searchHint(playlistName)}
       </p>
 
       {query !== null && (
-        <QueryError label="Die Suchergebnisse" query={candidates} />
+        <QueryError label={s.resultsLabel} query={candidates} />
       )}
 
       {query !== null && candidates.isLoading && (
         <div
           role="status"
-          aria-label="Konten werden gesucht"
+          aria-label={s.searching}
           className="skeleton h-14 w-full rounded-[var(--radius-control)]"
         />
       )}
 
       {results && results.length === 0 && !stale && (
         <p className="rounded-[var(--radius-control)] border border-dashed border-border px-4 py-3 text-xs leading-relaxed text-muted">
-          Kein Konto mit „{query}“ im Anzeigenamen gefunden.
+          {s.noAccount(query ?? "")}
         </p>
       )}
 
       {results && results.length > 0 && (
         <ul
-          aria-label="Suchergebnisse"
+          aria-label={s.results}
           aria-busy={stale || undefined}
           className={`divide-y divide-hairline rounded-[var(--radius-control)] border border-hairline transition-opacity ${
             stale ? "opacity-60" : ""
@@ -129,11 +133,11 @@ function InviteSearch({ id, playlistName }: { id: string; playlistName: string }
                     onClick={() =>
                       invite.mutate({ userId: candidate.user.id, name })
                     }
-                    aria-label={`${name} einladen`}
+                    aria-label={s.invite(name)}
                     className="action-secondary min-h-9 shrink-0 px-3.5 text-xs"
                   >
                     <UserPlusIcon width={15} height={15} aria-hidden="true" />
-                    {invitingThis ? "Wird eingeladen…" : action.label}
+                    {invitingThis ? s.inviting : action.label}
                   </button>
                 ) : (
                   <button
@@ -152,8 +156,7 @@ function InviteSearch({ id, playlistName }: { id: string; playlistName: string }
 
       {invite.isError && (
         <p role="alert" className="error-panel">
-          {invite.variables?.name} konnte nicht eingeladen werden:{" "}
-          {userMessage(invite.error)}
+          {s.inviteFailed(invite.variables?.name, userMessage(invite.error))}
         </p>
       )}
     </section>
@@ -162,6 +165,7 @@ function InviteSearch({ id, playlistName }: { id: string; playlistName: string }
 
 /** Owner-only: invitations the invitees have not answered yet. */
 function PendingInvitations({ id }: { id: string }) {
+  const s = useStrings(collaboratorStrings);
   const invitations = usePlaylistOutgoingInvitations(id);
   const withdraw = useWithdrawPlaylistInvitation(id);
   const list = invitations.data;
@@ -170,7 +174,7 @@ function PendingInvitations({ id }: { id: string }) {
     return (
       <div
         role="status"
-        aria-label="Offene Einladungen werden geladen"
+        aria-label={s.pendingLoading}
         className="skeleton h-14 w-full rounded-[var(--radius-control)]"
       />
     );
@@ -178,12 +182,12 @@ function PendingInvitations({ id }: { id: string }) {
 
   return (
     <>
-      <QueryError label="Die offenen Einladungen" query={invitations} />
+      <QueryError label={s.pendingLabel} query={invitations} />
       {list && list.length > 0 && (
         <section aria-labelledby="collab-pending-heading" className="flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <h3 id="collab-pending-heading" className="label-mono">
-              Offene Einladungen
+              {s.pending}
             </h3>
             <span className="label-mono tabular-nums">{list.length}</span>
           </div>
@@ -213,10 +217,10 @@ function PendingInvitations({ id }: { id: string }) {
                     onClick={() =>
                       withdraw.mutate({ userId: invitation.invitee.id, name })
                     }
-                    aria-label={`Einladung an ${name} zurückziehen`}
+                    aria-label={s.withdrawFrom(name)}
                     className="action-secondary action-danger min-h-9 shrink-0 border-danger/35 px-3 text-xs hover:border-danger/70"
                   >
-                    {withdrawingThis ? "Wird zurückgezogen…" : "Zurückziehen"}
+                    {withdrawingThis ? s.withdrawing : s.withdraw}
                   </button>
                 </li>
               );
@@ -226,8 +230,7 @@ function PendingInvitations({ id }: { id: string }) {
       )}
       {withdraw.isError && (
         <p role="alert" className="error-panel">
-          Einladung an {withdraw.variables?.name} konnte nicht zurückgezogen werden:{" "}
-          {userMessage(withdraw.error)}
+          {s.withdrawFailed(withdraw.variables?.name, userMessage(withdraw.error))}
         </p>
       )}
     </>
@@ -250,6 +253,7 @@ export default function CollaboratorsDialog({
   onClose: () => void;
   onRequestLeave: () => void;
 }) {
+  const s = useStrings(collaboratorStrings);
   const isOwner = Boolean(playlist.is_owner);
   const isCollaborator = Boolean(playlist.is_collaborator);
   const isCollaborative = Boolean(playlist.is_collaborative);
@@ -260,14 +264,14 @@ export default function CollaboratorsDialog({
   const toggleCollaborative = useSetPlaylistCollaborative(id);
   const removeCollaborator = useRemovePlaylistCollaborator(id);
 
-  const ownerName = playlist.owner_name || "Unbekannt";
+  const ownerName = playlist.owner_name || s.unknown;
 
   return (
     <Modal
       open
       size="md"
       onClose={onClose}
-      title={isOwner ? "Mitwirkende & Einladungen" : "Mitwirkende"}
+      title={isOwner ? s.collaboratorsAndInvites : s.collaborators}
       footer={
         <>
           {!isOwner && isCollaborator && (
@@ -277,11 +281,11 @@ export default function CollaboratorsDialog({
               className="action-secondary action-danger mr-auto border-danger/40 hover:border-danger/70"
             >
               <LogOutIcon width={16} height={16} aria-hidden="true" />
-              Playlist verlassen
+              {s.leave}
             </button>
           )}
           <button type="button" onClick={onClose} className="action-secondary">
-            Schließen
+            {s.close}
           </button>
         </>
       }
@@ -292,16 +296,16 @@ export default function CollaboratorsDialog({
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-foreground">
-                  Gemeinsame Bearbeitung
+                  {s.collaboration}
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
                   {isCollaborative
-                    ? "Beim Deaktivieren werden offene Einladungen zurückgezogen; bestehende Mitwirkende behalten Lesezugriff."
-                    : "Aktiviere die Zusammenarbeit, um Personen mit Konto einzuladen."}
+                    ? s.collaborationOnHint
+                    : s.collaborationOffHint}
                 </p>
               </div>
               <Switch
-                label="Gemeinsame Bearbeitung"
+                label={s.collaboration}
                 checked={isCollaborative}
                 disabled={toggleCollaborative.isPending}
                 onChange={(checked) => toggleCollaborative.mutate(checked)}
@@ -309,8 +313,7 @@ export default function CollaboratorsDialog({
             </div>
             {toggleCollaborative.isError && (
               <p role="alert" className="error-panel mt-3">
-                Einstellung konnte nicht geändert werden:{" "}
-                {userMessage(toggleCollaborative.error)}
+                {s.settingFailed(userMessage(toggleCollaborative.error))}
               </p>
             )}
           </div>
@@ -320,7 +323,7 @@ export default function CollaboratorsDialog({
           <div className="flex items-start gap-3 rounded-[var(--radius-control)] border border-hairline bg-foreground/[0.03] px-4 py-3 text-sm text-muted">
             <InfoCircleIcon width={18} height={18} className="mt-0.5 shrink-0" aria-hidden="true" />
             <span>
-              Die gemeinsame Bearbeitung wurde pausiert. Du hast weiterhin Lesezugriff und kannst die Playlist jederzeit verlassen.
+              {s.paused}
             </span>
           </div>
         )}
@@ -331,12 +334,12 @@ export default function CollaboratorsDialog({
             className="flex flex-col gap-2.5"
           >
             <h3 id="collab-invite-off-heading" className="label-mono">
-              Personen einladen
+              {s.invitePeople}
             </h3>
             <div className="flex items-start gap-3 rounded-[var(--radius-control)] border border-dashed border-border px-4 py-3 text-sm text-muted">
               <InfoCircleIcon width={18} height={18} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>
-                Einladen ist nur möglich, solange die gemeinsame Bearbeitung aktiv ist. Schalte sie oben ein, um Konten zu suchen und einzuladen.
+                {s.inviteNeedsCollaboration}
               </span>
             </div>
           </section>
@@ -348,10 +351,10 @@ export default function CollaboratorsDialog({
         <section aria-labelledby="collab-members-heading" className="flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
             <h3 id="collab-members-heading" className="label-mono">
-              Mitglieder
+              {s.members}
             </h3>
             <span className="label-mono tabular-nums">
-              {memberCount} {memberCount === 1 ? "Person" : "Personen"}
+              {s.people(memberCount)}
             </span>
           </div>
 
@@ -378,13 +381,13 @@ export default function CollaboratorsDialog({
                   </span>
                 )}
                 <span className="label-mono text-[10px] text-accent">
-                  Eigentümer
+                  {s.owner}
                 </span>
               </div>
             </li>
 
             {collaborators.map((collaborator) => {
-              const name = collaborator.display_name || `Nutzer #${collaborator.user_id}`;
+              const name = collaborator.display_name || playlistStrings.unnamedUser(collaborator.user_id);
               const removingThis =
                 removeCollaborator.isPending &&
                 removeCollaborator.variables?.userId === collaborator.user_id;
@@ -407,7 +410,7 @@ export default function CollaboratorsDialog({
                       {name}
                     </Link>
                     <span className="label-mono text-[10px]">
-                      {isCollaborative ? "Mitwirkend" : "Nur Lesen"}
+                      {isCollaborative ? s.canEdit : s.readOnly}
                     </span>
                   </div>
                   {isOwner && (
@@ -420,8 +423,8 @@ export default function CollaboratorsDialog({
                           name,
                         })
                       }
-                      aria-label={`${name} entfernen`}
-                      title={`${name} entfernen`}
+                      aria-label={s.remove(name)}
+                      title={s.remove(name)}
                       className="action-icon h-9 w-9 text-muted hover:text-danger"
                     >
                       <CloseIcon width={16} height={16} aria-hidden="true" />
@@ -434,8 +437,7 @@ export default function CollaboratorsDialog({
 
           {removeCollaborator.isError && (
             <p role="alert" className="error-panel">
-              Mitwirkende:r konnte nicht entfernt werden:{" "}
-              {userMessage(removeCollaborator.error)}
+              {s.removeFailed(userMessage(removeCollaborator.error))}
             </p>
           )}
         </section>

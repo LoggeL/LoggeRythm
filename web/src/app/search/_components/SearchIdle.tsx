@@ -2,6 +2,8 @@
 
 import BrowseTile from "@/components/browse/BrowseTile";
 import { BellIcon, CloseIcon, CompassIcon, HeartIcon, ImportIcon, RadioIcon, SearchIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
+import { searchStrings } from "../searchStrings";
 
 /** What the search page offers before a query: history, browsing, import. */
 export default function SearchIdle({
@@ -21,20 +23,21 @@ export default function SearchIdle({
   onClear: () => void;
   onImport: () => void;
 }) {
+  const s = useStrings(searchStrings);
   return (
     <div className="flex flex-col gap-9">
       {showMinLengthHint && (
         <p role="status" className="text-sm text-muted">
-          Mindestens {minLength} Zeichen eingeben.
+          {s.idle.minLength(minLength)}
         </p>
       )}
 
       {recent.length > 0 && (
         <section aria-labelledby="search-history-heading">
           <div className="section-heading">
-            <h2 id="search-history-heading">Zuletzt gesucht</h2>
+            <h2 id="search-history-heading">{s.idle.recent}</h2>
             <button type="button" onClick={onClear} className="section-link max-sm:min-h-11">
-              Verlauf löschen
+              {s.idle.clear}
             </button>
           </div>
           <ul className="flex flex-wrap gap-2">
@@ -47,7 +50,7 @@ export default function SearchIdle({
                 <button
                   type="button"
                   className="grid h-11 w-10 shrink-0 place-items-center rounded-r-full text-muted hover:text-foreground sm:h-9 sm:w-9"
-                  aria-label={`Aus Suchverlauf entfernen: ${term}`}
+                  aria-label={s.idle.remove(term)}
                   onClick={() => onRemove(term)}
                 >
                   <CloseIcon width={14} height={14} />
@@ -60,14 +63,14 @@ export default function SearchIdle({
 
       <section aria-labelledby="search-browse-heading">
         <div className="section-heading">
-          <h2 id="search-browse-heading">Stöbern</h2>
+          <h2 id="search-browse-heading">{s.idle.browse}</h2>
         </div>
-        <nav aria-label="Musik entdecken" className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-5">
-          <BrowseTile href="/genre" title="Entdecken" hint="Radios, Charts und Playlists" icon={<CompassIcon width={72} height={72} />} tone={3} />
-          <BrowseTile href="/genre#stimmungen" title="Stimmungs-Radios" hint="Chill, Fokus, Workout, Party" icon={<RadioIcon width={72} height={72} />} tone={4} />
-          <BrowseTile href="/radar" title="Release Radar" hint="Neues von deinen Künstlern" icon={<BellIcon width={72} height={72} />} tone={1} />
-          <BrowseTile href="/library?tab=liked" title="Lieblingssongs" icon={<HeartIcon width={72} height={72} />} tone={0} />
-          <BrowseTile onClick={onImport} title="Spotify-Import" hint="Playlist per Link übernehmen" icon={<ImportIcon width={72} height={72} />} tone={5} />
+        <nav aria-label={s.discoverMusic} className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <BrowseTile href="/genre" title={s.idle.discover} hint={s.idle.discoverHint} icon={<CompassIcon width={72} height={72} />} tone={3} />
+          <BrowseTile href="/genre#stimmungen" title={s.idle.moods} hint={s.idle.moodsHint} icon={<RadioIcon width={72} height={72} />} tone={4} />
+          <BrowseTile href="/radar" title={s.idle.radar} hint={s.idle.radarHint} icon={<BellIcon width={72} height={72} />} tone={1} />
+          <BrowseTile href="/library?tab=liked" title={s.likedSongs} icon={<HeartIcon width={72} height={72} />} tone={0} />
+          <BrowseTile onClick={onImport} title={s.import} hint={s.idle.importHint} icon={<ImportIcon width={72} height={72} />} tone={5} />
         </nav>
       </section>
     </div>

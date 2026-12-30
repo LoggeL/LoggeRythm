@@ -7,15 +7,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { privateSessionRemainingLabel, privateSessionRemainingMs } from "@/lib/privateSession";
 import { exitPartySession } from "@/lib/partyExit";
+import { partyStrings } from "@/lib/partyStrings";
 import { partyFailureMessage } from "@/app/party/requests";
+import { useStrings } from "@/hooks/useStrings";
 import { useConnectStore } from "@/store/connect";
 import { usePartyStore } from "@/store/party";
 import { useUiModalsStore } from "@/store/uiModals";
 import { LockIcon, UsersIcon } from "@/components/icons";
 import { DeviceTypeIcon } from "@/components/player/DeviceSelector";
+import { deviceStrings } from "@/components/player/deviceStrings";
 import { toast } from "@/store/toast";
 
 function PrivateSessionTimer({ until, inline }: { until: string; inline: boolean }) {
+  const strings = useStrings(deviceStrings);
   const [now, setNow] = useState(() => Date.now());
   const remaining = privateSessionRemainingMs(until, now);
   useEffect(() => {
@@ -26,14 +30,14 @@ function PrivateSessionTimer({ until, inline }: { until: string; inline: boolean
   }, [remaining]);
   if (remaining === null) return null;
 
-  const label = `Privat · ${privateSessionRemainingLabel(remaining)}`;
+  const label = strings.private(privateSessionRemainingLabel(remaining));
   return (
     <div role="status" className={inline ? "shrink-0" : "flex justify-center border-t border-hairline"}>
       <button
         type="button"
         data-audio-effects-trigger=""
         aria-haspopup="dialog"
-        aria-label={`${label}. Private Sitzung verwalten`}
+        aria-label={strings.managePrivate(label)}
         title={label}
         onClick={(event) => useUiModalsStore.getState().setAudioEffectsOpen(true, event.currentTarget)}
         className="flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg px-1 text-xs font-medium text-accent hover:underline"
@@ -69,6 +73,7 @@ export default function ActiveOutputBanner({
   compact?: boolean;
   onNavigate?: () => void;
 }) {
+  const strings = useStrings(deviceStrings);
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
@@ -103,7 +108,7 @@ export default function ActiveOutputBanner({
           router.push("/");
         }
       } catch (cause) {
-        toast.error(partyFailureMessage("Jam konnte nicht verlassen werden", cause));
+        toast.error(partyFailureMessage(partyStrings.leaveFailed, cause));
       } finally {
         setLeavingJam(false);
       }
@@ -123,13 +128,12 @@ export default function ActiveOutputBanner({
         >
           <UsersIcon width={14} height={14} className="shrink-0 text-accent" aria-hidden="true" />
           <span className="truncate" aria-live="polite">
-            <span className="font-semibold text-accent">Jam</span>{" "}
+            <span className="font-semibold text-accent">{strings.jam}</span>{" "}
             <span className="font-semibold">{partyName || partyCode}</span>
             <span className="text-muted">
               {" "}
-              · {partyIsHost ? "Du bist Host" : `Host ${partyHostName}`} · {partyMembers.length}{" "}
-              {partyMembers.length === 1 ? "Person" : "Personen"}
-              {partyDetached ? " · Getrennt" : !partyIsHost && !listenLocally ? " · Nur steuern" : ""}
+              · {partyIsHost ? strings.youAreHost : strings.host(partyHostName)} · {strings.people(partyMembers.length)}
+              {partyDetached ? strings.detached : !partyIsHost && !listenLocally ? strings.controlOnly : ""}
             </span>
           </span>
         </Link>
@@ -141,7 +145,7 @@ export default function ActiveOutputBanner({
               onClick={() => setDetached(false)}
               className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-accent hover:underline"
             >
-              Wieder verbinden
+              {strings.reattach}
             </button>
           )}
           <Link
@@ -149,7 +153,7 @@ export default function ActiveOutputBanner({
             onClick={onNavigate}
             className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-accent hover:underline"
           >
-            Zur Jam
+            {strings.toJam}
           </Link>
           <button
             type="button"
@@ -157,7 +161,7 @@ export default function ActiveOutputBanner({
             onClick={() => void leaveActiveJam()}
             className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-muted hover:text-danger disabled:opacity-50"
           >
-            {leavingJam ? "…" : "Verlassen"}
+            {leavingJam ? "…" : strings.leave}
           </button>
         </div>
       </div>
@@ -171,19 +175,15 @@ export default function ActiveOutputBanner({
     : null;
   if (!remote) return <PrivateSessionIndicator />;
   const connected = status === "connected";
-  const targetLabel = connected ? "Wiedergabe auf" : status === "error" ? "Getrennt von" : "Verbinde erneut mit";
+  const targetLabel = connected ? strings.playingOn : status === "error" ? strings.disconnectedFrom : strings.reconnectingTo;
 
   const pullHere = () => {
     if (!actions || !deviceId) {
-      toast.error("Connect ist nicht verbunden.");
+      toast.error(deviceStrings.notConnected);
       return;
     }
     void actions.transferTo(deviceId).catch((cause: unknown) => {
-      toast.error(
-        `Übertragung auf dieses Gerät fehlgeschlagen: ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
-      );
+      toast.error(deviceStrings.pullFailed(cause instanceof Error ? cause.message : String(cause)));
     });
   };
 
@@ -212,7 +212,7 @@ export default function ActiveOutputBanner({
         onClick={pullHere}
         className="shrink-0 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-accent hover:underline disabled:opacity-50"
       >
-        {transferringToId === deviceId ? "Überträgt…" : "Hier abspielen"}
+        {transferringToId === deviceId ? strings.transferring : strings.playHere}
       </button>
     </div>
   );

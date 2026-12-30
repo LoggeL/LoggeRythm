@@ -4,6 +4,8 @@ import type {
   PlaylistInviteCandidateStatus,
   PlaylistSummary,
 } from "@/types";
+import { formatDate } from "@/lib/i18n";
+import { playlistStrings } from "./playlistStrings";
 
 type PermissionShape = Pick<
   Playlist | PlaylistSummary,
@@ -44,46 +46,46 @@ export function playlistHeroEyebrow(
 ): string {
   if (playlist.is_collaborative) {
     if (playlist.is_owner && playlist.is_public) {
-      return "Öffentliche gemeinsame Playlist";
+      return playlistStrings.publicCollaborativePlaylist;
     }
-    return "Gemeinsame Playlist";
+    return playlistStrings.collaborativePlaylist;
   }
   if (playlist.is_collaborator) {
-    return "Geteilte Playlist · Schreibgeschützt";
+    return playlistStrings.readOnlyPlaylist;
   }
   if (!playlist.is_owner) return "Playlist";
-  return playlist.is_public ? "Öffentliche Playlist" : "Private Playlist";
+  return playlist.is_public ? playlistStrings.publicPlaylist : playlistStrings.privatePlaylist;
 }
 
 /**
- * Sidebar subtitle line. Always ends with `<N> Titel` so both users and
+ * Sidebar subtitle line. Always ends with the track count so both users and
  * automated parsers see the track count consistently.
  */
 export function sidebarPlaylistMeta(playlist: PlaylistSummary): string {
-  const count = `${playlist.track_count} Titel`;
+  const count = playlistStrings.tracks(playlist.track_count);
   if (!isOwnedLibraryPlaylist(playlist)) {
-    const owner = playlist.owner_name ? `von ${playlist.owner_name}` : "Geteilt";
+    const owner = playlist.owner_name ? playlistStrings.by(playlist.owner_name) : playlistStrings.shared;
     return `${owner} · ${count}`;
   }
   if (playlist.is_collaborative) {
-    return `Gemeinsam · ${count}`;
+    return `${playlistStrings.collaborative} · ${count}`;
   }
   return count;
 }
 
 /** Library tile subtitle line distinguishing owned, collaborative, and shared playlists. */
 export function libraryPlaylistSubtitle(playlist: PlaylistSummary): string {
-  const count = `${playlist.track_count} Titel`;
+  const count = playlistStrings.tracks(playlist.track_count);
   if (!isOwnedLibraryPlaylist(playlist)) {
-    const status = playlist.is_collaborative ? "Gemeinsam" : "Geteilt";
+    const status = playlist.is_collaborative ? playlistStrings.collaborative : playlistStrings.shared;
     return playlist.owner_name
-      ? `${status} · von ${playlist.owner_name} · ${count}`
+      ? `${status} · ${playlistStrings.by(playlist.owner_name)} · ${count}`
       : `${status} · ${count}`;
   }
   if (playlist.is_collaborative) {
-    return `Gemeinsam · ${count}`;
+    return `${playlistStrings.collaborative} · ${count}`;
   }
-  return `Playlist · ${count}`;
+  return playlistStrings.playlistOf(count);
 }
 
 /** Total member count (owner + collaborators) for display in headers/dialogs. */
@@ -123,14 +125,14 @@ export function inviteCandidateAction(status: PlaylistInviteCandidateStatus): {
 } {
   switch (status) {
     case "available":
-      return { label: "Einladen", canInvite: true };
+      return { label: playlistStrings.invite, canInvite: true };
     case "invited":
-      return { label: "Eingeladen", canInvite: false };
+      return { label: playlistStrings.invited, canInvite: false };
     case "collaborator":
-      return { label: "Mitwirkend", canInvite: false };
+      return { label: playlistStrings.collaborating, canInvite: false };
     default: {
       const unknown: never = status;
-      throw new Error(`Unbekannter Einladungsstatus vom Server: ${String(unknown)}`);
+      throw new Error(playlistStrings.unknownInviteStatus(String(unknown)));
     }
   }
 }
@@ -140,20 +142,14 @@ export function inviteCandidateAction(status: PlaylistInviteCandidateStatus): {
  * accounts with a display name, but a name can be removed later.
  */
 export function invitationUserName(user: PlaylistCollaboratorUser): string {
-  return user.display_name || `Nutzer #${user.id}`;
+  return user.display_name || playlistStrings.unnamedUser(user.id);
 }
-
-const invitationDateFormatter = new Intl.DateTimeFormat("de-DE", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
 
 /** "Eingeladen am 20. Nov. 2026"; a malformed server timestamp is an error. */
 export function invitationDateLabel(createdAt: string): string {
   const date = new Date(createdAt);
   if (Number.isNaN(date.getTime())) {
-    throw new Error(`Ungültiger Einladungszeitpunkt vom Server: ${createdAt}`);
+    throw new Error(playlistStrings.invalidInviteDate(createdAt));
   }
-  return `Eingeladen am ${invitationDateFormatter.format(date)}`;
+  return playlistStrings.invitedOn(formatDate(date, { day: "numeric", month: "short", year: "numeric" }));
 }

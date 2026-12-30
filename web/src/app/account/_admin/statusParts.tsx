@@ -1,10 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
+import { formatNumber } from "@/lib/i18n";
 import type { IconProps } from "./statusIcons";
 
 export type StatusTone = "ok" | "critical" | "neutral";
-
-const numberFormatter = new Intl.NumberFormat("de-DE");
-export const formatNumber = (value: number) => numberFormatter.format(value);
 
 const TONE_TEXT: Record<StatusTone, string> = { ok: "text-foreground", critical: "text-danger", neutral: "text-muted" };
 const TONE_RULE: Record<StatusTone, string> = { ok: "border-hairline", critical: "border-danger", neutral: "border-hairline" };

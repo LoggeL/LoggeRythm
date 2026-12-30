@@ -16,6 +16,8 @@ import { openAddToPlaylist } from "@/store/addToPlaylist";
 import { DownloadIcon, MicrophoneIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, TrashIcon, UserIcon } from "@/components/icons";
 import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
+import { useStrings } from "@/hooks/useStrings";
+import { trackStrings } from "./trackStrings";
 
 const ICON = { width: 17, height: 17 } as const;
 
@@ -26,9 +28,10 @@ const ICON = { width: 17, height: 17 } as const;
 export function useTrackMenuItems(
   track: Track,
   onRemove?: () => void,
-  removeLabel = "Aus Playlist entfernen",
+  removeLabel?: string,
   extraItems: ContextMenuItem[] = [],
 ): ContextMenuItem[] {
+  const s = useStrings(trackStrings).menu;
   const router = useRouter();
   const client = useQueryClient();
   function navigate(url: string) {
@@ -51,7 +54,7 @@ export function useTrackMenuItems(
     return idx >= 0 ? idx + 1 : null;
   });
   const downloadItems = useDownloadMenuItems(
-    "Als MP3 herunterladen",
+    s.download,
     (templateId) => trackDownloadUrl(track.id, templateId),
     <DownloadIcon {...ICON} />,
     !!(me?.is_approved || me?.is_admin),
@@ -59,23 +62,23 @@ export function useTrackMenuItems(
 
   const items: ContextMenuItem[] = [
     {
-      label: partyActive ? "Als Nächstes in Jam" : "Als Nächstes spielen",
+      label: partyActive ? s.playNextInParty : s.playNext,
       icon: <NextIcon {...ICON} />,
       onClick: () => {
         playNext(track);
-        toast.info(partyActive ? "Wird als Nächstes in der Jam gespielt." : "Wird als Nächstes gespielt.");
+        toast.info(partyActive ? s.playsNextInParty : s.playsNext);
       },
     },
     {
-      label: partyActive ? "Zur Jam-Warteschlange" : "Zur Warteschlange",
+      label: partyActive ? s.addToPartyQueue : s.addToQueue,
       icon: <QueueIcon {...ICON} />,
       onClick: () => {
         addToQueue(track);
-        toast.info(partyActive ? "Zur Jam-Warteschlange hinzugefügt." : "Zur Warteschlange hinzugefügt.");
+        toast.info(partyActive ? s.addedToPartyQueue : s.addedToQueue);
       },
     },
     {
-      label: "Zum Song-Radio",
+      label: s.toSongRadio,
       icon: <RadioIcon {...ICON} />,
       onClick: () => {
         rememberRadioSong(client, track);
@@ -87,7 +90,7 @@ export function useTrackMenuItems(
   items.push(...downloadItems);
   if (me)
     items.push({
-      label: "Zu Playlist hinzufügen…",
+      label: s.addToPlaylist,
       icon: <PlusIcon {...ICON} />,
       onClick: () => openAddToPlaylist(track),
     });
@@ -95,7 +98,7 @@ export function useTrackMenuItems(
     if (karaokeStatusKind === "preparing") {
       const pct = Math.max(0, Math.min(100, Math.round(karaokeProgress * 100)));
       items.push({
-        label: `Karaoke wird vorbereitet (${pct} %)`,
+        label: s.karaoke.preparing(pct),
         icon: <MicrophoneIcon {...ICON} />,
         separated: true,
         onClick: () => openTrackInKaraoke(track, { openDrawer: false }),
@@ -103,28 +106,28 @@ export function useTrackMenuItems(
     } else if (karaokeStatusKind === "queued") {
       const pos = karaokeServerPos ?? karaokeLocalPos;
       items.push({
-        label: pos !== null ? `Karaoke-Warteschlange (Platz ${pos})` : "In der Karaoke-Warteschlange",
+        label: pos !== null ? s.karaoke.queuedAt(pos) : s.karaoke.queued,
         icon: <MicrophoneIcon {...ICON} />,
         separated: true,
         onClick: () => openKaraokeQueueDrawer(),
       });
     } else if (karaokeReadyInSet || karaokeStatusKind === "ready") {
       items.push({
-        label: "Im Karaoke singen",
+        label: s.karaoke.sing,
         icon: <MicrophoneIcon {...ICON} />,
         separated: true,
         onClick: () => openTrackInKaraoke(track, { openDrawer: false }),
       });
       if (karaokeLocalPos === null) {
         items.push({
-          label: "Zur Karaoke-Warteschlange",
+          label: s.karaoke.addToQueue,
           icon: <QueueIcon {...ICON} />,
           onClick: () => {
             void useKaraokeQueueStore
               .getState()
               .enqueue(track)
               .then(() => {
-                toast.success(`„${track.title}“ zur Karaoke-Warteschlange hinzugefügt.`);
+                toast.success(trackStrings.menu.karaoke.addedToQueue(track.title));
               })
               .catch(() => {});
           },
@@ -132,7 +135,7 @@ export function useTrackMenuItems(
       }
     } else {
       items.push({
-        label: "Für Karaoke vorbereiten",
+        label: s.karaoke.prepare,
         icon: <MicrophoneIcon {...ICON} />,
         separated: true,
         onClick: () => {
@@ -141,9 +144,9 @@ export function useTrackMenuItems(
             .enqueue(track, { force: karaokeStatusKind === "failed" })
             .then((nextStatus) => {
               if (nextStatus.status === "ready") {
-                toast.success(`„${track.title}“ ist für Karaoke bereit und eingereiht.`);
+                toast.success(trackStrings.menu.karaoke.readyAndQueued(track.title));
               } else {
-                toast.info(`„${track.title}“ wird für Karaoke vorbereitet…`);
+                toast.info(trackStrings.menu.karaoke.isPreparing(track.title));
               }
             })
             .catch(() => {});
@@ -153,14 +156,14 @@ export function useTrackMenuItems(
   }
   if (track.album_id)
     items.push({
-      label: "Zum Album",
+      label: s.toAlbum,
       icon: <MusicNoteIcon {...ICON} />,
       separated: true,
       onClick: () => navigate(`/album/${track.album_id}`),
     });
   if (track.artist_id)
     items.push({
-      label: "Zum Künstler",
+      label: s.toArtist,
       icon: <UserIcon {...ICON} />,
       separated: !track.album_id,
       onClick: () => navigate(`/artist/${track.artist_id}`),
@@ -168,7 +171,7 @@ export function useTrackMenuItems(
   extraItems.forEach((item, index) => items.push({ ...item, separated: item.separated ?? index === 0 }));
   if (onRemove)
     items.push({
-      label: removeLabel,
+      label: removeLabel ?? s.removeFromPlaylist,
       icon: <TrashIcon {...ICON} />,
       danger: true,
       separated: true,
@@ -204,6 +207,7 @@ export default function TrackMenu({
   onRemove,
   extraItems,
 }: Pick<TrackActionsMenuProps, "track" | "onRemove" | "extraItems">) {
+  const s = useStrings(trackStrings).menu;
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
   function openMenu(e: React.MouseEvent<HTMLButtonElement>) {
@@ -218,10 +222,10 @@ export default function TrackMenu({
       <button
         type="button"
         onClick={openMenu}
-        aria-label={`Weitere Optionen für ${track.title}`}
+        aria-label={s.moreOptionsFor(track.title)}
         aria-haspopup="menu"
         aria-expanded={!!pos}
-        title="Weitere Optionen"
+        title={s.moreOptions}
         className="action-icon h-9 min-h-9 w-9 aria-expanded:bg-foreground/[0.08] aria-expanded:text-foreground max-sm:h-11 max-sm:w-11"
       >
         <MoreIcon />

@@ -3,9 +3,11 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
+import { useStrings } from "@/hooks/useStrings";
 import { useTrackAudioMeta } from "@/hooks/useTrackAudioMeta";
 import { formatTime } from "@/lib/format";
 import Scrubber from "@/components/player/Scrubber";
+import { playerStrings } from "./playerStrings";
 import { heldPosition, progressRatio, scrubTrackKey, type ScrubDrag } from "./scrubState";
 import { formatTransitionRemaining, transitionKindLabel } from "./transitionDisplay";
 import { userMessage } from "@/lib/userMessage";
@@ -26,6 +28,7 @@ export default function WaveformScrubber({
   disabled?: boolean;
   className?: string;
 }) {
+  const strings = useStrings(playerStrings);
   const track = usePlayerStore(currentTrack);
   const trackKey = usePlayerStore(scrubTrackKey);
   const duration = usePlayerStore((s) => s.duration || 0);
@@ -54,7 +57,7 @@ export default function WaveformScrubber({
       <div className={`rounded-lg bg-[var(--dark)] px-3 py-2 text-[#f4f0e6] [--foreground:#f4f0e6] [--accent-soft:var(--light)] ${className}`}>
         {metaQuery.isError && (
           <p role="status" className="mb-1.5 font-mono text-[10px] text-[#ffb4a8]">
-            Wellenform nicht verfügbar: {userMessage(metaQuery.error)}
+            {strings.waveformUnavailable(userMessage(metaQuery.error))}
           </p>
         )}
         <Scrubber showTimes disabled={disabled} />
@@ -133,11 +136,11 @@ export default function WaveformScrubber({
         ref={containerRef}
         role="slider"
         tabIndex={disabled ? -1 : 0}
-        aria-label="Wellenform-Position"
+        aria-label={strings.waveformPosition}
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(displayTime)}
-        aria-valuetext={`${formatTime(displayTime)} von ${formatTime(duration)}`}
+        aria-valuetext={strings.positionOf(formatTime(displayTime), formatTime(duration))}
         aria-disabled={disabled}
         data-transitioning={transition !== null ? "true" : undefined}
         onPointerDown={handlePointerDown}
@@ -165,7 +168,7 @@ export default function WaveformScrubber({
         {introPct !== null && (
           <span
             aria-hidden="true"
-            title={`Intro-Ende ${formatTime(meta!.intro_end_sec!)}`}
+            title={strings.introEnd(formatTime(meta!.intro_end_sec!))}
             style={{ left: `${introPct}%` }}
             className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-dotted border-current"
           />
@@ -173,7 +176,7 @@ export default function WaveformScrubber({
         {outroPct !== null && (
           <span
             aria-hidden="true"
-            title={`Outro-Start ${formatTime(meta!.outro_start_sec!)}`}
+            title={strings.outroStart(formatTime(meta!.outro_start_sec!))}
             style={{ left: `${outroPct}%` }}
             className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-dotted border-current"
           />

@@ -1,6 +1,8 @@
 "use client";
 
 import { SearchIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
+import { libraryStrings } from "../libraryStrings";
 
 /** Compact "filter this list" field. `label` is the accessible name (and default placeholder). */
 export default function ListFilter({
@@ -33,11 +35,12 @@ export default function ListFilter({
 
 /** Shown instead of the list when the filter excludes every entry. */
 export function NoFilterMatch({ term, onReset }: { term: string; onReset: () => void }) {
+  const s = useStrings(libraryStrings).filter;
   return (
     <div role="status" className="flex flex-wrap items-center gap-3 py-6 text-sm text-muted">
-      <span>Nichts passt zu „{term.trim()}“.</span>
+      <span>{s.noMatch(term.trim())}</span>
       <button type="button" className="action-secondary min-h-9 px-4 text-xs" onClick={onReset}>
-        Filter zurücksetzen
+        {s.reset}
       </button>
     </div>
   );

@@ -3,10 +3,12 @@
 import { useEffect, useRef } from "react";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useStrings } from "@/hooks/useStrings";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import Cover from "@/components/ui/Cover";
 import { CloseIcon } from "@/components/icons";
 import KaraokeStage, { type KaraokeStageHandle } from "./KaraokeStage";
+import { stageStrings } from "./stageStrings";
 import styles from "./karaoke.module.css";
 
 /**
@@ -16,10 +18,11 @@ import styles from "./karaoke.module.css";
  * without altering the music queue, and closing returns directly to `/karaoke`.
  */
 export default function KaraokeFullscreenStage() {
+  const s = useStrings(stageStrings);
   const stageTrack = useKaraokeQueueStore((s) => s.stageTrack);
   const stageRef = useRef<KaraokeStageHandle>(null);
   const closeStage = () => {
-    if (!stageRef.current) throw new Error("Die Karaoke-Bühne ist nicht mehr verfügbar.");
+    if (!stageRef.current) throw new Error("The karaoke stage is no longer available.");
     stageRef.current.requestClose();
   };
   const rootRef = useRef<HTMLDivElement>(null);
@@ -42,7 +45,7 @@ export default function KaraokeFullscreenStage() {
       ref={rootRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`Karaoke-Studio: ${stageTrack.title}`}
+      aria-label={s.dialog(stageTrack.title)}
       className="fixed inset-0 z-[85] flex h-dvh flex-col bg-backdrop text-foreground"
     >
       <header className={`${styles.stageHeader} flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-background px-4 py-2.5 sm:px-6`}>
@@ -63,17 +66,17 @@ export default function KaraokeFullscreenStage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2.5">
-          <span className="hidden rounded-full border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-accent sm:inline">Beta</span>
+          <span className="hidden rounded-full border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-accent sm:inline">{s.beta}</span>
           <button
             data-dialog-autofocus
             type="button"
             onClick={closeStage}
-            aria-label="Karaoke-Bühne schließen"
-            title="Schließen (Esc)"
+            aria-label={s.closeStage}
+            title={s.closeStageTitle}
             className="action-secondary min-h-9 gap-1.5 px-3 text-xs"
           >
             <CloseIcon width={15} height={15} />
-            <span>Schließen</span>
+            <span>{s.close}</span>
           </button>
         </div>
       </header>

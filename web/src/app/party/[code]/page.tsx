@@ -4,7 +4,9 @@ import { use, useEffect, useRef, useState, type FormEvent } from "react";
 import { useIsMutating } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useMe } from "@/hooks/useAuth";
+import { useStrings } from "@/hooks/useStrings";
 import { usePlayerStore } from "@/store/player";
+import { partyStrings } from "@/lib/partyStrings";
 import { playlistPath } from "@/lib/slugs";
 import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
@@ -17,6 +19,7 @@ import Switch from "@/components/ui/Switch";
 import MembersCard from "./MembersCard";
 import PartyQueue from "./PartyQueue";
 import PartySearch from "./PartySearch";
+import { partyPageStrings } from "./partyPageStrings";
 import { PartyBlocked, PartyEnded, PartySkeleton } from "./PartyStates";
 import GuestParty from "./GuestParty";
 import ShareCard from "./ShareCard";
@@ -33,10 +36,11 @@ export default function PartyPage({ params }: { params: Promise<{ code: string }
 
 /** Spotify Jam-aligned party view for signed-in accounts. */
 function MemberParty({ code }: { code: string }) {
+  const s = useStrings(partyPageStrings);
   const router = useRouter();
   const session = usePartySession(code);
   const filling = useIsMutating({ mutationKey: ["party-auto-dj", code] }) > 0;
-  const buffering = usePlayerStore((s) => s.isBuffering);
+  const buffering = usePlayerStore((state) => state.isBuffering);
   const search = usePartySearch();
   const share = useShareLink(code);
   const [confirmExit, setConfirmExit] = useState<"leave" | "end" | null>(null);
@@ -79,7 +83,7 @@ function MemberParty({ code }: { code: string }) {
   }, [party?.latest_reaction]);
 
   if (session.ended) {
-    return <PartyEnded reason={session.endedReason ?? "Diese Jam wurde beendet."} />;
+    return <PartyEnded reason={session.endedReason ?? partyStrings.ended} />;
   }
   if (session.hasLeft && !party) {
     return <PartySkeleton />;
@@ -87,10 +91,10 @@ function MemberParty({ code }: { code: string }) {
   if (session.joinError) {
     return (
       <PartyBlocked
-        title="Beitritt nicht möglich"
+        title={s.joinBlocked}
         message={session.joinError}
-        retryLabel="Erneut versuchen"
-        busyLabel="Beitritt wird versucht…"
+        retryLabel={s.retryJoin}
+        busyLabel={s.retryingJoin}
         busy={session.joining}
         onRetry={session.retryJoin}
       />
@@ -100,10 +104,10 @@ function MemberParty({ code }: { code: string }) {
   if (!party) {
     return (
       <PartyBlocked
-        title="Jam nicht verfügbar"
+        title={s.unavailable}
         message={session.loadError}
-        retryLabel="Erneut laden"
-        busyLabel="Jam wird geladen…"
+        retryLabel={s.reload}
+        busyLabel={s.loading}
         busy={session.reloading}
         onRetry={session.reload}
       />
@@ -120,11 +124,11 @@ function MemberParty({ code }: { code: string }) {
     const trimmed = draftName.trim();
     if (!trimmed) return;
     setEditingName(false);
-    void session.saveSettings({ name: trimmed }, "Jam umbenannt.");
+    void session.saveSettings({ name: trimmed }, s.renamed);
   };
 
   const openSaveDialog = () => {
-    setSaveName(party.name ? `Jam: ${party.name}` : `Jam ${party.code}`);
+    setSaveName(s.savePlaylistDefaultName(party.name, party.code));
     setSaveCollaborative(true);
     setSaveDialogOpen(true);
   };
@@ -141,9 +145,7 @@ function MemberParty({ code }: { code: string }) {
       setSaveDialogOpen(false);
       router.push(playlistPath(created));
     } catch (cause) {
-      toast.error(
-        `Playlist konnte nicht gespeichert werden: ${userMessage(cause)}`,
-      );
+      toast.error(partyPageStrings.savePlaylistFailed(userMessage(cause)));
     } finally {
       setSavingPlaylist(false);
     }
@@ -159,7 +161,7 @@ function MemberParty({ code }: { code: string }) {
     <div className="animate-in">
       <header className="mb-8 grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="min-w-0">
-          <p className="page-eyebrow">Jam</p>
+          <p className="page-eyebrow">{s.jam}</p>
           {editingName ? (
             <form onSubmit={submitRename} className="mt-2 flex flex-wrap items-center gap-2">
               <input
@@ -168,27 +170,27 @@ function MemberParty({ code }: { code: string }) {
                 onChange={(event) => setDraftName(event.target.value)}
                 maxLength={80}
                 autoFocus
-                aria-label="Jam-Name"
-                placeholder="Name der Jam"
+                aria-label={s.nameLabel}
+                placeholder={s.namePlaceholder}
                 className="field-input max-w-md font-display text-xl font-bold"
               />
               <button type="submit" disabled={!draftName.trim() || session.settingsPending} className="action-primary min-h-11 px-4 text-sm">
-                Speichern
+                {s.save}
               </button>
               <button type="button" onClick={() => setEditingName(false)} className="action-secondary min-h-11 px-4 text-sm">
-                Abbrechen
+                {s.cancel}
               </button>
             </form>
           ) : (
             <div className="flex items-center gap-3">
-              <h1 className="page-title">{party.name || "Jam"}</h1>
+              <h1 className="page-title">{party.name || s.jam}</h1>
               {isHost && (
                 <button
                   type="button"
                   onClick={startRename}
                   disabled={session.settingsPending}
-                  aria-label="Jam umbenennen"
-                  title="Jam umbenennen"
+                  aria-label={s.rename}
+                  title={s.rename}
                   className="action-icon mt-1 h-10 w-10 shrink-0"
                 >
                   <EditIcon width={18} height={18} />
@@ -201,29 +203,29 @@ function MemberParty({ code }: { code: string }) {
               {session.isStale ? (
                 <span className="flex items-center gap-2 text-danger">
                   <span aria-hidden="true" className="h-2 w-2 rounded-full bg-danger" />
-                  Nicht aktuell
+                  {s.stale}
                 </span>
               ) : (
                 <span className="flex items-center gap-2 text-accent">
                   <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />
-                  Live
+                  {s.live}
                 </span>
               )}
               <span aria-hidden="true" className="text-subtle">
                 /
               </span>
               {isHost ? (
-                <span className="text-foreground">Du bist Host</span>
+                <span className="text-foreground">{s.youAreHost}</span>
               ) : (
                 <span className="min-w-0 break-words">
-                  Host <span className="normal-case text-foreground">{party.host_name}</span>
+                  {s.hostBefore}<span className="normal-case text-foreground">{party.host_name}</span>
                 </span>
               )}
               <span aria-hidden="true" className="text-subtle">
                 /
               </span>
               <span className="tabular-nums">
-                {party.members.length} {party.members.length === 1 ? "Person" : "Personen"}
+                {s.people(party.members.length)}
               </span>
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -233,7 +235,7 @@ function MemberParty({ code }: { code: string }) {
                 className="action-primary"
               >
                 <CinemaIcon width={16} height={16} />
-                Party-Screen
+                {s.openScreen}
               </button>
               {party.tracks.length > 0 && (
                 <button
@@ -242,7 +244,7 @@ function MemberParty({ code }: { code: string }) {
                   className="action-secondary"
                 >
                   <SavePlaylistIcon width={16} height={16} />
-                  Als Playlist speichern
+                  {s.savePlaylist}
                 </button>
               )}
               {isHost ? (
@@ -253,7 +255,7 @@ function MemberParty({ code }: { code: string }) {
                     disabled={session.queueLocked}
                     className="action-secondary border-danger/35 text-danger hover:border-danger hover:bg-danger/10"
                   >
-                    {session.leaving ? "Wird beendet…" : "Jam beenden"}
+                    {session.leaving ? s.ending : s.end}
                   </button>
                   <button
                     type="button"
@@ -261,7 +263,7 @@ function MemberParty({ code }: { code: string }) {
                     disabled={session.queueLocked}
                     className="action-secondary"
                   >
-                    Verlassen
+                    {s.leaveShort}
                   </button>
                 </>
               ) : (
@@ -271,7 +273,7 @@ function MemberParty({ code }: { code: string }) {
                   disabled={session.queueLocked}
                   className="action-secondary"
                 >
-                  {session.leaving ? "Jam wird verlassen…" : "Jam verlassen"}
+                  {session.leaving ? s.leaving : s.leave}
                 </button>
               )}
             </div>
@@ -284,7 +286,7 @@ function MemberParty({ code }: { code: string }) {
           className="group flex min-h-11 w-full min-w-0 items-end justify-between gap-6 border-y border-hairline py-3 text-left transition-colors hover:border-foreground/30 disabled:opacity-60 motion-reduce:transition-none lg:w-auto lg:flex-col lg:items-end lg:justify-end lg:gap-2 lg:border-y-0 lg:border-l lg:py-1 lg:pl-8 lg:text-right"
         >
           <span className="min-w-0">
-            <span className="label-mono block">Jam-Code</span>
+            <span className="label-mono block">{s.code}</span>
             <span className="mt-1.5 block break-all font-mono text-[clamp(2.25rem,10vw,3.5rem)] font-semibold leading-none tracking-[0.1em] text-foreground tabular-nums">
               {party.code}
             </span>
@@ -296,7 +298,7 @@ function MemberParty({ code }: { code: string }) {
             }`}
           >
             {share.copied ? <CheckCircleIcon width={15} height={15} /> : <CopyIcon width={15} height={15} />}
-            {share.copied ? "Link kopiert" : "Link kopieren"}
+            {share.copied ? s.linkCopied : s.copyLink}
           </span>
         </button>
       </header>
@@ -313,15 +315,15 @@ function MemberParty({ code }: { code: string }) {
           className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-panel)] border border-accent/35 bg-[color-mix(in_srgb,var(--accent)_10%,var(--panel))] px-4 py-3 text-sm"
         >
           <p className="min-w-0 text-foreground">
-            <strong className="font-semibold">Wiedergabe getrennt.</strong>{" "}
-            <span className="text-muted">Du hörst gerade andere Musik – die Jam läuft unabhängig weiter.</span>
+            <strong className="font-semibold">{s.detachedTitle}</strong>{" "}
+            <span className="text-muted">{s.detachedBody}</span>
           </p>
           <button
             type="button"
             onClick={session.rejoinPlayback}
             className="action-primary min-h-9 shrink-0 px-4 text-xs"
           >
-            Wieder mit Jam verbinden
+            {s.reattach}
           </button>
         </div>
       )}
@@ -331,7 +333,7 @@ function MemberParty({ code }: { code: string }) {
             {session.loadError}
           </p>
           <button type="button" onClick={session.reload} disabled={session.reloading} className="action-secondary min-h-9 px-4 text-xs">
-            {session.reloading ? "Jam wird geladen…" : "Erneut laden"}
+            {session.reloading ? s.loading : s.reload}
           </button>
         </div>
       )}
@@ -341,17 +343,17 @@ function MemberParty({ code }: { code: string }) {
         {isHost ? (
           <>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-foreground">Gäste dürfen Wiedergabe steuern</p>
-              <p className="text-xs leading-relaxed text-muted">Abspielen, pausieren, überspringen und Reihenfolge ändern.</p>
+              <p className="text-sm font-semibold text-foreground">{s.guestControl}</p>
+              <p className="text-xs leading-relaxed text-muted">{s.guestControlDetail}</p>
             </div>
             <Switch
-              label="Gäste dürfen Wiedergabe steuern"
+              label={s.guestControl}
               checked={guestsCanControl}
               disabled={session.settingsPending}
               onChange={(checked) =>
                 void session.saveSettings(
                   { guests_can_control: checked },
-                  checked ? "Teilnehmer dürfen jetzt steuern." : "Nur noch du steuerst die Wiedergabe.",
+                  checked ? s.guestControlOn : s.guestControlOff,
                 )
               }
             />
@@ -363,29 +365,25 @@ function MemberParty({ code }: { code: string }) {
               <span>
                 {guestsCanControl ? (
                   <>
-                    <span className="font-medium text-foreground">Alle steuern die Wiedergabe.</span>{" "}
-                    {session.listenLocally
-                      ? "Deine Wiedergabe läuft synchron auf diesem Gerät."
-                      : "Du steuerst die Jam ohne eigene Audio-Ausgabe."}
+                    <span className="font-medium text-foreground">{s.everyoneControls}</span>{" "}
+                    {session.listenLocally ? s.controlListening : s.controlSilent}
                   </>
                 ) : (
                   <>
-                    <span className="font-medium text-foreground">{party.host_name} steuert die Wiedergabe.</span>{" "}
-                    {session.listenLocally
-                      ? "Deine Wiedergabe folgt automatisch – Songs kannst du jederzeit hinzufügen."
-                      : "Audio läuft nur beim Host – du kannst Songs beisteuern ohne Echo im Raum."}
+                    <span className="font-medium text-foreground">{s.hostControls(party.host_name)}</span>{" "}
+                    {session.listenLocally ? s.followListening : s.followSilent}
                   </>
                 )}
               </span>
             </div>
-            <div role="group" aria-label="Hörmodus" className="flex shrink-0 items-center gap-1.5">
+            <div role="group" aria-label={s.listeningMode} className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
                 aria-pressed={session.listenLocally}
                 onClick={() => session.setListenLocally(true)}
                 className="filter-chip min-h-9"
               >
-                Hier mithören
+                {s.listenHere}
               </button>
               <button
                 type="button"
@@ -393,7 +391,7 @@ function MemberParty({ code }: { code: string }) {
                 onClick={() => session.setListenLocally(false)}
                 className="filter-chip min-h-9"
               >
-                Nur steuern
+                {s.controlOnly}
               </button>
             </div>
           </>
@@ -403,13 +401,13 @@ function MemberParty({ code }: { code: string }) {
       {/* Live Jam 2.0 interaction bar: Emoji reactions, Vote-to-Skip, and Auto-DJ */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-panel)] border border-hairline bg-panel/55 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1" role="group" aria-label="Reaktion senden">
+          <div className="flex items-center gap-1" role="group" aria-label={s.sendReaction}>
             {PARTY_REACTION_EMOJIS.map((emoji) => (
               <button
                 key={emoji}
                 type="button"
                 onClick={() => void session.sendReaction(emoji)}
-                aria-label={`Reaktion ${emoji} senden`}
+                aria-label={s.sendEmoji(emoji)}
                 className="grid h-9 w-9 place-items-center rounded-full border border-transparent text-lg transition hover:scale-110 hover:border-hairline hover:bg-white/[0.06] active:scale-95"
               >
                 {emoji}
@@ -439,10 +437,7 @@ function MemberParty({ code }: { code: string }) {
               }`}
             >
               <NextIcon width={14} height={14} />
-              <span>
-                Skip abstimmen
-                {skipVotesNeeded > 0 ? ` (${skipVotes.length}/${skipVotesNeeded})` : ""}
-              </span>
+              <span>{s.voteSkip(skipVotes.length, skipVotesNeeded)}</span>
             </button>
           )}
           {(isHost || guestsCanControl) && (
@@ -453,7 +448,7 @@ function MemberParty({ code }: { code: string }) {
               className="action-secondary min-h-9 gap-1.5 px-3 text-xs"
             >
               <SparklesIcon width={14} height={14} className={autoDj ? "text-accent" : undefined} />
-              {filling ? "Auto-DJ sucht Titel …" : "Auto-DJ auffüllen"}
+              {filling ? s.autoDjFilling : s.autoDjFill}
             </button>
           )}
           {isHost && (
@@ -465,14 +460,12 @@ function MemberParty({ code }: { code: string }) {
                 onChange={(e) =>
                   void session.saveSettings(
                     { auto_dj: e.target.checked },
-                    e.target.checked
-                      ? "Auto-DJ aktiviert – füllt die Jam automatisch auf."
-                      : "Auto-DJ deaktiviert.",
+                    e.target.checked ? s.autoDjOn : s.autoDjOff,
                   )
                 }
                 className="h-3.5 w-3.5 accent-[var(--accent)]"
               />
-              Auto-DJ
+              {s.autoDj}
             </label>
           )}
         </div>
@@ -534,8 +527,8 @@ function MemberParty({ code }: { code: string }) {
       <Modal
         open={saveDialogOpen}
         onClose={() => setSaveDialogOpen(false)}
-        title="Jam als Playlist speichern"
-        description={`${party.tracks.length} ${party.tracks.length === 1 ? "Titel" : "Titel"} aus dieser Jam übernehmen.`}
+        title={s.savePlaylistTitle}
+        description={s.savePlaylistBody(party.tracks.length)}
         footer={
           <>
             <button
@@ -544,7 +537,7 @@ function MemberParty({ code }: { code: string }) {
               disabled={savingPlaylist}
               className="action-secondary"
             >
-              Abbrechen
+              {s.cancel}
             </button>
             <button
               type="submit"
@@ -552,14 +545,14 @@ function MemberParty({ code }: { code: string }) {
               disabled={savingPlaylist}
               className="action-primary"
             >
-              {savingPlaylist ? "Speichert…" : "Playlist erstellen"}
+              {savingPlaylist ? s.savingPlaylist : s.createPlaylist}
             </button>
           </>
         }
       >
         <form id="party-save-playlist-form" onSubmit={(e) => void submitSavePlaylist(e)} className="flex flex-col gap-4 pt-1">
           <label className="flex flex-col gap-1.5 text-sm font-medium">
-            Name der Playlist
+            {s.savePlaylistName}
             <input
               data-dialog-autofocus
               type="text"
@@ -577,9 +570,9 @@ function MemberParty({ code }: { code: string }) {
               className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
             />
             <span>
-              <strong className="block font-semibold text-foreground">Als gemeinsame Playlist erstellen</strong>
+              <strong className="block font-semibold text-foreground">{s.savePlaylistShared}</strong>
               <span className="block text-xs text-muted">
-                Alle angemeldeten Jam-Teilnehmer werden direkt als Mitwirkende hinzugefügt.
+                {s.savePlaylistSharedDetail}
               </span>
             </span>
           </label>
@@ -588,9 +581,9 @@ function MemberParty({ code }: { code: string }) {
 
       <ConfirmDialog
         open={confirmTransfer !== null}
-        title="Host-Rolle übergeben?"
-        confirmLabel="Host übergeben"
-        cancelLabel="Abbrechen"
+        title={s.transferTitle}
+        confirmLabel={s.transferConfirm}
+        cancelLabel={s.cancel}
         busy={session.queuePending}
         onCancel={() => setConfirmTransfer(null)}
         onConfirm={() => {
@@ -600,14 +593,14 @@ function MemberParty({ code }: { code: string }) {
           void session.transferHost(target.key, target.name);
         }}
       >
-        {confirmTransfer?.name} übernimmt die Steuerung als Host dieser Jam. Du bleibst als Teilnehmer dabei.
+        {confirmTransfer && s.transferBody(confirmTransfer.name)}
       </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmExit !== null}
-        title={confirmExit === "end" ? "Jam für alle beenden?" : "Jam verlassen?"}
-        confirmLabel={confirmExit === "end" ? "Jam beenden" : "Verlassen"}
-        cancelLabel="Bleiben"
+        title={confirmExit === "end" ? s.endTitle : s.leaveTitle}
+        confirmLabel={confirmExit === "end" ? s.end : s.leaveShort}
+        cancelLabel={s.stay}
         destructive
         busy={session.leaving}
         onCancel={() => setConfirmExit(null)}
@@ -618,11 +611,7 @@ function MemberParty({ code }: { code: string }) {
           else void session.leaveParty();
         }}
       >
-        {confirmExit === "end"
-          ? "Die Jam wird für alle Teilnehmer beendet und die gemeinsame Warteschlange geschlossen."
-          : isHost
-            ? null
-            : "Deine Wiedergabe folgt danach nicht mehr dem Host. Über den Einladungslink kannst du wieder beitreten."}
+        {confirmExit === "end" ? s.endBody : isHost ? null : s.leaveBody}
       </ConfirmDialog>
     </div>
   );

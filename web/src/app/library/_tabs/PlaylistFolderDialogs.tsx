@@ -7,8 +7,10 @@ import {
   useDeletePlaylistFolder,
   useRenamePlaylistFolder,
 } from "@/hooks/usePlaylistFolders";
+import { useStrings } from "@/hooks/useStrings";
 import type { PlaylistFolder } from "@/types";
 import { userMessage } from "@/lib/userMessage";
+import { libraryStrings } from "../libraryStrings";
 
 const FOLDER_NAME_MAX_LENGTH = 120;
 
@@ -17,6 +19,7 @@ const FOLDER_NAME_MAX_LENGTH = 120;
  * field always starts from the folder's current name.
  */
 export function FolderNameDialog({ folder, onClose }: { folder?: PlaylistFolder; onClose: () => void }) {
+  const s = useStrings(libraryStrings);
   const create = useCreatePlaylistFolder();
   const rename = useRenamePlaylistFolder();
   const mutation = folder ? rename : create;
@@ -39,14 +42,14 @@ export function FolderNameDialog({ folder, onClose }: { folder?: PlaylistFolder;
       onClose={() => {
         if (!mutation.isPending) onClose();
       }}
-      title={folder ? "Ordner umbenennen" : "Neuer Ordner"}
+      title={folder ? s.folders.renameTitle : s.folders.newFolder}
       footer={
         <>
           <button type="button" onClick={onClose} disabled={mutation.isPending} className="action-secondary">
-            Abbrechen
+            {s.cancel}
           </button>
           <button type="submit" form={formId} disabled={!trimmed || mutation.isPending} className="action-primary">
-            {mutation.isPending ? "Wird gespeichert…" : folder ? "Umbenennen" : "Erstellen"}
+            {mutation.isPending ? s.folders.saving : folder ? s.folders.rename : s.folders.create}
           </button>
         </>
       }
@@ -54,7 +57,7 @@ export function FolderNameDialog({ folder, onClose }: { folder?: PlaylistFolder;
       <form id={formId} onSubmit={save} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <label className="label-mono flex items-baseline justify-between gap-3" htmlFor={inputId}>
-            <span>Name</span>
+            <span>{s.name}</span>
             <span aria-hidden="true" className="tabular-nums">
               {name.length}/{FOLDER_NAME_MAX_LENGTH}
             </span>
@@ -64,7 +67,7 @@ export function FolderNameDialog({ folder, onClose }: { folder?: PlaylistFolder;
             className="field-input font-display text-lg font-bold tracking-tight placeholder:font-semibold"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="z. B. Sport"
+            placeholder={s.folders.namePlaceholder}
             maxLength={FOLDER_NAME_MAX_LENGTH}
             autoComplete="off"
             required
@@ -73,7 +76,7 @@ export function FolderNameDialog({ folder, onClose }: { folder?: PlaylistFolder;
         </div>
         {mutation.isError && (
           <p role="alert" className="error-panel">
-            {folder ? "Der Ordner konnte nicht umbenannt werden" : "Der Ordner konnte nicht erstellt werden"}: {userMessage(mutation.error)}
+            {folder ? s.folders.renameFailed(userMessage(mutation.error)) : s.folders.createFailed(userMessage(mutation.error))}
           </p>
         )}
       </form>
@@ -83,8 +86,8 @@ export function FolderNameDialog({ folder, onClose }: { folder?: PlaylistFolder;
 
 /** Confirms deleting a folder; its playlists return to the library top level. */
 export function DeleteFolderDialog({ folder, onClose }: { folder: PlaylistFolder; onClose: () => void }) {
+  const s = useStrings(libraryStrings);
   const remove = useDeletePlaylistFolder();
-  const count = folder.playlist_ids.length;
   return (
     <Modal
       open
@@ -92,21 +95,12 @@ export function DeleteFolderDialog({ folder, onClose }: { folder: PlaylistFolder
       onClose={() => {
         if (!remove.isPending) onClose();
       }}
-      title="Ordner löschen?"
-      description={
-        count === 0 ? (
-          <>„{folder.name}“ ist leer und wird gelöscht.</>
-        ) : (
-          <>
-            „{folder.name}“ wird gelöscht. {count === 1 ? "Die Playlist darin bleibt" : `Die ${count} Playlists darin bleiben`} erhalten und
-            {count === 1 ? " liegt" : " liegen"} wieder direkt in deiner Mediathek.
-          </>
-        )
-      }
+      title={s.folders.deleteTitle}
+      description={s.folders.deleteBody(folder.name, folder.playlist_ids.length)}
       footer={
         <>
           <button type="button" data-dialog-autofocus onClick={onClose} disabled={remove.isPending} className="action-secondary">
-            Abbrechen
+            {s.cancel}
           </button>
           <button
             type="button"
@@ -116,14 +110,14 @@ export function DeleteFolderDialog({ folder, onClose }: { folder: PlaylistFolder
             disabled={remove.isPending}
             className="action-secondary action-danger border-danger/40 hover:border-danger/70"
           >
-            {remove.isPending ? "Wird gelöscht…" : "Löschen"}
+            {remove.isPending ? s.folders.deleting : s.folders.deleteConfirm}
           </button>
         </>
       }
     >
       {remove.isError ? (
         <p role="alert" className="error-panel">
-          Der Ordner konnte nicht gelöscht werden: {userMessage(remove.error)}
+          {s.folders.deleteFailed(userMessage(remove.error))}
         </p>
       ) : null}
     </Modal>

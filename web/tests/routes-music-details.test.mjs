@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setLocale } from "../src/lib/i18n.ts";
+import { compileSource, moduleUrl } from "./support/compile.mjs";
 
-const fixture = { account: null, mixes: null, radar: null };
+const fixture = { account: null, mixes: null, radar: null, player: null };
 globalThis.__musicDetailsFixture = fixture;
 
-const moduleUrl = (source) =>
-  `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const reactUrl = import.meta.resolve("react");
 const jsxUrl = import.meta.resolve("react/jsx-runtime");
 const styleUrl = moduleUrl(
@@ -30,22 +28,7 @@ const styleUrl = moduleUrl(
   })};`,
 );
 
-async function compileRoute(path, givenImports) {
-  const imports = { "@/lib/userMessage": new URL("../src/lib/userMessage.ts", import.meta.url).href, ...givenImports };
-  const source = await readFile(new URL(path, import.meta.url), "utf8");
-  const compiled = ts
-    .transpileModule(source, {
-      compilerOptions: {
-        jsx: ts.JsxEmit.ReactJSX,
-        module: ts.ModuleKind.ESNext,
-      },
-    })
-    .outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
-      assert.ok(imports[name], `Unmocked music detail import: ${name}`);
-      return `from ${JSON.stringify(imports[name])}`;
-    });
-  return moduleUrl(compiled);
-}
+const compileRoute = (path, imports) => compileSource(path.replace("../", ""), imports, "music detail");
 
 const nextLinkUrl = moduleUrl(
   `import {createElement} from ${JSON.stringify(reactUrl)}; export default function Link({href, children, ...props}) { return createElement("a", {...props, href}, children); }`,
@@ -54,7 +37,7 @@ const skeletonUrl = moduleUrl(
   `import {createElement} from ${JSON.stringify(reactUrl)}; export const DetailHeaderSkeleton = () => createElement("span", {"data-testid": "header-loading"}); export const RowListSkeleton = () => createElement("span", {"data-testid": "tracks-loading"});`,
 );
 const playerStoreUrl = moduleUrl(
-  `export const usePlayerStore = selector => selector({playQueue() {}, addManyToQueue() {}});`,
+  `export const usePlayerStore = selector => selector({playQueue() {}, addManyToQueue() {}, ...globalThis.__musicDetailsFixture.player});`,
 );
 const iconsUrl = moduleUrl(
   `export const PlayIcon = () => null; export const PauseIcon = PlayIcon; export const ShuffleIcon = PlayIcon; export const MoreIcon = PlayIcon; export const QueueIcon = PlayIcon; export const RefreshIcon = PlayIcon; export const SavePlaylistIcon = PlayIcon; export const SparklesIcon = PlayIcon; export const SpinnerIcon = PlayIcon;`,
@@ -138,7 +121,7 @@ const imports = {
     `export const useMe = () => globalThis.__musicDetailsFixture.account;`,
   ),
   "@/hooks/useReleaseRadar": moduleUrl(
-    `export const RADAR_TITLE = "Dein Release Radar"; export const useReleaseRadar = () => globalThis.__musicDetailsFixture.radar; export const useRefreshReleaseRadar = () => ({mutate() {}, isPending: false, isSuccess: false, error: null}); export const useReleaseRadarSeen = () => ({markVisibleTracksSeen() {}});`,
+    `export const useReleaseRadar = () => globalThis.__musicDetailsFixture.radar; export const useRefreshReleaseRadar = () => ({mutate() {}, isPending: false, isSuccess: false, error: null}); export const useReleaseRadarSeen = () => ({markVisibleTracksSeen() {}});`,
   ),
   "@/store/player": playerStoreUrl,
   "@/lib/api": moduleUrl(`export const api = {};`),
@@ -343,4 +326,32 @@ test("the mix page keeps its rows free of radar reasons", () => {
   const html = mixScreen();
   assert.match(html, /Mix song/);
   assert.doesNotMatch(html, /data-testid="note|Warum im Radar/);
+});
+
+test("a mix or radar started before a language change can still be paused on its page", () => {
+  reset();
+  const track = { id: "1", title: "Song", artist: "Fremder", artist_id: "7", radar_reason: { kind: "followed", artist_id: "7", artist_name: "Fremder", play_count: 0 } };
+  fixture.mixes = success([{ key: "mix", title: "Weil du Nachtfalter gehört hast", tracks: [track] }]);
+  fixture.radar = success([track]);
+  const pausable = (screen) => /aria-label="(Pause|Pausieren|[^"]*pausieren)[^"]*"/i.test(screen());
+  const plays = (queueContext) => ({ index: 0, queue: [track], origins: ["context"], isPlaying: true, queueContext });
+  try {
+    for (const [screen, de, en] of [
+      [mixScreen, "Weil du Nachtfalter gehört hast", "Because you listened to Nachtfalter"],
+      [radarScreen, "Dein Release Radar", "Your Release Radar"],
+    ]) {
+      for (const locale of ["de", "en"]) {
+        setLocale(locale);
+        for (const label of [de, en]) {
+          fixture.player = plays(label);
+          assert.equal(pausable(screen), true, `${locale}: ${label}`);
+        }
+        fixture.player = plays("Etwas anderes");
+        assert.equal(pausable(screen), false, locale);
+      }
+    }
+  } finally {
+    setLocale("de");
+    fixture.player = null;
+  }
 });

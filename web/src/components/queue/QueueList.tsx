@@ -1,6 +1,7 @@
 "use client";
 
 import type { Track } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { groupUpcomingContextRuns, resolveQueueTailMode } from "@/lib/autoRadio";
 import { PlayIcon, PauseIcon, QueueIcon, ChevronDownIcon, RadioIcon, SparklesIcon } from "@/components/icons";
@@ -12,6 +13,7 @@ import EqualizerBars from "@/components/EqualizerBars";
 import Cover from "@/components/ui/Cover";
 import QueueItem from "./QueueItem";
 import QueueAutoRadioFooter from "./QueueAutoRadioFooter";
+import { queueStrings } from "./queueStrings";
 import { useQueueReorder } from "./useQueueReorder";
 
 interface Entry {
@@ -35,11 +37,12 @@ export function useUpcomingQueue() {
 }
 
 function NowPlayingCard({ track, onNavigate, offlineOnly }: { track: Track; onNavigate?: () => void; offlineOnly: boolean }) {
+  const strings = useStrings(queueStrings);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const toggle = usePlayerStore((s) => s.toggle);
   return (
-    <section aria-label="Jetzt läuft" className="mb-5 px-2">
-      <h3 className="mb-2 px-1 text-xs font-semibold text-muted">Jetzt läuft</h3>
+    <section aria-label={strings.nowPlaying} className="mb-5 px-2">
+      <h3 className="mb-2 px-1 text-xs font-semibold text-muted">{strings.nowPlaying}</h3>
       <div
         className="flex items-center gap-3 rounded-xl border border-white/12 bg-[#0f0e11]/62 p-2.5 backdrop-blur-sm"
         style={{ backgroundImage: "linear-gradient(100deg, rgb(var(--ambient) / 0.26), rgb(var(--ambient) / 0.07))" }}
@@ -54,7 +57,7 @@ function NowPlayingCard({ track, onNavigate, offlineOnly }: { track: Track; onNa
             <ArtistLinks linked={!offlineOnly} track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
           </div>
         </div>
-        <button type="button" onClick={toggle} aria-label={isPlaying ? "Pause" : "Abspielen"} className="action-icon">
+        <button type="button" onClick={toggle} aria-label={isPlaying ? strings.pause : strings.play} className="action-icon">
           {isPlaying ? <PauseIcon width={18} height={18} /> : <PlayIcon width={18} height={18} />}
         </button>
       </div>
@@ -74,6 +77,7 @@ export default function QueueList({
   onNavigate?: () => void;
   offlineOnly?: boolean;
 }) {
+  const strings = useStrings(queueStrings);
   const cur = usePlayerStore(currentTrack);
   const queueContext = usePlayerStore((s) => s.queueContext);
   const radioActive = usePlayerStore((s) => s.radioActive);
@@ -151,46 +155,44 @@ export default function QueueList({
     <div data-queue-list>
       {cur && <NowPlayingCard offlineOnly={offlineOnly} track={cur} onNavigate={onNavigate} />}
       {suggestions > 0 && (
-        <section aria-label="Smart Shuffle" className="mx-2 mb-4 flex flex-wrap items-center justify-between gap-x-2 rounded-xl border border-accent/20 bg-accent/5 px-3 py-1">
+        <section aria-label={strings.smartShuffle} className="mx-2 mb-4 flex flex-wrap items-center justify-between gap-x-2 rounded-xl border border-accent/20 bg-accent/5 px-3 py-1">
           <div className="py-2">
             <h3 className="flex items-center gap-1.5 text-xs font-semibold text-accent-soft">
               <SparklesIcon width={14} height={14} aria-hidden="true" />
-              Smart Shuffle
+              {strings.smartShuffle}
             </h3>
             <p className="mt-0.5 text-xs text-muted" role="status">
-              {suggestions === 1 ? "1 Empfehlung" : `${suggestions} Empfehlungen`}
+              {strings.recommendations(suggestions)}
             </p>
           </div>
           <button
             type="button"
             className="min-h-11 rounded-lg px-2 text-xs font-semibold hover:bg-white/10"
             onClick={removeSuggestions}
-            aria-label="Kommende Smart-Shuffle-Empfehlungen entfernen"
-            title="Nur kommende Empfehlungen aus Smart Shuffle entfernen"
+            aria-label={strings.removeRecommendationsLabel}
+            title={strings.removeRecommendationsHint}
           >
-            Entfernen
+            {strings.remove}
           </button>
         </section>
       )}
-      {renderSection("manual", "Deine nächsten Titel", manual)}
+      {renderSection("manual", strings.yourNext, manual)}
       {contextRuns.map((run, runIndex) =>
         run.kind === "auto-radio"
-          ? renderSection(`auto-radio-${runIndex}`, "Auto-Radio", run.entries, {
+          ? renderSection(`auto-radio-${runIndex}`, strings.autoRadio, run.entries, {
               autoRadio: true,
-              subtitle: run.seedLabel ? `Automatisch vorgeschlagen · ähnlich zu „${run.seedLabel}“` : "Automatisch vorgeschlagen",
+              subtitle: run.seedLabel ? strings.suggestedLike(run.seedLabel) : strings.suggested,
             })
-          : renderSection(`context-${runIndex}`, queueContext ? `Aus ${queueContext}` : "Weitere Titel", run.entries),
+          : renderSection(`context-${runIndex}`, queueContext ? strings.from(queueContext) : strings.more, run.entries),
       )}
       {upcoming.length === 0 && (cur === null || tailMode === null) && (
         <div className="mx-2 flex flex-col items-center rounded-xl border border-dashed border-border px-5 py-8 text-center">
           <span className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-white/[0.06] text-muted">
             <QueueIcon width={22} height={22} />
           </span>
-          <p className="text-sm font-semibold">{cur ? "Danach ist Stille" : "Bereit für Musik"}</p>
+          <p className="text-sm font-semibold">{cur ? strings.silenceTitle : strings.readyTitle}</p>
           <p className="mt-1 max-w-[16rem] text-sm leading-relaxed text-muted">
-            {cur
-              ? "Füge Titel über das Titelmenü („Zur Warteschlange“) hinzu oder starte ein Album oder eine Playlist."
-              : "Wähle einen Titel – hier siehst du dann, was als Nächstes läuft."}
+            {cur ? strings.silenceBody : strings.readyBody}
           </p>
         </div>
       )}
@@ -198,7 +200,7 @@ export default function QueueList({
       {previous.length > 0 && (
         <details className="group mt-4 px-0.5">
           <summary className="label-mono flex cursor-pointer list-none items-center justify-between gap-2 border-t border-hairline px-3 py-3 text-muted hover:text-foreground [&::-webkit-details-marker]:hidden">
-            <span>Bereits gespielt ({previous.length})</span>
+            <span>{strings.played(previous.length)}</span>
             <ChevronDownIcon width={16} height={16} className="transition-transform group-open:rotate-180" aria-hidden="true" />
           </summary>
           <ul className="mt-1 flex flex-col opacity-80">

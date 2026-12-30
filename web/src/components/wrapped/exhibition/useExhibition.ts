@@ -7,11 +7,12 @@ import type { WrappedExhibition, WrappedYears } from "@/lib/exhibition/contract"
 import { collectImageUrls, loadImageBank } from "@/lib/exhibition/images";
 import { loadExhibitionFonts, readFontFamilies, type Scene } from "@/lib/exhibition/scene";
 import { releaseScenePosters } from "./thumbnails";
+import { wrappedStrings } from "./wrappedStrings";
 
 /** The browser's IANA time zone; the exhibition is computed in it. */
 export function localTimeZone(): string {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (!tz) throw new Error("Hörjahr: Der Browser nennt keine Zeitzone (Intl.DateTimeFormat).");
+  if (!tz) throw new Error(wrappedStrings.noTimeZone);
   return tz;
 }
 
@@ -89,7 +90,7 @@ export function useExhibitionScene(data: WrappedExhibition | undefined, attempt:
     );
     return () => {
       cancelled = true;
-      controller.abort(new Error("Hörjahr: Bildladen abgebrochen (Seite verlassen)."));
+      controller.abort(new Error("Exhibition: loading images was aborted (page left)."));
       // The scene is replaced (year switch, retry) or the page is left: free its bitmaps and poster URLs.
       if (built) releaseScene(built);
     };

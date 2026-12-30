@@ -1,12 +1,7 @@
 export type AdminSection = "usage" | "users" | "storage" | "status" | "diagnostics";
 
-export const ADMIN_SECTIONS: readonly { key: AdminSection; label: string }[] = [
-  { key: "usage", label: "Nutzung" },
-  { key: "users", label: "Benutzer & Einladungen" },
-  { key: "storage", label: "Speicher" },
-  { key: "status", label: "Systemstatus" },
-  { key: "diagnostics", label: "Diagnose" },
-];
+/** In display order; the names are in `adminStrings.sections`. */
+export const ADMIN_SECTIONS: readonly AdminSection[] = ["usage", "users", "storage", "status", "diagnostics"];
 
 export function parseAdminSection(raw: string | null | undefined): AdminSection {
   if (raw === "usage" || raw === "users" || raw === "storage" || raw === "status" || raw === "diagnostics") {

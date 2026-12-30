@@ -22,6 +22,8 @@ import { useLikedTrack, useToggleLike } from "@/hooks/useLibrary";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { toast } from "@/store/toast";
 import { userMessage } from "@/lib/userMessage";
+import { playerStrings } from "./playerStrings";
+import { sleepTimerStrings } from "./sleepTimerStrings";
 
 function usePlayerSession() {
   const userId = usePlayerStore((state) => state.accountId);
@@ -93,7 +95,7 @@ function useAutoRadio(offlineOnly: boolean) {
   useEffect(() => {
     if (!radioActive && settingsQuery.isError && awaitingAutoRadio) {
       const detail = userMessage(settingsQuery.error);
-      const message = `Auto-Radio-Einstellung konnte nicht geladen werden: ${detail}`;
+      const message = playerStrings.engine.autoRadioSettingFailed(detail);
       usePlayerStore.getState()._setAutoRadioStatus({ loading: false, error: message });
       toast.error(message);
     }
@@ -162,7 +164,7 @@ function useAutoRadio(offlineOnly: boolean) {
         fresh = pickAutoRadioBatch(seeded, state.queue, AUTO_RADIO_BATCH_SIZE);
       }
       if (fresh.length === 0) {
-        throw new Error("Keine neuen ähnlichen Titel verfügbar.");
+        throw new Error(playerStrings.engine.noSimilarTracks);
       }
       const toAppend = state.radioActive ? fresh : stampAutoRadioTracks(fresh, seedTitle);
       state.appendToQueue(toAppend);
@@ -172,10 +174,9 @@ function useAutoRadio(offlineOnly: boolean) {
         if (usePlayerStore.getState().radioSession !== requestSession) return;
         failedKey.current = attemptKey;
         const detail = userMessage(error);
-        const prefix = radioActive
-          ? "Song-Radio konnte nicht erweitert werden"
-          : "Auto-Radio konnte keine ähnlichen Titel laden";
-        const message = `${prefix}: ${detail}`;
+        const message = radioActive
+          ? playerStrings.engine.songRadioFailed(detail)
+          : playerStrings.engine.autoRadioFailed(detail);
         usePlayerStore.getState()._setAutoRadioStatus({ loading: false, error: message });
         toast.error(message);
       })
@@ -341,7 +342,7 @@ function useSleepTimer() {
       if (s.sleepAt != null && Date.now() >= s.sleepAt) {
         s.setSleepTimer(null);
         s.pause();
-        toast.info("Sleep-Timer: Wiedergabe pausiert.");
+        toast.info(sleepTimerStrings.paused);
       }
     }, 500);
     return () => window.clearInterval(interval);
@@ -371,7 +372,7 @@ function useLikeCurrentTrackShortcut() {
         { track: current, liked, matchedLikeId: matched?.id },
         {
           onSuccess: () => {
-            toast.info(liked ? "Aus Lieblingssongs entfernt." : "Zu Lieblingssongs hinzugefügt.");
+            toast.info(liked ? playerStrings.engine.unliked : playerStrings.engine.liked);
           },
         },
       );

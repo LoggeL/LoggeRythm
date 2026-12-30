@@ -9,6 +9,8 @@
  *  3. The per-song fingerprint (see sceneFingerprint) varies the chosen scene.
  */
 
+import { visualizerStrings } from "./visualizerStrings";
+
 export const SCENE_KEYS = ["laser", "monolith", "sparks", "bubbles", "smoke", "aurora", "steps", "aura"] as const;
 export type SceneKey = (typeof SCENE_KEYS)[number];
 
@@ -18,17 +20,6 @@ export type GenreScene = (typeof GENRE_SCENES)[number];
 
 /** Shown while no genre fits yet: the brand step grid. */
 export const UNDECIDED_SCENE: SceneKey = "steps";
-
-export const SCENE_LABELS: Readonly<Record<SceneKey, string>> = {
-  laser: "Laser-Tunnel",
-  monolith: "Bass-Monolith",
-  sparks: "Funkenflug",
-  bubbles: "Gummiblasen",
-  smoke: "Rauch & Rille",
-  aurora: "Polarlicht",
-  steps: "Step-Sequencer",
-  aura: "Aura",
-};
 
 /**
  * Deezer genre id → scene (ids from api.deezer.com/genre). Genres not listed
@@ -89,19 +80,19 @@ const LEGACY_PREFERENCE_KEYS = new Set(["mode"]);
 
 export function validateVisualizerPreferences(value: unknown): VisualizerPreferences {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Die gespeicherte Visualisierung muss ein Objekt sein.");
+    throw new Error(visualizerStrings.savedNotObject);
   }
   const { enabled, scene, ...rest } = value as Record<string, unknown>;
   if (typeof enabled !== "boolean") {
-    throw new Error(`Die gespeicherte Visualisierung enthält einen ungültigen Ein/Aus-Schalter: ${JSON.stringify(enabled)}.`);
+    throw new Error(visualizerStrings.savedBadSwitch(JSON.stringify(enabled)));
   }
   // Saved before the scene choice existed (no `scene` key): automatic.
   if (scene !== undefined && scene !== "auto" && !isSceneKey(scene)) {
-    throw new Error(`Die gespeicherte Visualisierung enthält eine unbekannte Szene: ${JSON.stringify(scene)}.`);
+    throw new Error(visualizerStrings.savedUnknownScene(JSON.stringify(scene)));
   }
   const unknown = Object.keys(rest).filter((key) => !LEGACY_PREFERENCE_KEYS.has(key));
   if (unknown.length) {
-    throw new Error(`Die gespeicherte Visualisierung enthält unbekannte Felder: ${unknown.join(", ")}.`);
+    throw new Error(visualizerStrings.savedUnknownFields(unknown.join(", ")));
   }
   return { enabled, scene: scene === undefined ? "auto" : scene };
 }
@@ -134,7 +125,7 @@ export interface SceneDecision {
   source: DecisionSource;
   /** Final for this track: later listening no longer changes it. */
   locked: boolean;
-  /** One German sentence on why this scene runs. */
+  /** One sentence on why this scene runs, in the app language of that moment. */
   detail: string;
   /** Consecutive evaluations in which listening disagreed with metadata. */
   dissent: number;
@@ -151,23 +142,23 @@ export const OVERRIDE_CONFIDENCE = 0.75;
 /** … held for this many consecutive evaluations (~0.5 s apart). */
 export const OVERRIDE_STREAK = 4;
 
-const pct = (p: number) => `${Math.round(p * 100)} %`;
+const percent = (p: number) => Math.round(p * 100);
 
 export function initialDecision(metadata: MetadataState): SceneDecision {
   switch (metadata.kind) {
     case "genre":
-      return { scene: metadata.scene, source: "metadata", locked: false, dissent: 0, detail: `Deezer-Genre „${metadata.genre}“. Zuhören prüft noch.` };
+      return { scene: metadata.scene, source: "metadata", locked: false, dissent: 0, detail: visualizerStrings.genreUnconfirmed(metadata.genre) };
     case "loading":
-      return { scene: UNDECIDED_SCENE, source: "pending", locked: false, dissent: 0, detail: "Genre wird geladen." };
+      return { scene: UNDECIDED_SCENE, source: "pending", locked: false, dissent: 0, detail: visualizerStrings.genreLoading };
     case "none":
       return {
         scene: UNDECIDED_SCENE, source: "pending", locked: false, dissent: 0,
         detail: metadata.names.length
-          ? `Für „${metadata.names.join(", ")}“ gibt es keine eigene Szene. Zuhören entscheidet.`
-          : "Kein Genre bei Deezer. Zuhören entscheidet.",
+          ? visualizerStrings.genreWithoutScene(metadata.names.join(", "))
+          : visualizerStrings.noGenre,
       };
     case "error":
-      return { scene: UNDECIDED_SCENE, source: "pending", locked: false, dissent: 0, detail: `Genre nicht geladen (${metadata.message}). Zuhören entscheidet.` };
+      return { scene: UNDECIDED_SCENE, source: "pending", locked: false, dissent: 0, detail: visualizerStrings.genreFailed(metadata.message) };
   }
 }
 
@@ -183,20 +174,19 @@ export function advanceDecision(
 ): SceneDecision {
   if (current.locked || !guesses?.length || seconds < LISTEN_SECONDS) return current;
   const top = guesses[0];
-  const name = `${pct(top.p)} ${SCENE_LABELS[top.scene]}`;
   if (metadata.kind !== "genre") {
     if (metadata.kind === "loading" || top.p < DECIDE_CONFIDENCE) return current;
-    return { scene: top.scene, source: "listening", locked: true, dissent: 0, detail: `Gehört: ${name}.` };
+    return { scene: top.scene, source: "listening", locked: true, dissent: 0, detail: visualizerStrings.heard(percent(top.p), visualizerStrings.scenes[top.scene]) };
   }
   if (top.scene === metadata.scene) {
-    return { ...current, scene: metadata.scene, source: "metadata", locked: true, dissent: 0, detail: `Deezer-Genre „${metadata.genre}“, vom Zuhören bestätigt (${pct(top.p)}).` };
+    return { ...current, scene: metadata.scene, source: "metadata", locked: true, dissent: 0, detail: visualizerStrings.genreConfirmed(metadata.genre, percent(top.p)) };
   }
   const dissent = top.p >= OVERRIDE_CONFIDENCE ? current.dissent + 1 : 0;
   if (dissent >= OVERRIDE_STREAK) {
-    return { scene: top.scene, source: "listening", locked: true, dissent, detail: `Deezer sagt „${metadata.genre}“, klingt aber nach ${SCENE_LABELS[top.scene]} (${pct(top.p)}).` };
+    return { scene: top.scene, source: "listening", locked: true, dissent, detail: visualizerStrings.genreOverruled(metadata.genre, visualizerStrings.scenes[top.scene], percent(top.p)) };
   }
   if (seconds >= SETTLE_SECONDS && dissent === 0) {
-    return { ...current, locked: true, dissent, detail: `Deezer-Genre „${metadata.genre}“.` };
+    return { ...current, locked: true, dissent, detail: visualizerStrings.genreSettled(metadata.genre) };
   }
   return dissent === current.dissent ? current : { ...current, dissent };
 }

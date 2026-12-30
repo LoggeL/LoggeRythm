@@ -11,6 +11,8 @@
  * `runPitchDetectorSelfCheck` for deterministic unit tests and calibration.
  */
 
+import { audioStrings } from "./audioStrings";
+
 export interface MicPitchSample {
   /** Detected fundamental frequency in Hz, or null when unvoiced/silent. */
   hz: number | null;
@@ -385,7 +387,7 @@ export function runPitchDetectorSelfCheck(
   }
   const result = detectPitchMpm(frame, sampleRate);
   if (result.hz === null || result.midi === null) {
-    throw new Error(`Tonhöhen-Selbsttest bei ${targetHz} Hz hat keinen Grundton erkannt.`);
+    throw new Error(audioStrings.tone.selfTestFailed(targetHz));
   }
   const centsError = 1200 * Math.log2(result.hz / targetHz);
   return {
@@ -641,20 +643,20 @@ export function isMicAccessDenied(error: unknown): boolean {
 
 function describeMicError(error: unknown): string {
   if (isMicAccessDenied(error)) {
-    return "Mikrofonzugriff wurde verweigert. Im Browser freigeben.";
+    return audioStrings.mic.denied;
   }
   if (error instanceof DOMException) {
     switch (error.name) {
       case "NotFoundError":
       case "DevicesNotFoundError":
-        return "Kein Mikrofon gefunden. Bitte Anschluss und Einstellungen prüfen.";
+        return audioStrings.mic.notFound;
       case "NotReadableError":
       case "TrackStartError":
-        return "Mikrofon nicht verfügbar. Nutzt eine andere App das Mikrofon?";
+        return audioStrings.mic.busy;
       case "OverconstrainedError":
-        return "Die angeforderten Mikrofon-Einstellungen werden von diesem Gerät nicht unterstützt.";
+        return audioStrings.mic.unsupportedSettings;
       default:
-        return `Mikrofonfehler (${error.name}): ${error.message || "Unbekannter Fehler"}`;
+        return audioStrings.mic.failed(error.name, error.message);
     }
   }
   if (error instanceof Error) {
@@ -726,7 +728,7 @@ export class AudioSession {
     if (failures.length > 0) {
       throw new AggregateError(
         failures,
-        `Audioressourcen konnten nicht vollständig freigegeben werden: ${failures.map(describeMicError).join(", ")}`,
+        audioStrings.mic.releaseFailed(failures.map(describeMicError).join(", ")),
       );
     }
   }
@@ -807,13 +809,11 @@ export class MicPitchTracker {
     }
 
     if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      throw new Error(
-        "Mikrofonzugriff ist in diesem Browser nicht verfügbar (erfordert HTTPS oder localhost).",
-      );
+      throw new Error(audioStrings.mic.unavailable);
     }
     const Ctor = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
     if (!Ctor) {
-      throw new Error("Web Audio API ist in diesem Browser nicht verfügbar.");
+      throw new Error(audioStrings.webAudioUnavailable);
     }
 
     const previous = this.capture ? this.stop() : null;
@@ -853,9 +853,7 @@ export class MicPitchTracker {
         signal.throwIfAborted();
       }
       if (!ctx.audioWorklet) {
-        throw new Error(
-          "Dieser Browser unterstützt AudioWorklet nicht (erforderlich für Live-Tonhöhenerkennung).",
-        );
+        throw new Error(audioStrings.mic.workletUnsupported);
       }
 
       const blob = new Blob([WORKLET_SOURCE], { type: "application/javascript" });
@@ -979,10 +977,10 @@ export class MicPitchTracker {
    * pitch detection and returns the pure detector self-check result.
    */
   async playCalibrationTone(durationMs = 1100): Promise<CalibrationSelfCheckResult> {
-    if (this.tone) throw new Error("Ein Testton läuft bereits.");
-    if (typeof window === "undefined") throw new Error("Ein Testton erfordert einen Browser mit Web Audio.");
+    if (this.tone) throw new Error(audioStrings.tone.running);
+    if (typeof window === "undefined") throw new Error(audioStrings.tone.needsWebAudio);
     const Ctor = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
-    if (!Ctor) throw new Error("Web Audio API ist in diesem Browser nicht verfügbar.");
+    if (!Ctor) throw new Error(audioStrings.webAudioUnavailable);
 
     const tone = new AudioSession();
     this.tone = tone;
@@ -1046,8 +1044,8 @@ export class MicPitchTracker {
       rms: 0,
       timestampMs: 0,
     };
-    capture?.cancellation.abort(new DOMException("Mikrofonstart wurde abgebrochen.", "AbortError"));
-    tone?.cancellation.abort(new DOMException("Testton wurde abgebrochen.", "AbortError"));
+    capture?.cancellation.abort(new DOMException(audioStrings.mic.startCanceled, "AbortError"));
+    tone?.cancellation.abort(new DOMException(audioStrings.tone.canceled, "AbortError"));
     await Promise.all([tone?.release(), capture?.release()]);
   }
 }

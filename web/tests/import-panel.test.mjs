@@ -35,8 +35,9 @@ const compiled = ts.transpileModule(source, {
   },
 }).outputText;
 const userMessageImport = `import { userMessage } from ${JSON.stringify(new URL("../src/lib/userMessage.ts", import.meta.url).href)};\n`;
+const importStringsImport = `import { importStrings } from ${JSON.stringify(new URL("../src/components/importStrings.ts", import.meta.url).href)};\n`;
 const { createImportSaver } = await import(
-  `data:text/javascript;base64,${Buffer.from(userMessageImport + compiled).toString("base64")}`
+  `data:text/javascript;base64,${Buffer.from(userMessageImport + importStringsImport + compiled).toString("base64")}`
 );
 
 function deferred() {

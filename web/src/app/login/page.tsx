@@ -24,12 +24,15 @@ import {
 } from "@/lib/passkeys";
 import { shouldRemoveQueryForUserChange } from "@/lib/queryPersistence";
 import { userMessage } from "@/lib/userMessage";
+import { authStrings } from "@/components/authStrings";
+import { useStrings } from "@/hooks/useStrings";
 import type { User } from "@/types";
 
 type FieldErrors = { email: string | null; password: string | null };
 const NO_ERRORS: FieldErrors = { email: null, password: null };
 
 function LoginForm() {
+  const s = useStrings(authStrings);
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = sanitizeNextPath(searchParams.get("next"));
@@ -132,7 +135,7 @@ function LoginForm() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (inFlight.current) return;
-    const invalid: FieldErrors = { email: emailError(email), password: password ? null : "Bitte gib dein Passwort ein." };
+    const invalid: FieldErrors = { email: emailError(email), password: password ? null : s.passwordMissing };
     setFieldErrors(invalid);
     setError(null);
     if (invalid.email || invalid.password) return;
@@ -148,21 +151,22 @@ function LoginForm() {
     }
   }
 
+  const shownError = error ?? oauthError;
   return (
     <AuthCard
-      title="Willkommen zurück"
+      title={s.login.title}
       footer={
         <>
-          <span>Noch kein Konto?</span>
+          <span>{s.login.noAccount}</span>
           <Link href={buildAuthHref("/register", nextPath)} className="action-secondary min-h-11">
-            Registrieren
+            {s.signUp}
           </Link>
         </>
       }
     >
       <form onSubmit={submit} noValidate aria-busy={loading} className="flex flex-col gap-5">
         <TextField
-          label="E-Mail"
+          label={s.email}
           type="email"
           name="email"
           // "webauthn" lets the browser offer saved passkeys in this field's autofill.
@@ -182,10 +186,10 @@ function LoginForm() {
           }}
         />
         <PasswordField
-          label="Passwort"
+          label={s.password}
           hint={
             <Link href="/forgot-password" className="inline-flex min-h-11 items-center underline underline-offset-2">
-              Passwort vergessen?
+              {s.login.forgot}
             </Link>
           }
           name="password"
@@ -200,13 +204,13 @@ function LoginForm() {
             setFieldErrors((current) => ({ ...current, password: null }));
           }}
         />
-        {(error ?? oauthError) && (
+        {shownError && (
           <p role="alert" className="error-panel">
-            Anmeldung fehlgeschlagen: {error ?? oauthError}
+            {s.login.failed(shownError)}
           </p>
         )}
-        <SubmitButton loading={loading} loadingLabel="Wird angemeldet…">
-          Anmelden
+        <SubmitButton loading={loading} loadingLabel={s.login.busy}>
+          {s.signIn}
         </SubmitButton>
       </form>
       <GoogleAuthButton mode="login" origin="/login" nextPath={nextPath} disabled={loading || passkeyLoading} />
@@ -225,7 +229,7 @@ function LoginForm() {
             ) : (
               <PasskeyIcon width={18} height={18} aria-hidden />
             )}
-            {passkeyLoading ? "Passkey wird geprüft…" : "Mit Passkey anmelden"}
+            {passkeyLoading ? s.login.passkeyBusy : s.login.passkey}
           </button>
         </>
       )}

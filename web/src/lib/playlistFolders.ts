@@ -1,4 +1,5 @@
 import type { PlaylistFolder, PlaylistSummary } from "@/types";
+import { playlistStrings } from "./playlistStrings";
 
 export interface PlaylistFolderGroup {
   folder: PlaylistFolder;
@@ -16,7 +17,7 @@ export interface PlaylistFolderLayout {
 export function numericPlaylistId(playlist: Pick<PlaylistSummary, "id">): number {
   const id = typeof playlist.id === "number" ? playlist.id : Number(playlist.id);
   if (!Number.isInteger(id)) {
-    throw new Error(`Playlist-ID „${String(playlist.id)}“ ist keine Bibliotheks-Playlist und passt in keinen Ordner.`);
+    throw new Error(playlistStrings.notInLibrary(String(playlist.id)));
   }
   return id;
 }
@@ -42,9 +43,7 @@ export function layoutPlaylistFolders(
     playlists: folder.playlist_ids.map((id) => {
       const playlist = byId.get(id);
       if (!playlist) {
-        throw new Error(
-          `Ordner „${folder.name}“ enthält Playlist ${id}, die nicht in deiner Mediathek geladen ist.`,
-        );
+        throw new Error(playlistStrings.folderMismatch(folder.name, id));
       }
       foldered.add(id);
       return playlist;
@@ -69,5 +68,5 @@ export function withoutPlaylist(folders: PlaylistFolder[], playlistId: number): 
 }
 
 export function folderCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "Playlist" : "Playlists"}`;
+  return playlistStrings.playlists(count);
 }

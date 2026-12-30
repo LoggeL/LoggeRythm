@@ -2,6 +2,7 @@ import type {
   PersistedClient,
   Persister,
 } from "@tanstack/react-query-persist-client";
+import { queryPersistenceStrings } from "./queryPersistenceStrings";
 
 export const QUERY_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 // Bump whenever a persisted query's data shape changes, so caches written by an
@@ -139,22 +140,20 @@ function assertPersistedClient(value: unknown): asserts value is PersistedClient
     !Array.isArray(value.clientState.queries) ||
     !Array.isArray(value.clientState.mutations)
   ) {
-    throw new Error(
-      `Ungültiges Format in localStorage["${QUERY_CACHE_STORAGE_KEY}"].`,
-    );
+    throw new Error(queryPersistenceStrings.invalidFormat(QUERY_CACHE_STORAGE_KEY));
   }
 }
 
-function failure(action: string, cause: unknown): Error {
+type Failure = "saveFailed" | "restoreFailed" | "removeFailed";
+
+function failure(what: Failure, cause: unknown): Error {
   const detail = cause instanceof Error ? cause.message : String(cause);
-  return new Error(`UI-Cache konnte nicht ${action} werden: ${detail}`, {
-    cause,
-  });
+  return new Error(queryPersistenceStrings[what](detail), { cause });
 }
 
 function browserStorage(): Storage {
   if (typeof window === "undefined") {
-    throw new Error("UI-Cache wurde außerhalb des Browsers aufgerufen.");
+    throw new Error("The UI cache was used outside the browser.");
   }
   return window.localStorage;
 }
@@ -231,8 +230,8 @@ export function createBrowserQueryPersister(
   let pendingClient: PersistedClient | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function fail(action: string, cause: unknown): never {
-    const error = failure(action, cause);
+  function fail(what: Failure, cause: unknown): never {
+    const error = failure(what, cause);
     reportError(error);
     throw error;
   }
@@ -243,8 +242,8 @@ export function createBrowserQueryPersister(
     pendingClient = undefined;
     if (!client) {
       fail(
-        "gespeichert",
-        new Error("Es war kein ausstehender Cache-Snapshot vorhanden."),
+        "saveFailed",
+        new Error("There was no pending cache snapshot."),
       );
     }
     try {
@@ -253,10 +252,10 @@ export function createBrowserQueryPersister(
         JSON.stringify(limitDetailPages(keepLastGoodQueryData(client))),
       );
     } catch (cause) {
-      if (!isQuotaError(cause)) fail("gespeichert", cause);
+      if (!isQuotaError(cause)) fail("saveFailed", cause);
       full = true;
       browserStorage().removeItem(QUERY_CACHE_STORAGE_KEY);
-      reportFull(failure("gespeichert", cause));
+      reportFull(failure("saveFailed", cause));
     }
   }
 
@@ -275,7 +274,7 @@ export function createBrowserQueryPersister(
         assertPersistedClient(parsed);
         return parsed;
       } catch (cause) {
-        fail("wiederhergestellt", cause);
+        fail("restoreFailed", cause);
       }
     },
     removeClient() {
@@ -287,7 +286,7 @@ export function createBrowserQueryPersister(
       try {
         browserStorage().removeItem(QUERY_CACHE_STORAGE_KEY);
       } catch (cause) {
-        fail("entfernt", cause);
+        fail("removeFailed", cause);
       }
     },
   };

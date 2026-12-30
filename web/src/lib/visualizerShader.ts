@@ -28,7 +28,7 @@ uniform float uTreble;
 uniform float uBeat;
 uniform float uIntro;
 uniform vec3 uColors[4];
-uniform vec2 uWaves[${MAX_WAVES}];
+uniform vec2 uWaves[${MAX_WAVES}]; // i18n-ignore: shader code
 uniform sampler2D uSpectrum;
 
 out vec4 outColor;

@@ -1,4 +1,5 @@
 import { EASE, win } from "../timeline";
+import { exhibitionErrorStrings } from "../exhibitionErrorStrings";
 import { t, tn } from "../strings";
 import { fmtDate, fmtInt } from "../format";
 import { rillenNotchLength, rillenPoint, type Rect } from "../geometry";
@@ -23,7 +24,7 @@ export function fuenfCountdownIndex(data: PaintEnv["data"], step: number): numbe
   const f = need(data.die_fuenf, "die_fuenf");
   const first = fuenfHasGuess(data) ? 1 : 0;
   if (!Number.isInteger(step) || step < first || step > f.entries.length - 1) {
-    throw new Error(`Hörjahr: Die Fünf hat keinen Countdown-Schritt ${step}.`);
+    throw new Error(exhibitionErrorStrings.noCountdownStep(step));
   }
   return step - first;
 }
@@ -34,7 +35,7 @@ export function fuenfStepOfRank(data: PaintEnv["data"], rank: number): number {
   const withGuess = fuenfHasGuess(data);
   const lowest = withGuess ? 2 : 1;
   if (!Number.isInteger(rank) || rank < lowest || rank > f.entries.length) {
-    throw new Error(`Hörjahr: Die Fünf zeigt #${rank} nicht im Countdown.`);
+    throw new Error(exhibitionErrorStrings.rankNotInCountdown(rank));
   }
   return f.entries.length - rank + (withGuess ? 1 : 0);
 }
@@ -98,7 +99,10 @@ export const dieFuenf: Painter = {
     const notes = [
       opts.zahlen ? tn("fuenf.stats", e.plays, { plays: fmtInt(e.plays), date: since }) : t("fuenf.statsNoNumbers", { date: since }),
     ];
-    if (opts.zahlen) notes.push(t("fuenf.binge", { n: e.binge.plays, date: fmtDate(e.binge.date, data.year) }));
+    if (opts.zahlen) {
+      const date = fmtDate(e.binge.date, data.year);
+      notes.push(e.binge.plays === 1 ? t("fuenf.bingeOnce", { date }) : t("fuenf.binge", { n: e.binge.plays, date }));
+    }
     const eyebrow = t("fuenf.eyebrow", { rank: e.rank });
     const title = opts.abstrakt ? `#${e.rank}` : track.title;
     const lead = opts.abstrakt ? null : track.artist;
@@ -110,7 +114,7 @@ export const dieFuenf: Painter = {
       notes,
       legend: t("fuenf.legend"),
       windows: { eyebrow: [0.7, 0.85], title: [0.75, 0.9], lead: [0.8, 1], notes: [0.85, 1], werk: [0.75, 1] },
-      alt: altText("die_fuenf", [eyebrow + ":", opts.abstrakt ? null : `„${track.title}“ von ${track.artist}.`, ...notes]),
+      alt: altText("die_fuenf", [eyebrow + ":", opts.abstrakt ? null : t("fuenf.altSong", { title: track.title, artist: track.artist }), ...notes]),
     };
   },
   paint(ctx, env, p) {
@@ -120,7 +124,7 @@ export const dieFuenf: Painter = {
       const rects = guessRects(env);
       f.guess_ranks.forEach((rank, i) => {
         const entry = f.entries.find((e) => e.rank === rank);
-        if (!entry) throw new Error(`Hörjahr: Rateplatz ${rank} fehlt in Die Fünf.`);
+        if (!entry) throw new Error(`Exhibition: guess rank ${rank} is missing in die_fuenf.`);
         const track = data.tracks[entry.track];
         const r = rects[i];
         const a = EASE.settle(win(p, 0.1 * i, 0.1 * i + 0.4));

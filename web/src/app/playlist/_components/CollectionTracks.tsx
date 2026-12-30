@@ -3,7 +3,9 @@
 import { useState, type ReactNode } from "react";
 
 import { TrackListHeader } from "@/components/TrackList";
+import { useStrings } from "@/hooks/useStrings";
 import styles from "./collection.module.css";
+import { collectionStrings } from "./collectionStrings";
 
 const PAGE_SIZE = 40;
 
@@ -30,9 +32,10 @@ export default function CollectionTracks({
   noteLabel?: string;
   children: ReactNode | ((count: number) => ReactNode);
 }) {
+  const s = useStrings(collectionStrings);
   const [visible, setVisible] = useState(PAGE_SIZE);
   return (
-    <section className={styles.tracks} aria-label={title ?? "Titel"}>
+    <section className={styles.tracks} aria-label={title ?? s.tracks}>
       {title && (
         <div className={styles.trackHeading}>
           <h2>{title}</h2>
@@ -43,7 +46,7 @@ export default function CollectionTracks({
       {typeof children === "function" ? children(visible) : children}
       {typeof children === "function" && visible < count && (
         <button type="button" className="action-secondary mt-4" onClick={() => setVisible(visible + PAGE_SIZE)}>
-          Weitere {Math.min(PAGE_SIZE, count - visible)} Titel anzeigen
+          {s.showMore(Math.min(PAGE_SIZE, count - visible))}
         </button>
       )}
     </section>

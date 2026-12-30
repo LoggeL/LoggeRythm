@@ -1,6 +1,7 @@
 import { readLocalJsonSnapshot, removeLocalJsonValue } from "@/hooks/useLocalJson";
 import { accountStorageKey } from "@/lib/accountStorage";
 import { KARAOKE_QUEUE_MAX_ITEMS, KARAOKE_QUEUE_STORAGE_KEY, useKaraokeQueueStore } from "@/store/karaokeQueue";
+import { karaokeQueueStrings } from "@/store/karaokeQueueStrings";
 import { assertStoredTracks, usePlayerStore } from "@/store/player";
 import type { Track } from "@/types";
 
@@ -9,12 +10,12 @@ export function storedKaraokeItems(raw: unknown, key: string): Track[] {
   if (raw === null) return [];
   if (!raw || typeof raw !== "object" || !("version" in raw) || raw.version !== 0 ||
       !("state" in raw) || !raw.state || typeof raw.state !== "object" || !("items" in raw.state)) {
-    throw new Error(`Lokale Daten "${key}": Ungültige Karaoke-Warteschlange.`);
+    throw new Error(karaokeQueueStrings.stored.invalid(key));
   }
   const { items } = raw.state;
-  assertStoredTracks(key, items, "Eine Karaoke-Warteschlange");
+  assertStoredTracks(key, items, karaokeQueueStrings.stored.expected);
   if (items.length > KARAOKE_QUEUE_MAX_ITEMS || new Set(items.map((item) => item.id)).size !== items.length) {
-    throw new Error(`Lokale Daten "${key}": Zu viele oder doppelte Titel in der Karaoke-Warteschlange.`);
+    throw new Error(karaokeQueueStrings.stored.tooManyOrDuplicate(key));
   }
   return items;
 }
@@ -35,17 +36,17 @@ export function switchKaraokeAccount(userId: string | null): void {
 
 export function importDeviceQueue(userId: string): number {
   if (usePlayerStore.getState().accountId !== userId) {
-    throw new Error("Das aktive Konto hat sich geändert. Bitte öffne Karaoke erneut.");
+    throw new Error(karaokeQueueStrings.stored.accountChanged);
   }
   const key = KARAOKE_QUEUE_STORAGE_KEY;
   const legacy = storedKaraokeItems(readLocalJsonSnapshot<unknown>(key, null), key);
-  if (!legacy.length) throw new Error("Auf diesem Gerät ist keine ältere Warteschlange mehr vorhanden.");
+  if (!legacy.length) throw new Error(karaokeQueueStrings.stored.noDeviceQueue);
   const { items } = useKaraokeQueueStore.getState();
   const existing = new Set(items.map((track) => track.id));
   const additions = legacy.filter((track) => !existing.has(track.id));
   const excess = items.length + additions.length - KARAOKE_QUEUE_MAX_ITEMS;
   if (excess > 0) {
-    throw new Error(`In deiner Warteschlange fehlen ${excess} freie Plätze. Deine frühere Liste bleibt gespeichert.`);
+    throw new Error(karaokeQueueStrings.stored.noRoom(excess));
   }
   useKaraokeQueueStore.setState({ items: [...items, ...additions] });
   removeLocalJsonValue(key);

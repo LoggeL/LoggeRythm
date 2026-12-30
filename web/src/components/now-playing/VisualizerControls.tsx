@@ -1,8 +1,11 @@
 "use client";
 
-import { SCENE_KEYS, SCENE_LABELS, type ScenePreference, type VisualizerPreferences } from "@/lib/visualizerScenes";
+import { SCENE_KEYS, type ScenePreference, type VisualizerPreferences } from "@/lib/visualizerScenes";
 import type { VisualizerStatus } from "@/components/FullscreenVisualizer";
 import { VisualizerIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
+import { visualizerStrings } from "@/lib/visualizerStrings";
+import { nowPlayingStrings } from "./nowPlayingStrings";
 import styles from "./fullscreen.module.css";
 
 /**
@@ -18,7 +21,9 @@ export default function VisualizerControls({
   signalStatus: VisualizerStatus;
   onChange: (next: VisualizerPreferences) => void;
 }) {
-  const label = preferences.enabled ? "Visualizer ausschalten" : "Visualizer einschalten";
+  const s = useStrings(nowPlayingStrings);
+  const { scenes } = useStrings(visualizerStrings);
+  const label = preferences.enabled ? s.visualizerOff : s.visualizerOn;
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <button
@@ -35,15 +40,15 @@ export default function VisualizerControls({
       {preferences.enabled && (
         <select
           id="visualizer-scene"
-          aria-label="Visualizer-Szene"
+          aria-label={s.visualizerScene}
           value={preferences.scene}
           onChange={(event) => onChange({ ...preferences, scene: event.target.value as ScenePreference })}
           className={styles.sceneSelect}
         >
-          <option value="auto">Punktraster</option>
+          <option value="auto">{s.dotRaster}</option>
           {SCENE_KEYS.map((key) => (
             <option key={key} value={key}>
-              {SCENE_LABELS[key]}
+              {scenes[key]}
             </option>
           ))}
         </select>

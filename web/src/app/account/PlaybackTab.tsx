@@ -11,14 +11,19 @@ import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import { AudioQualityIcon, ClockIcon, DevicesIcon, RadioIcon, RefreshIcon, SlidersIcon, VisualizerIcon } from "@/components/icons";
 import { useToggleAutoRadio } from "@/hooks/useAutoRadioSetting";
+import { useStrings } from "@/hooks/useStrings";
+import { formatDate } from "@/lib/i18n";
+import { serverText } from "@/lib/serverStrings";
 import type { AudioQuality, PlaybackSettings } from "@/types";
 import Switch from "@/components/ui/Switch";
+import { playbackTabStrings } from "./playbackTabStrings";
 import { SectionError, SettingsCard, SettingsRow } from "./presentation";
 
 const SLEEP_PRESETS = [15, 30, 45, 60];
 const MAX_CROSSFADE_SEC = 12;
 
 function CrossfadeSettings() {
+  const s = useStrings(playbackTabStrings).crossfade;
   const saveSettings = playbackSettingsWriter(useQueryClient());
   const [draftDuration, setDraftDuration] = useState<number | null>(null);
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
@@ -31,36 +36,36 @@ function CrossfadeSettings() {
     onSuccess: (next, patch) => {
       if (!saveSettings(next)) return;
       if (patch.crossfade_duration_sec !== undefined) setDraftDuration(null);
-      toast.success("Wiedergabe aktualisiert.");
+      toast.success(playbackTabStrings.crossfade.saved);
     },
-    onError: (err) => toast.error(`Wiedergabe konnte nicht aktualisiert werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(playbackTabStrings.crossfade.saveFailed(userMessage(err))),
   });
 
   const duration = draftDuration ?? data?.crossfade_duration_sec ?? 0;
   const dirty = data !== undefined && draftDuration !== null && draftDuration !== data.crossfade_duration_sec;
 
   return (
-    <SettingsCard title="Übergänge" icon={<VisualizerIcon width={18} height={18} />}>
+    <SettingsCard title={s.title} icon={<VisualizerIcon width={18} height={18} />}>
       {isLoading && (
-        <div role="status" aria-label="Wiedergabe-Einstellungen werden geladen" className="flex flex-col gap-4">
+        <div role="status" aria-label={s.loading} className="flex flex-col gap-4">
           <span className="skeleton block h-11 rounded-xl" />
           <span className="skeleton block h-11 rounded-xl" />
         </div>
       )}
-      {error && <SectionError label="Die Wiedergabe-Einstellungen" error={error} retrying={isFetching} onRetry={() => void refetch()} />}
+      {error && <SectionError label={s.settings} error={error} retrying={isFetching} onRetry={() => void refetch()} />}
       {data && (
         <>
-          <SettingsRow label="Crossfade">
+          <SettingsRow label={s.label}>
             <Switch
-              label="Crossfade aktivieren"
+              label={s.enable}
               checked={data.crossfade_enabled}
               disabled={updateSettings.isPending}
               onChange={(checked) => updateSettings.mutate({ crossfade_enabled: checked })}
             />
           </SettingsRow>
           <SettingsRow
-            label="Dauer des Übergangs"
-            description={data.crossfade_enabled ? undefined : "Schalte Crossfade ein, um die Dauer zu ändern."}
+            label={s.duration}
+            description={data.crossfade_enabled ? undefined : s.durationOffHint}
           >
             <div className="flex w-full flex-col gap-2 sm:w-64">
               <div className="flex items-center gap-3">
@@ -72,8 +77,8 @@ function CrossfadeSettings() {
                   value={duration}
                   disabled={!data.crossfade_enabled || updateSettings.isPending}
                   onChange={(event) => setDraftDuration(Number(event.target.value))}
-                  aria-label="Crossfade-Dauer"
-                  aria-valuetext={`${duration} Sekunden`}
+                  aria-label={s.durationSlider}
+                  aria-valuetext={s.seconds(duration)}
                   className="h-1.5 min-w-0 flex-1"
                   style={{
                     background: `linear-gradient(to right, var(--accent) ${(duration / MAX_CROSSFADE_SEC) * 100}%, var(--hairline) ${(duration / MAX_CROSSFADE_SEC) * 100}%)`,
@@ -82,7 +87,7 @@ function CrossfadeSettings() {
                 <output className="w-12 text-right text-sm font-semibold tabular-nums">{duration} s</output>
               </div>
               <div aria-hidden="true" className="flex justify-between pr-[3.75rem] text-[11px] text-subtle">
-                <span>Direkt</span>
+                <span>{s.immediate}</span>
                 <span>{MAX_CROSSFADE_SEC} s</span>
               </div>
             </div>
@@ -90,7 +95,7 @@ function CrossfadeSettings() {
           {dirty && draftDuration !== null && (
             <div className="flex flex-wrap justify-end gap-2 border-t border-hairline pt-4">
               <button type="button" onClick={() => setDraftDuration(null)} disabled={updateSettings.isPending} className="action-secondary">
-                Verwerfen
+                {s.discard}
               </button>
               <button
                 type="button"
@@ -98,7 +103,7 @@ function CrossfadeSettings() {
                 disabled={updateSettings.isPending}
                 className="action-primary"
               >
-                {updateSettings.isPending ? "Speichert…" : "Dauer speichern"}
+                {updateSettings.isPending ? s.saving : s.saveDuration}
               </button>
             </div>
           )}
@@ -109,6 +114,7 @@ function CrossfadeSettings() {
 }
 
 function SleepTimer() {
+  const strings = useStrings(playbackTabStrings).sleep;
   const sleepAt = usePlayerStore((s) => s.sleepAt);
   const sleepAfterTrack = usePlayerStore((s) => s.sleepAfterTrack);
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
@@ -130,14 +136,14 @@ function SleepTimer() {
 
   const remainingSec = sleepAt == null ? null : Math.max(0, Math.round((sleepAt - now) / 1000));
   const armed = sleepAt != null || sleepAfterTrack;
-  const endsAt = sleepAt == null ? null : new Date(sleepAt).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const endsAt = sleepAt == null ? null : formatDate(sleepAt, { hour: "2-digit", minute: "2-digit" });
 
   return (
-    <SettingsCard title="Sleep-Timer" icon={<ClockIcon width={18} height={18} />}>
+    <SettingsCard title={strings.title} icon={<ClockIcon width={18} height={18} />}>
       <div
         role="timer"
         aria-live="off"
-        aria-label="Sleep-Timer"
+        aria-label={strings.title}
         className={`flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border px-4 py-4 transition-colors ${
           armed ? "border-accent/40 bg-accent/10" : "border-hairline bg-white/[0.03]"
         }`}
@@ -147,25 +153,25 @@ function SleepTimer() {
             {remainingSec != null
               ? `${Math.floor(remainingSec / 60)}:${String(remainingSec % 60).padStart(2, "0")}`
               : sleepAfterTrack
-                ? "Titelende"
-                : "Aus"}
+                ? strings.atTrackEnd
+                : strings.off}
           </p>
           {armed && (
             <p className="mt-1 text-sm text-muted">
-              {remainingSec != null ? `Pause um ${endsAt} Uhr` : "Pause, sobald der aktuelle Titel endet"}
+              {endsAt != null ? strings.pausesAt(endsAt) : strings.pausesAfterTrack}
             </p>
           )}
         </div>
         {armed && (
           <button type="button" onClick={() => selectTimer(null)} className="action-secondary">
-            Timer beenden
+            {strings.stop}
           </button>
         )}
       </div>
 
-      <div role="group" aria-label="Sleep-Timer auswählen" className="mt-4 flex flex-wrap gap-2">
+      <div role="group" aria-label={strings.choose} className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={() => selectTimer(null)} aria-pressed={!armed} className="filter-chip min-h-11 sm:min-h-9">
-          Aus
+          {strings.off}
         </button>
         {SLEEP_PRESETS.map((minutes) => (
           <button
@@ -175,11 +181,11 @@ function SleepTimer() {
             aria-pressed={sleepAt != null && selectedPreset === minutes}
             className="filter-chip min-h-11 sm:min-h-9"
           >
-            {minutes} min
+            {strings.minutes(minutes)}
           </button>
         ))}
         <button type="button" onClick={() => setSleepAfterTrack(true)} aria-pressed={sleepAfterTrack} className="filter-chip min-h-11 sm:min-h-9">
-          Ende des Titels
+          {strings.endOfTrack}
         </button>
       </div>
     </SettingsCard>
@@ -187,6 +193,7 @@ function SleepTimer() {
 }
 
 function ConnectSettings() {
+  const strings = useStrings(playbackTabStrings).connect;
   const enabled = useConnectStore((s) => s.enabled);
   const status = useConnectStore((s) => s.status);
   const error = useConnectStore((s) => s.error);
@@ -207,7 +214,7 @@ function ConnectSettings() {
       if (actions) await actions.renameDevice(trimmed);
       else useConnectStore.getState().setDeviceNameLocal(trimmed);
       setDraftName(null);
-      toast.success("Gerätename aktualisiert.");
+      toast.success(playbackTabStrings.connect.deviceNameSaved);
     } catch (cause) {
       toast.error(userMessage(cause));
     }
@@ -215,31 +222,31 @@ function ConnectSettings() {
 
   const statusText =
     status === "connected"
-      ? `Verbunden · ${devices.length} ${devices.length === 1 ? "Gerät" : "Geräte"} online`
+      ? strings.connected(devices.length)
       : status === "connecting"
-        ? "Verbindet mit Connect-Hub…"
+        ? strings.connecting
         : status === "reconnecting"
-          ? "Verbindung wird wiederhergestellt…"
+          ? strings.reconnecting
           : status === "disabled"
-            ? "Deaktiviert"
-            : "Verbindungsfehler";
+            ? strings.disabled
+            : strings.failed;
 
   return (
     <SettingsCard
-      title="Geräte & Connect"
+      title={strings.title}
       icon={<DevicesIcon width={18} height={18} />}
     >
       <SettingsRow
-        label="Multi-Device Connect"
-        description="Dieses Browser-Fenster als steuerbares Gerät anmelden."
+        label={strings.label}
+        description={strings.hint}
       >
         <Switch
-          label="Multi-Device Connect aktivieren"
+          label={strings.enable}
           checked={enabled}
           onChange={(checked) => setEnabled(checked)}
         />
       </SettingsRow>
-      <SettingsRow label="Status">
+      <SettingsRow label={strings.status}>
         <div className="flex items-center gap-2 text-xs">
           <span
             aria-hidden="true"
@@ -256,11 +263,11 @@ function ConnectSettings() {
       </SettingsRow>
       {error && (
         <div role="alert" className="error-panel mt-3 flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
-          <span className="min-w-0">{error}</span>
+          <span className="min-w-0">{serverText(error)}</span>
           {actions && (
             <button type="button" onClick={actions.reconnect} className="action-secondary min-h-8 gap-1.5 px-3 text-xs">
               <RefreshIcon width={14} height={14} />
-              Erneut verbinden
+              {strings.reconnect}
             </button>
           )}
         </div>
@@ -268,7 +275,7 @@ function ConnectSettings() {
       <form onSubmit={(e) => void saveName(e)} className="mt-4 flex flex-wrap items-end gap-2 border-t border-hairline pt-4">
         <div className="min-w-0 flex-1">
           <label htmlFor="connect-device-name" className="label-mono mb-1.5 block text-[10px]">
-            Gerätename
+            {strings.deviceName}
           </label>
           <input
             id="connect-device-name"
@@ -280,7 +287,7 @@ function ConnectSettings() {
           />
         </div>
         <button type="submit" disabled={!dirty} className="action-primary min-h-10 px-4 text-sm">
-          Speichern
+          {strings.save}
         </button>
       </form>
     </SettingsCard>
@@ -288,6 +295,7 @@ function ConnectSettings() {
 }
 
 function AudioQualitySettings() {
+  const s = useStrings(playbackTabStrings).quality;
   const saveSettings = playbackSettingsWriter(useQueryClient());
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
@@ -298,30 +306,30 @@ function AudioQualitySettings() {
     mutationFn: (preferred_quality: AudioQuality) => api.updateSettings({ preferred_quality }),
     onSuccess: (next) => {
       if (!saveSettings(next)) return;
-      toast.success(`Audioqualität auf ${AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label} umgestellt.`);
+      toast.success(playbackTabStrings.quality.saved(AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label));
     },
-    onError: (err) => toast.error(`Audioqualität konnte nicht geändert werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(playbackTabStrings.quality.saveFailed(userMessage(err))),
   });
 
   const current: AudioQuality = data?.preferred_quality ?? "high";
 
   return (
     <SettingsCard
-      title="Audioqualität"
-      description="Gilt für neue Titel."
+      title={s.title}
+      description={s.description}
       icon={<SlidersIcon width={18} height={18} />}
     >
       {isLoading && <span className="skeleton block h-24 rounded-xl" />}
       {error && (
         <SectionError
-          label="Die Qualitäts-Einstellungen"
+          label={s.settings}
           error={error}
           retrying={isFetching}
           onRetry={() => void refetch()}
         />
       )}
       {data && (
-        <div role="radiogroup" aria-label="Streaming-Qualität" className="flex flex-col gap-2">
+        <div role="radiogroup" aria-label={s.choices} className="flex flex-col gap-2">
           {AUDIO_QUALITY_ORDER.map((tier) => {
             const meta = AUDIO_QUALITY_META[tier];
             const selected = current === tier;
@@ -365,6 +373,7 @@ function AudioQualitySettings() {
 }
 
 function AutoRadioSettings() {
+  const s = useStrings(playbackTabStrings).autoRadio;
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
     queryFn: api.settings,
@@ -373,14 +382,14 @@ function AutoRadioSettings() {
 
   return (
     <SettingsCard
-      title="Auto-Radio"
-      description="Hält die Musik am Laufen, wenn deine Warteschlange endet."
+      title={s.title}
+      description={s.description}
       icon={<RadioIcon width={18} height={18} />}
     >
       {isLoading && <span className="skeleton block h-14 rounded-xl" />}
       {error && (
         <SectionError
-          label="Die Auto-Radio-Einstellung"
+          label={s.settings}
           error={error}
           retrying={isFetching}
           onRetry={() => void refetch()}
@@ -388,11 +397,11 @@ function AutoRadioSettings() {
       )}
       {data && (
         <SettingsRow
-          label="Automatisch ähnliche Titel abspielen"
-          description="Schlägt am Ende der Warteschlange automatisch passende Titel vor, damit keine Stille entsteht."
+          label={s.label}
+          description={s.hint}
         >
           <Switch
-            label="Auto-Radio aktivieren"
+            label={s.enable}
             checked={data.auto_radio_enabled !== false}
             disabled={toggleAutoRadio.isPending}
             onChange={(checked) => toggleAutoRadio.mutate(checked)}

@@ -29,7 +29,7 @@ export function posterInks(rgb: Rgb | null): PosterInks {
     const paper = hslToRgb(hue, paperSaturation, step / 100);
     if (contrastRatio(paper, ink) >= MIN_INK_CONTRAST) return { paper, ink };
   }
-  throw new Error(`Für die Cover-Farbe ${rgb.join(",")} ließ sich kein lesbares Plakat mischen.`);
+  throw new Error(`No readable poster can be mixed for the cover color ${rgb.join(",")}.`);
 }
 
 export const cssRgb = (rgb: Rgb): string => `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;

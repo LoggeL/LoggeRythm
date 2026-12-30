@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useStrings } from "@/hooks/useStrings";
 import { playlistExportUrl } from "@/lib/api";
+import { formatNumber } from "@/lib/i18n";
 import { canEditPlaylistTracks, playlistMemberCount } from "@/lib/playlistPermissions";
 import { radioHref } from "@/lib/radioStation";
 import { usePlayerStore } from "@/store/player";
@@ -31,12 +33,15 @@ import { usePlaylistOffline } from "./usePlaylistOffline";
 import OfflineDownloadNotice from "./OfflineDownloadNotice";
 import { useSmartShuffle } from "./useSmartShuffle";
 import { usePlaylistVisibility } from "./usePlaylistSettings";
+import { collaboratorStrings } from "./collaboratorStrings";
+import { collectionStrings } from "./collectionStrings";
+import { playlistPageStrings } from "./playlistPageStrings";
 import styles from "./collection.module.css";
 
 function formatPreviewMb(bytes: number | null): string | null {
   if (!bytes || bytes <= 0) return null;
   const mb = bytes / (1024 * 1024);
-  return mb < 1 ? "<1 MB" : `~${mb.toLocaleString("de-DE", { maximumFractionDigits: mb >= 100 ? 0 : 1 })} MB`;
+  return mb < 1 ? "<1 MB" : `~${formatNumber(mb, { maximumFractionDigits: mb >= 100 ? 0 : 1 })} MB`;
 }
 
 /**
@@ -45,19 +50,21 @@ function formatPreviewMb(bytes: number | null): string | null {
  * row does not shift when the preview arrives or a download starts.
  */
 function OfflineButton({ offline, filtered }: { offline: ReturnType<typeof usePlaylistOffline>; filtered: boolean }) {
+  const s = useStrings(collectionStrings).offline;
+  const page = useStrings(playlistPageStrings);
   const { buttonRef, downloaded, pending, progress, sizePreviewBytes } = offline;
   const sizeHint = !downloaded ? formatPreviewMb(sizePreviewBytes) : null;
   const action =
     pending === "remove"
-      ? "Offline-Download wird entfernt…"
+      ? s.removing
       : pending === "download"
-        ? progress ? `${progress.done} von ${progress.total} Titeln geprüft` : "Wird heruntergeladen…"
+        ? progress ? s.progress(progress.done, progress.total) : s.downloading
         : downloaded
-          ? "Offline-Download entfernen"
+          ? s.remove
           : sizeHint
-            ? `Offline verfügbar machen (${sizeHint})`
-            : "Offline verfügbar machen";
-  const label = filtered ? `Gesamte Playlist · ${action}` : action;
+            ? s.makeAvailableWithSize(sizeHint)
+            : s.makeAvailable;
+  const label = filtered ? page.menu.wholePlaylist(action) : action;
   const percent = progress && Math.round((progress.done / progress.total) * 100);
   return (
     <button
@@ -125,6 +132,9 @@ export default function PlaylistActions({
   onDeduplicate?: () => void;
   onMoveToFolder: () => void;
 }) {
+  const s = useStrings(playlistPageStrings);
+  const people = useStrings(collaboratorStrings);
+  const shared = useStrings(collectionStrings);
   const router = useRouter();
   const station = radioHref("playlist", playlist.id);
   const playQueue = usePlayerStore((state) => state.playQueue);
@@ -142,7 +152,7 @@ export default function PlaylistActions({
   const queueAll = useQueueAllItem(displayedTracks);
   const smartShuffle = useSmartShuffle(id, displayedTracks, playbackContext);
   const exportItems = useDownloadMenuItems(
-    "Als MP3-ZIP exportieren",
+    s.menu.export,
     (templateId) => playlistExportUrl(id, templateId),
     <ImportIcon width={18} height={18} />,
     tracks.length > 0,
@@ -151,15 +161,16 @@ export default function PlaylistActions({
   const items: CollectionMenuItem[] = [];
   if (filtered) {
     items.push({
-      label: tracks.length === 1 ? "Ganze Playlist abspielen" : `Alle ${tracks.length} Titel abspielen`,
+      label: s.menu.playAll(tracks.length),
       icon: <PlayIcon width={18} height={18} />,
       onClick: () => playQueue(tracks, 0, playlist.name),
     });
   }
   if (displayedTracks.length > 0) {
-    items.push(filtered ? { ...queueAll, label: "Treffer zur Warteschlange" } : queueAll);
+    items.push(filtered ? { ...queueAll, label: s.menu.queueMatches } : queueAll);
     items.push({
-      label: smartShuffle.pending ? "Smart Shuffle startet…" : "Smart Shuffle",
+      // i18n-ignore: feature name, the same in both languages
+      label: smartShuffle.pending ? shared.smartShuffle.starting : "Smart Shuffle",
       icon: <SparklesIcon width={18} height={18} />,
       disabled: smartShuffle.pending,
       toolbarAction: "smart-shuffle",
@@ -168,7 +179,7 @@ export default function PlaylistActions({
   }
   if (tracks.length > 0) {
     items.push({
-      label: "Zum Playlist-Radio",
+      label: s.menu.radio,
       icon: <RadioIcon width={18} height={18} />,
       toolbarAction: "radio",
       onClick: () => router.push(station),
@@ -176,7 +187,7 @@ export default function PlaylistActions({
   }
   if (canEdit && tracks.length > 1 && onDeduplicate) {
     items.push({
-      label: "Duplikate prüfen",
+      label: s.menu.checkDuplicates,
       icon: <DedupIcon width={18} height={18} />,
       separated: items.length > 0,
       onClick: onDeduplicate,
@@ -184,11 +195,11 @@ export default function PlaylistActions({
   }
   if (isOwner) {
     items.push(
-      { label: "Details bearbeiten", icon: <EditIcon />, separated: items.length > 0, onClick: onEdit },
-      { label: coverUploading ? "Cover wird hochgeladen…" : "Cover ändern", icon: <ImageIcon />, disabled: coverUploading, onClick: onPickCover },
-      { label: "Mitwirkende & Einladungen", icon: <UsersIcon />, toolbarAction: "collaborators", onClick: onManageCollaborators },
+      { label: s.menu.edit, icon: <EditIcon />, separated: items.length > 0, onClick: onEdit },
+      { label: coverUploading ? s.menu.coverUploading : s.menu.changeCover, icon: <ImageIcon />, disabled: coverUploading, onClick: onPickCover },
+      { label: people.collaboratorsAndInvites, icon: <UsersIcon />, toolbarAction: "collaborators", onClick: onManageCollaborators },
       {
-        label: visibility.pending ? "Sichtbarkeit wird geändert…" : playlist.is_public ? "Privat machen" : "Öffentlich machen",
+        label: visibility.pending ? s.menu.visibilityPending : playlist.is_public ? s.menu.makePrivate : s.menu.makePublic,
         icon: playlist.is_public ? <LockIcon /> : <GlobeIcon />,
         disabled: visibility.pending,
         onClick: () => void visibility.toggle(),
@@ -196,7 +207,7 @@ export default function PlaylistActions({
     );
   } else if (isCollaborator) {
     items.push({
-      label: "Mitwirkende anzeigen",
+      label: people.show,
       icon: <UsersIcon />,
       toolbarAction: "collaborators",
       separated: items.length > 0,
@@ -205,16 +216,16 @@ export default function PlaylistActions({
   }
   if (isOwner || isCollaborator) {
     items.push({
-      label: "In Ordner verschieben",
+      label: s.menu.moveToFolder,
       icon: <FolderIcon width={18} height={18} />,
       onClick: onMoveToFolder,
     });
   }
   items.push(...exportItems);
   if (isOwner) {
-    items.push({ label: "Playlist löschen", icon: <TrashIcon />, danger: true, separated: true, onClick: onDelete });
+    items.push({ label: s.menu.delete, icon: <TrashIcon />, danger: true, separated: true, onClick: onDelete });
   } else if (isCollaborator) {
-    items.push({ label: "Playlist verlassen", icon: <LogOutIcon />, danger: true, separated: true, onClick: onLeave });
+    items.push({ label: s.menu.leave, icon: <LogOutIcon />, danger: true, separated: true, onClick: onLeave });
   }
 
   return (
@@ -225,8 +236,8 @@ export default function PlaylistActions({
         <Link
           data-action="radio"
           href={station}
-          aria-label="Zum Playlist-Radio"
-          title="Zum Playlist-Radio"
+          aria-label={s.menu.radio}
+          title={s.menu.radio}
           className={`action-icon h-11 w-11 ${styles.radio}`}
         >
           <RadioIcon width={20} height={20} />
@@ -239,7 +250,7 @@ export default function PlaylistActions({
           type="button"
           onClick={onManageCollaborators}
           data-shared={isCollaborative || isCollaborator}
-          title={isOwner ? "Mitwirkende & Einladungen" : "Mitwirkende"}
+          title={isOwner ? people.collaboratorsAndInvites : people.collaborators}
           className={`action-secondary h-11 min-h-0 px-3.5 text-sm ${styles.collaborators} ${
             isCollaborative
               ? "border-accent/45 text-foreground hover:border-accent"
@@ -254,17 +265,17 @@ export default function PlaylistActions({
           />
           <span>
             {isCollaborative
-              ? `Gemeinsam (${memberCount})`
+              ? people.button.shared(memberCount)
               : isOwner
-                ? "Einladen"
-                : "Mitwirkende"}
+                ? people.button.invite
+                : people.button.collaborators}
             <span className="sr-only">
-              {isCollaborative ? (isOwner ? " Mitwirkende verwalten" : " Mitwirkende anzeigen") : isOwner ? " zur Playlist" : " anzeigen"}
+              {isCollaborative ? (isOwner ? people.button.sharedManage : people.button.sharedShow) : isOwner ? people.button.inviteTo : people.button.collaboratorsShow}
             </span>
           </span>
         </button>
       )}
-      <CollectionMenu label="Weitere Optionen für diese Playlist" items={items} />
+      <CollectionMenu label={shared.morePlaylistOptions} items={items} />
       <OfflineDownloadNotice offline={offline} />
     </>
   );

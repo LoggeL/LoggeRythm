@@ -7,28 +7,28 @@
  * Persisted in localStorage with strict fail-loud validation (AGENTS.md).
  */
 
+import { formatNumber } from "@/lib/i18n";
+import { audioStrings } from "./audioStrings";
+
 export const AUDIO_EFFECTS_STORAGE_KEY = "sf_audio_effects";
 
 export const EQ_BANDS = [
-  { id: "sub", freq: 60, label: "60 Hz", type: "lowshelf" as BiquadFilterType },
-  { id: "low", freq: 230, label: "230 Hz", type: "peaking" as BiquadFilterType },
-  { id: "mid", freq: 910, label: "910 Hz", type: "peaking" as BiquadFilterType },
-  { id: "high", freq: 3600, label: "3,6 kHz", type: "peaking" as BiquadFilterType },
-  { id: "air", freq: 14000, label: "14 kHz", type: "highshelf" as BiquadFilterType },
+  { id: "sub", freq: 60, type: "lowshelf" as BiquadFilterType },
+  { id: "low", freq: 230, type: "peaking" as BiquadFilterType },
+  { id: "mid", freq: 910, type: "peaking" as BiquadFilterType },
+  { id: "high", freq: 3600, type: "peaking" as BiquadFilterType },
+  { id: "air", freq: 14000, type: "highshelf" as BiquadFilterType },
 ] as const;
+
+/** "910 Hz", "3,6 kHz" */
+export function eqBandLabel(freq: number): string {
+  return freq < 1000 ? `${freq} Hz` : `${formatNumber(freq / 1000)} kHz`;
+}
 
 export const EQ_MIN_DB = -12;
 export const EQ_MAX_DB = 12;
 
 export type EqPresetKey = "flat" | "bass" | "vocal" | "late_night" | "custom";
-
-export const EQ_PRESET_LABELS: Readonly<Record<EqPresetKey, string>> = {
-  flat: "Linear",
-  bass: "Bass Boost",
-  vocal: "Gesang",
-  late_night: "Nachtmodus",
-  custom: "Eigene",
-};
 
 export const EQ_PRESET_GAINS: Readonly<Record<Exclude<EqPresetKey, "custom">, readonly [number, number, number, number, number]>> = {
   flat: [0, 0, 0, 0, 0],
@@ -67,33 +67,35 @@ export function hasLegacyAudioEffectsFields(value: unknown): boolean {
   return LEGACY_AUDIO_EFFECTS_KEYS.some((key) => Object.hasOwn(value, key));
 }
 
-const VALID_PRESETS = new Set<string>(Object.keys(EQ_PRESET_LABELS));
+const VALID_PRESETS = new Set<string>(["flat", "bass", "vocal", "late_night", "custom"] satisfies EqPresetKey[]);
+
+function invalidStored(detail: string): Error {
+  return new Error(audioStrings.effectsStored(AUDIO_EFFECTS_STORAGE_KEY, detail));
+}
 
 export function validateAudioEffects(value: unknown): AudioEffectsSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": Ein Audio-Einstellungsobjekt wurde erwartet.`);
+    throw invalidStored(audioStrings.effectsObject);
   }
   const raw = value as Record<string, unknown>;
   if (typeof raw.eqEnabled !== "boolean") {
-    throw new Error(`Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": "eqEnabled" muss ein Wahrheitswert sein.`);
+    throw invalidStored(audioStrings.effectsFlag("eqEnabled"));
   }
   if (typeof raw.preset !== "string" || !VALID_PRESETS.has(raw.preset)) {
-    throw new Error(`Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": Unbekanntes EQ-Preset ${JSON.stringify(raw.preset)}.`);
+    throw invalidStored(audioStrings.effectsPreset(JSON.stringify(raw.preset)));
   }
   if (!Array.isArray(raw.bands) || raw.bands.length !== EQ_BANDS.length) {
-    throw new Error(`Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": "bands" muss genau ${EQ_BANDS.length} Werte enthalten.`);
+    throw invalidStored(audioStrings.effectsBandCount(EQ_BANDS.length));
   }
   const bands = raw.bands.map((entry, idx) => {
     if (typeof entry !== "number" || !Number.isFinite(entry) || entry < EQ_MIN_DB || entry > EQ_MAX_DB) {
-      throw new Error(
-        `Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": EQ-Band ${idx + 1} muss zwischen ${EQ_MIN_DB} und ${EQ_MAX_DB} dB liegen.`,
-      );
+      throw invalidStored(audioStrings.effectsBandRange(idx + 1, EQ_MIN_DB, EQ_MAX_DB));
     }
     return entry;
   }) as [number, number, number, number, number];
 
   if (typeof raw.compressorEnabled !== "boolean") {
-    throw new Error(`Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": "compressorEnabled" muss ein Wahrheitswert sein.`);
+    throw invalidStored(audioStrings.effectsFlag("compressorEnabled"));
   }
   // Legacy "playbackRate" (removed user playback speed) is intentionally not
   // copied: it is a known obsolete key, see LEGACY_AUDIO_EFFECTS_KEYS.

@@ -8,7 +8,9 @@ import { api } from "@/lib/api";
 import { playlistPath } from "@/lib/slugs";
 import { usePlayerStore } from "@/store/player";
 import { useCreatePlaylist, usePlaylists } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import { canEditPlaylistTracks } from "@/lib/playlistPermissions";
+import { serverText } from "@/lib/serverStrings";
 import { userMessage } from "@/lib/userMessage";
 import {
   IMPORT_JOBS_KEY,
@@ -32,12 +34,7 @@ import type {
   ResolveResult,
   Track,
 } from "@/types";
-
-const TYPE_LABEL: Record<string, string> = {
-  playlist: "Playlist",
-  album: "Album",
-  track: "Titel",
-};
+import { importStrings } from "./importStrings";
 
 /** Matched tracks rendered at first and added per "Mehr anzeigen". */
 const TRACK_PAGE = 100;
@@ -62,9 +59,7 @@ function assertValidResult(result: ResolveResult) {
     !Array.isArray(result.tracks) ||
     !Array.isArray(result.unmatched)
   ) {
-    throw new Error(
-      "Die API-Antwort enthält keinen gültigen Namen oder keine gültige Titelliste.",
-    );
+    throw new Error(importStrings.invalidResult);
   }
 }
 
@@ -85,10 +80,10 @@ export function createImportSaver(operations: SaveOperations) {
       return createdPlaylists.get(importId);
     },
     async save(importId: string, result: ResolveResult) {
-      if (saving) throw new Error("Die Playlist wird bereits gespeichert.");
+      if (saving) throw new Error(importStrings.alreadySaving);
       assertValidResult(result);
       if (result.tracks.length === 0)
-        throw new Error("Es sind keine Deezer-Titel zum Speichern verfügbar.");
+        throw new Error(importStrings.nothingToSave);
       saving = true;
       try {
         let playlist = createdPlaylists.get(importId);
@@ -96,7 +91,7 @@ export function createImportSaver(operations: SaveOperations) {
           try {
             playlist = await operations.createPlaylist({
               name: result.name,
-              description: "Von Spotify importiert",
+              description: importStrings.importedDescription,
             });
             if (
               !playlist ||
@@ -104,14 +99,11 @@ export function createImportSaver(operations: SaveOperations) {
               playlist.id === null ||
               String(playlist.id).trim() === ""
             ) {
-              throw new Error("Die API-Antwort enthält keine Playlist-ID.");
+              throw new Error(importStrings.noPlaylistId);
             }
             createdPlaylists.set(importId, playlist);
           } catch (error) {
-            throw new Error(
-              `Playlist konnte nicht erstellt werden: ${errorDetail(error)}`,
-              { cause: error },
-            );
+            throw new Error(importStrings.createFailed(errorDetail(error)), { cause: error });
           }
         }
         try {
@@ -120,16 +112,11 @@ export function createImportSaver(operations: SaveOperations) {
             result.tracks,
           );
           if (!added || !Number.isInteger(added.added) || added.added < 0) {
-            throw new Error(
-              "Die API-Antwort enthält keine gültige Anzahl gespeicherter Titel.",
-            );
+            throw new Error(importStrings.invalidCount);
           }
           return { playlist, added: added.added };
         } catch (error) {
-          throw new Error(
-            `Titel konnten nicht in der Playlist gespeichert werden: ${errorDetail(error)}`,
-            { cause: error },
-          );
+          throw new Error(importStrings.addFailed(errorDetail(error)), { cause: error });
         }
       } finally {
         saving = false;
@@ -145,6 +132,7 @@ function progressPercent(job: ImportJobStatus) {
 }
 
 function ImportProgress({ job }: { job: ImportJobStatus }) {
+  const s = useStrings(importStrings);
   const percent = progressPercent(job);
   return (
     <div className="max-w-3xl">
@@ -155,9 +143,9 @@ function ImportProgress({ job }: { job: ImportJobStatus }) {
           <div aria-hidden="true" className="skeleton h-24 w-24 shrink-0 rounded-art sm:h-32 sm:w-32" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="label-mono mb-2">{TYPE_LABEL[job.type] ?? "Spotify-Link"}</p>
+          <p className="label-mono mb-2">{s.types[job.type] ?? s.spotifyLink}</p>
           <h2 className="font-display line-clamp-2 text-2xl font-extrabold leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-3xl">
-            {job.name || "Spotify-Link wird gelesen…"}
+            {job.name || s.readingLink}
           </h2>
           {!job.name && <p className="mt-2 truncate font-mono text-xs text-muted">{job.url}</p>}
         </div>
@@ -166,7 +154,7 @@ function ImportProgress({ job }: { job: ImportJobStatus }) {
         <p className="mb-2 text-sm font-semibold tabular-nums">{importJobSummary(job)}</p>
         <div
           role="progressbar"
-          aria-label="Import-Fortschritt"
+          aria-label={s.progress}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
@@ -176,13 +164,14 @@ function ImportProgress({ job }: { job: ImportJobStatus }) {
         </div>
       </div>
       <p className="mt-4 text-sm leading-relaxed text-muted">
-        Läuft im Hintergrund weiter – du bekommst eine Meldung, wenn er fertig ist.
+        {s.background}
       </p>
     </div>
   );
 }
 
 function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: ImportJobDetail; saver: ImportSaver }) {
+  const s = useStrings(importStrings);
   const router = useRouter();
   const playQueue = usePlayerStore((s) => s.playQueue);
   const [saving, setSaving] = useState(false);
@@ -190,7 +179,7 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
   const [createdPlaylist, setCreatedPlaylist] = useState(() => saver.createdPlaylist(job.id));
   const [visible, setVisible] = useState(TRACK_PAGE);
   const result = detail.result;
-  if (!result) throw new Error(`Import ${job.id} ist fertig, aber ohne Ergebnis.`);
+  if (!result) throw new Error(`Import ${job.id} is done but has no result.`);
 
   async function saveAsPlaylist() {
     if (!result || saver.isSaving) return;
@@ -198,7 +187,7 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
     setSaving(true);
     try {
       const saved = await saver.save(job.id, result);
-      toast.success(`${saved.added} Titel gespeichert.`);
+      toast.success(importStrings.saved(saved.added));
       router.push(playlistPath(saved.playlist));
     } catch (error) {
       setCreatedPlaylist(saver.createdPlaylist(job.id));
@@ -209,44 +198,43 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
     }
   }
 
-  const matchShare = result.total > 0 ? `${Math.round((result.matched / result.total) * 100)} %` : "–";
+  const matchShare = result.total > 0 ? s.percent(Math.round((result.matched / result.total) * 100)) : "–";
 
   return (
     <div>
       <header className="mb-6 flex items-end gap-4 sm:gap-6">
         <Cover src={result.image} alt={result.name} className="cover-shadow h-24 w-24 rounded-art sm:h-40 sm:w-40" eager />
         <div className="min-w-0 flex-1">
-          <p className="label-mono mb-2">{TYPE_LABEL[result.type] ?? result.type}</p>
+          <p className="label-mono mb-2">{s.types[result.type] ?? result.type}</p>
           <h2 className="font-display line-clamp-3 text-2xl font-extrabold leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-4xl">{result.name}</h2>
         </div>
       </header>
 
       <dl className="mb-6 flex flex-wrap border-y border-hairline">
         <div className="py-3 pr-4 sm:pr-8">
-          <dt className="label-mono">Gefunden</dt>
+          <dt className="label-mono">{s.found}</dt>
           <dd className="font-display mt-1 text-xl font-extrabold tabular-nums tracking-tight">
             {result.matched}
             <span className="text-subtle">/{result.total}</span>
           </dd>
         </div>
         <div className="border-l border-hairline px-4 py-3 sm:px-8">
-          <dt className="label-mono">Trefferquote</dt>
+          <dt className="label-mono">{s.matchRate}</dt>
           <dd className="font-display mt-1 text-xl font-extrabold tabular-nums tracking-tight">{matchShare}</dd>
         </div>
         <div className="border-l border-hairline py-3 pl-4 sm:px-8">
-          <dt className="label-mono">Fehlen</dt>
+          <dt className="label-mono">{s.missing}</dt>
           <dd className={`font-display mt-1 text-xl font-extrabold tabular-nums tracking-tight ${result.unmatched.length > 0 ? "text-danger" : ""}`}>{result.unmatched.length}</dd>
         </div>
       </dl>
       {result.source_total > result.total && (
         <p className="-mt-2 mb-6 text-[13px] leading-relaxed text-muted">
-          Große Playlist: {result.source_total} Titel insgesamt, die ersten {result.total} wurden verarbeitet.
+          {s.truncated(result.source_total, result.total)}
         </p>
       )}
       {detail.failed_lookups > 0 && (
         <p role="alert" className="error-panel mb-6 [overflow-wrap:anywhere]">
-          {detail.failed_lookups} Titel konnten wegen eines Fehlers bei Deezer nicht abgeglichen werden und stehen unter
-          „Nicht auf Deezer gefunden“. Erster Fehler: {detail.lookup_error}
+          {s.lookupsFailed(detail.failed_lookups, serverText(detail.lookup_error ?? ""))}
         </p>
       )}
 
@@ -255,8 +243,8 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
           type="button"
           onClick={() => playQueue(result.tracks, 0, result.name)}
           disabled={result.tracks.length === 0}
-          aria-label="Alle abspielen"
-          title="Alle abspielen"
+          aria-label={s.playAll}
+          title={s.playAll}
           className="play-fab h-12 w-12"
         >
           <PlayIcon width={20} height={20} />
@@ -266,7 +254,7 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
             href={playlistPath({ id: detail.created_playlist_id, name: result.name })}
             className="action-primary min-h-11"
           >
-            Importierte Playlist öffnen
+            {s.openImported}
           </Link>
         ) : (
           <button
@@ -276,7 +264,7 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
             className="action-secondary min-h-11"
           >
             <PlusIcon width={18} height={18} />
-            {saving ? "Speichert…" : createdPlaylist ? "Titel erneut speichern" : "Als Playlist speichern"}
+            {saving ? s.saving : createdPlaylist ? s.saveAgain : s.saveAsPlaylist}
           </button>
         )}
       </div>
@@ -288,15 +276,15 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
       )}
       {createdPlaylist && (
         <p className="mb-6 text-sm leading-relaxed text-muted">
-          Die Playlist wurde bereits angelegt. Ein erneuter Versuch speichert die Titel dort.{" "}
+          {s.alreadyCreated}{" "}
           <Link href={playlistPath(createdPlaylist)} className="font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground">
-            Playlist öffnen
+            {s.openPlaylist}
           </Link>
         </p>
       )}
 
       {result.tracks.length === 0 ? (
-        <EmptyState title="Keiner dieser Titel ist über Deezer verfügbar">Prüfe den Link oder versuche es mit einer anderen Playlist.</EmptyState>
+        <EmptyState title={s.noneAvailable}>{s.noneAvailableBody}</EmptyState>
       ) : (
         <div className="@container/tracks flex min-w-0 flex-col">
           {result.tracks.slice(0, visible).map((track, i) => (
@@ -308,7 +296,7 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
               onClick={() => setVisible((current) => current + TRACK_PAGE * 2)}
               className="action-secondary mt-4 min-h-11 self-start"
             >
-              Weitere Titel anzeigen ({result.tracks.length - visible} übrig)
+              {s.showMore(result.tracks.length - visible)}
             </button>
           )}
         </div>
@@ -317,7 +305,7 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
       {result.unmatched.length > 0 && (
         <details className="group mt-8 border-t border-hairline">
           <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-            <span className="font-display text-lg font-bold tracking-tight">Nicht auf Deezer gefunden</span>
+            <span className="font-display text-lg font-bold tracking-tight">{s.unmatched}</span>
             <span className="label-mono flex items-center gap-3 tabular-nums">
               {result.unmatched.length}
               <span aria-hidden="true" className="text-base leading-none transition-transform group-open:rotate-45 motion-reduce:transition-none">+</span>
@@ -338,11 +326,12 @@ function ImportResult({ job, detail, saver }: { job: ImportJobStatus; detail: Im
 }
 
 function FinishedImport({ job, saver }: { job: ImportJobStatus; saver: ImportSaver }) {
+  const s = useStrings(importStrings);
   const detail = useImportJobResult(job);
-  if (detail.isError) return <QueryError label="Die importierten Titel" query={detail} className="max-w-3xl" />;
+  if (detail.isError) return <QueryError label={s.tracksLabel} query={detail} className="max-w-3xl" />;
   if (!detail.data) {
     return (
-      <div role="status" aria-label="Importierte Titel werden geladen" className="flex items-end gap-4 sm:gap-6">
+      <div role="status" aria-label={s.tracksLoading} className="flex items-end gap-4 sm:gap-6">
         <div className="skeleton h-24 w-24 shrink-0 rounded-art sm:h-40 sm:w-40" />
         <div className="min-w-0 flex-1">
           <div className="skeleton mb-3 h-3 w-20 rounded" />
@@ -368,10 +357,11 @@ function ImportJobList({
   onSelect: (job: ImportJobStatus) => void;
   onRemove: (job: ImportJobStatus) => void;
 }) {
+  const s = useStrings(importStrings);
   return (
     <section aria-labelledby="import-jobs-heading" className="max-w-3xl">
       <div className="section-heading">
-        <h2 id="import-jobs-heading">Deine Importe</h2>
+        <h2 id="import-jobs-heading">{s.jobs}</h2>
       </div>
       <ul className="flex flex-col">
         {jobs.map((job) => {
@@ -401,14 +391,14 @@ function ImportJobList({
                     </span>
                   )}
                 </span>
-                {job.status === "done" && <span className="label-mono shrink-0 text-accent">Öffnen</span>}
+                {job.status === "done" && <span className="label-mono shrink-0 text-accent">{s.open}</span>}
               </button>
               <button
                 type="button"
                 onClick={() => onRemove(job)}
                 disabled={removingId === job.id}
-                aria-label={active ? `Import abbrechen: ${importJobTitle(job)}` : `Import entfernen: ${importJobTitle(job)}`}
-                title={active ? "Abbrechen" : "Entfernen"}
+                aria-label={active ? s.cancelJob(importJobTitle(job)) : s.removeJob(importJobTitle(job))}
+                title={active ? s.cancel : s.remove}
                 className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted hover:bg-white/[0.08] hover:text-foreground disabled:opacity-50"
               >
                 {active ? <CloseIcon width={16} height={16} /> : <TrashIcon width={16} height={16} />}
@@ -424,6 +414,7 @@ function ImportJobList({
 type ImportTargetMode = "preview" | "create" | "existing";
 
 export default function ImportPanel() {
+  const s = useStrings(importStrings);
   const queryClient = useQueryClient();
   const jobs = useImportJobs();
   const playlistsQuery = usePlaylists();
@@ -465,7 +456,7 @@ export default function ImportPanel() {
     },
     onError: (error) => {
       void queryClient.invalidateQueries({ queryKey: IMPORT_JOBS_KEY });
-      toast.error(`Import konnte nicht entfernt werden: ${errorDetail(error)}`);
+      toast.error(importStrings.removeFailed(errorDetail(error)));
     },
   });
 
@@ -477,14 +468,14 @@ export default function ImportPanel() {
     if (targetMode === "create") {
       const trimmedName = createName.trim();
       if (!trimmedName) {
-        toast.error("Bitte gib einen Namen für die neue Playlist ein.");
+        toast.error(importStrings.newNameMissing);
         return;
       }
       options = { create_playlist_name: trimmedName };
     } else if (targetMode === "existing") {
       const numericId = Number(targetPlaylistId);
       if (!Number.isInteger(numericId) || numericId <= 0) {
-        toast.error("Bitte wähle eine Ziel-Playlist aus.");
+        toast.error(importStrings.targetMissing);
         return;
       }
       options = { target_playlist_id: numericId };
@@ -495,7 +486,7 @@ export default function ImportPanel() {
   function removeJob(job: ImportJobStatus) {
     if (
       isActiveImport(job) &&
-      !window.confirm(`Import „${importJobTitle(job)}“ abbrechen? Der bisherige Fortschritt geht verloren.`)
+      !window.confirm(importStrings.confirmCancel(importJobTitle(job)))
     ) {
       return;
     }
@@ -509,10 +500,10 @@ export default function ImportPanel() {
     <div className="flex flex-col gap-8 border-t border-hairline pt-6">
       <form onSubmit={submit} className="max-w-3xl">
         <label htmlFor="spotify-import-url" className="font-display block text-2xl font-extrabold leading-tight tracking-[-0.035em] sm:text-3xl">
-          Spotify-Link importieren
+          {s.title}
         </label>
         <p id="spotify-import-hint" className="mb-5 mt-2 text-sm leading-relaxed text-muted">
-          Link zu einer Playlist, einem Album oder einem Titel. Der Import läuft im Hintergrund weiter.
+          {s.hint}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
@@ -522,6 +513,7 @@ export default function ImportPanel() {
               setUrl(e.target.value);
               if (start.isError) start.reset();
             }}
+            // i18n-ignore: an example address, the same in every language
             placeholder="https://open.spotify.com/playlist/…"
             className="field-input min-w-0 flex-1 font-mono text-[13px]"
             type="text"
@@ -531,12 +523,12 @@ export default function ImportPanel() {
             aria-describedby={start.isError ? "spotify-import-error spotify-import-hint" : "spotify-import-hint"}
           />
           <button type="submit" disabled={start.isPending || !url.trim()} className="action-primary min-h-11 w-full sm:w-auto">
-            {start.isPending ? "Startet…" : "Importieren"}
+            {start.isPending ? s.starting : s.submit}
           </button>
         </div>
 
         <fieldset className="mt-4 flex flex-col gap-2.5">
-          <legend className="label-mono mb-1">Ziel nach Abschluss</legend>
+          <legend className="label-mono mb-1">{s.target}</legend>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -544,7 +536,7 @@ export default function ImportPanel() {
               onClick={() => setTargetMode("preview")}
               className="filter-chip min-h-9 px-3 text-xs"
             >
-              Nur Vorschau
+              {s.targets.preview}
             </button>
             <button
               type="button"
@@ -552,7 +544,7 @@ export default function ImportPanel() {
               onClick={() => setTargetMode("create")}
               className="filter-chip min-h-9 px-3 text-xs"
             >
-              Neue Playlist direkt erstellen
+              {s.targets.create}
             </button>
             {editablePlaylists.length > 0 && (
               <button
@@ -566,7 +558,7 @@ export default function ImportPanel() {
                 }}
                 className="filter-chip min-h-9 px-3 text-xs"
               >
-                In bestehende Playlist
+                {s.targets.existing}
               </button>
             )}
           </div>
@@ -576,8 +568,8 @@ export default function ImportPanel() {
               value={createName}
               onChange={(e) => setCreateName(e.target.value)}
               maxLength={120}
-              placeholder="Name der neuen Playlist…"
-              aria-label="Name der neuen Playlist"
+              placeholder={s.newNamePlaceholder}
+              aria-label={s.newName}
               className="field-input max-w-md text-sm"
             />
           )}
@@ -585,10 +577,10 @@ export default function ImportPanel() {
             <select
               value={targetPlaylistId}
               onChange={(e) => setTargetPlaylistId(e.target.value)}
-              aria-label="Ziel-Playlist auswählen"
+              aria-label={s.chooseTarget}
               className="field-input max-w-md text-sm"
             >
-              <option value="">Playlist auswählen…</option>
+              <option value="">{s.choosePlaylist}</option>
               {editablePlaylists.map((pl) => (
                 <option key={String(pl.id)} value={String(pl.id)}>
                   {pl.name} ({pl.track_count})
@@ -601,11 +593,11 @@ export default function ImportPanel() {
 
       {start.isError && (
         <p id="spotify-import-error" role="alert" className="error-panel max-w-3xl [overflow-wrap:anywhere]">
-          Import konnte nicht gestartet werden: {errorDetail(start.error)}
+          {s.startFailed(errorDetail(start.error))}
         </p>
       )}
 
-      <QueryError label="Deine Importe" query={jobs} className="max-w-3xl" />
+      <QueryError label={s.jobs} query={jobs} className="max-w-3xl" />
 
       {list.length > 0 && (
         <ImportJobList
@@ -618,11 +610,11 @@ export default function ImportPanel() {
       )}
 
       {selected && (
-        <section aria-label="Ausgewählter Import">
+        <section aria-label={s.selected}>
           {isActiveImport(selected) && <ImportProgress job={selected} />}
           {selected.status === "failed" && (
             <p role="alert" className="error-panel max-w-3xl [overflow-wrap:anywhere]">
-              Import „{importJobTitle(selected)}“ fehlgeschlagen: {selected.error ?? "Der Server hat keinen Grund genannt."}
+              {s.jobFailed(importJobTitle(selected), selected.error == null ? s.noReason : serverText(selected.error))}
             </p>
           )}
           {selected.status === "done" && <FinishedImport job={selected} saver={saver} />}

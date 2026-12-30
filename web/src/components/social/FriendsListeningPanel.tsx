@@ -10,6 +10,9 @@ import EqualizerBars from "@/components/EqualizerBars";
 import Cover from "@/components/ui/Cover";
 import SectionHeader from "@/components/ui/SectionHeader";
 import { PlayIcon, UsersIcon } from "@/components/icons";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useStrings } from "@/hooks/useStrings";
+import { socialStrings } from "./socialStrings";
 
 /**
  * Live "Friends Listening Now" strip (`GET /api/social/activity` + SSE).
@@ -17,6 +20,8 @@ import { PlayIcon, UsersIcon } from "@/components/icons";
  * track playback and a 1-click "Jam beitreten" CTA when a Jam is active.
  */
 export default function FriendsListeningPanel() {
+  const s = useStrings(socialStrings).friends;
+  const ui = useStrings(uiStrings);
   const { items, isError, error, streamError, refetch } = useSocialActivity(true);
   const playTrack = usePlayerStore((s) => s.playTrack);
 
@@ -26,18 +31,17 @@ export default function FriendsListeningPanel() {
     <section aria-labelledby="friends-listening-heading">
       <SectionHeader
         id="friends-listening-heading"
-        title="Freunde hören gerade"
+        title={s.title}
         href="/account?tab=profile"
-        linkLabel="Privatsphäre"
+        linkLabel={s.privacy}
       />
       {(isError || streamError) && (
         <div role="alert" className="error-panel mb-4 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span>
-            Freunde-Aktivität konnte nicht geladen werden:{" "}
-            {error instanceof Error ? userMessage(error) : streamError ?? String(error)}
+            {s.failed(error instanceof Error ? userMessage(error) : streamError ?? String(error))}
           </span>
           <button type="button" onClick={() => void refetch()} className="action-secondary min-h-8 px-3 text-xs">
-            Erneut versuchen
+            {ui.retry}
           </button>
         </div>
       )}
@@ -69,7 +73,7 @@ export default function FriendsListeningPanel() {
                   <button
                     type="button"
                     onClick={() => playTrack(item.track!)}
-                    aria-label={`${item.track.title} abspielen`}
+                    aria-label={s.play(item.track.title)}
                     className="group relative shrink-0 overflow-hidden rounded-art"
                   >
                     <Cover src={item.track.cover} className="h-11 w-11 rounded-art" />
@@ -83,7 +87,7 @@ export default function FriendsListeningPanel() {
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-muted">Online</p>
+                <p className="text-xs text-muted">{s.online}</p>
               )}
 
               {item.party_code && (
@@ -92,7 +96,7 @@ export default function FriendsListeningPanel() {
                   className="action-primary min-h-9 w-full justify-center gap-2 text-xs"
                 >
                   <UsersIcon width={14} height={14} />
-                  Jam beitreten ({item.party_code})
+                  {s.join(item.party_code)}
                 </Link>
               )}
             </li>

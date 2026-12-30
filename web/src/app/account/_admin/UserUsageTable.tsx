@@ -2,7 +2,8 @@ import Avatar from "@/components/Avatar";
 import EqualizerBars from "@/components/EqualizerBars";
 import EmptyState from "@/components/ui/EmptyState";
 import { ChevronRightIcon, UsersIcon } from "@/components/icons";
-import { Badge } from "@/app/account/presentation";
+import { Badge, formatDay } from "@/app/account/presentation";
+import { useStrings } from "@/hooks/useStrings";
 import {
   computeUserStorageShares,
   formatBytes,
@@ -13,10 +14,9 @@ import {
   type UsageSortDirection,
   type UsageSortKey,
 } from "@/lib/adminUsage";
+import { formatNumber as formatCount } from "@/lib/i18n";
 import type { AdminUserUsageSummary } from "@/types";
-
-const countFormatter = new Intl.NumberFormat("de-DE");
-const formatCount = (value: number) => countFormatter.format(value);
+import { usageStrings } from "./usageStrings";
 
 function SortButton({
   label,
@@ -51,6 +51,7 @@ function SortButton({
 }
 
 function LivePresenceBadge({ user }: { user: AdminUserUsageSummary }) {
+  const s = useStrings(usageStrings);
   if (user.online_devices === 0 && !user.active_party_code) return null;
 
   return (
@@ -71,14 +72,14 @@ function LivePresenceBadge({ user }: { user: AdminUserUsageSummary }) {
           )}
           <span className="max-w-36 truncate">
             {user.is_playing_now
-              ? user.active_device_name || "Spielt"
-              : `${user.online_devices} online`}
+              ? user.active_device_name || s.table.playing
+              : s.table.online(user.online_devices)}
           </span>
         </span>
       )}
       {user.active_party_code && (
         <span className="inline-flex items-center rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[10.5px] font-medium text-muted">
-          Jam {user.active_party_code}
+          {s.party(user.active_party_code)}
         </span>
       )}
     </div>
@@ -92,16 +93,17 @@ function StorageMeter({
   user: AdminUserUsageSummary;
   totalCacheBytes: number;
 }) {
+  const s = useStrings(usageStrings).table;
   const shares = computeUserStorageShares(user.storage, totalCacheBytes);
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs tabular-nums">
         <strong className="font-semibold text-foreground">
           {formatBytes(user.storage.exclusive_bytes)}{" "}
-          <span className="font-normal text-muted">exkl.</span>
+          <span className="font-normal text-muted">{s.exclusive}</span>
         </strong>
         <span className="text-muted">
-          {formatBytes(user.storage.accessed_bytes)} gesamt
+          {s.accessed(formatBytes(user.storage.accessed_bytes))}
         </span>
       </div>
       <div
@@ -122,11 +124,11 @@ function StorageMeter({
         )}
       </div>
       <p className="mt-1 truncate text-[11px] tabular-nums text-subtle">
-        {formatBytes(user.storage.pinned_bytes)} geschützt ·{" "}
-        {formatBytes(user.storage.materialized_bytes)} geladen
-        {user.storage.upload_bytes > 0
-          ? ` · +${formatBytes(user.storage.upload_bytes)} Uploads`
-          : ""}
+        {s.meter(
+          formatBytes(user.storage.pinned_bytes),
+          formatBytes(user.storage.materialized_bytes),
+          user.storage.upload_bytes > 0 ? formatBytes(user.storage.upload_bytes) : null,
+        )}
       </p>
     </div>
   );
@@ -155,10 +157,11 @@ export default function UserUsageTable({
   onSelectUser: (userId: string) => void;
   onResetSearch: () => void;
 }) {
+  const s = useStrings(usageStrings);
   if (totalUsersCount === 0) {
     return (
-      <EmptyState icon={<UsersIcon />} title="Noch keine Benutzer">
-        Sobald sich Benutzer anmelden und Musik hören, erscheint hier ihre Nutzung.
+      <EmptyState icon={<UsersIcon />} title={s.table.empty}>
+        {s.table.emptyHint}
       </EmptyState>
     );
   }
@@ -167,10 +170,10 @@ export default function UserUsageTable({
     return (
       <EmptyState
         icon={<UsersIcon />}
-        title={`Keine Benutzer passen zu „${searchQuery.trim()}“`}
+        title={s.table.noMatch(searchQuery.trim())}
         action={
           <button type="button" onClick={onResetSearch} className="action-secondary">
-            Filter zurücksetzen
+            {s.table.resetFilter}
           </button>
         }
       />
@@ -181,18 +184,18 @@ export default function UserUsageTable({
     columns.includes(sortKey) ? (sortDir === "asc" ? "ascending" : "descending") : "none";
 
   return (
-    <section aria-label="Nutzung pro Benutzer" className="flex flex-col gap-3">
+    <section aria-label={s.table.label} className="flex flex-col gap-3">
       {/* Desktop sortable table */}
       <div className="surface-card hidden overflow-x-auto lg:block">
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-hairline bg-white/[0.02]">
               <th scope="col" className="py-3 pl-5 pr-3">
-                <span className="label-mono">Benutzer</span>
+                <span className="label-mono">{s.table.user}</span>
               </th>
               <th scope="col" aria-sort={ariaSortFor("last_active_at")} className="px-3 py-3 text-right">
                 <SortButton
-                  label="Zuletzt aktiv"
+                  label={s.table.lastActive}
                   column="last_active_at"
                   activeKey={sortKey}
                   direction={sortDir}
@@ -202,14 +205,14 @@ export default function UserUsageTable({
               <th scope="col" aria-sort={ariaSortFor("plays", "listening_sec")} className="px-3 py-3 text-right">
                 <div className="flex flex-col items-end gap-0.5">
                   <SortButton
-                    label="Wiedergaben"
+                    label={s.table.plays}
                     column="plays"
                     activeKey={sortKey}
                     direction={sortDir}
                     onSort={onSort}
                   />
                   <SortButton
-                    label="Hörzeit"
+                    label={s.table.listeningTime}
                     column="listening_sec"
                     activeKey={sortKey}
                     direction={sortDir}
@@ -219,7 +222,7 @@ export default function UserUsageTable({
               </th>
               <th scope="col" aria-sort={ariaSortFor("tracks_requested")} className="px-3 py-3 text-right">
                 <SortButton
-                  label="Angefordert"
+                  label={s.table.requested}
                   column="tracks_requested"
                   activeKey={sortKey}
                   direction={sortDir}
@@ -229,7 +232,7 @@ export default function UserUsageTable({
               <th scope="col" aria-sort={ariaSortFor("exclusive_bytes", "accessed_bytes")} className="min-w-[230px] px-3 py-3">
                 <div className="flex items-center justify-between gap-2">
                   <SortButton
-                    label="Speicher exkl."
+                    label={s.table.exclusiveStorage}
                     column="exclusive_bytes"
                     activeKey={sortKey}
                     direction={sortDir}
@@ -237,7 +240,7 @@ export default function UserUsageTable({
                     align="left"
                   />
                   <SortButton
-                    label="Gesamt"
+                    label={s.table.total}
                     column="accessed_bytes"
                     activeKey={sortKey}
                     direction={sortDir}
@@ -246,7 +249,7 @@ export default function UserUsageTable({
                 </div>
               </th>
               <th scope="col" className="py-3 pl-3 pr-5 text-right">
-                <span className="label-mono">Bibliothek &amp; Jam</span>
+                <span className="label-mono">{s.table.library}</span>
               </th>
             </tr>
           </thead>
@@ -275,14 +278,14 @@ export default function UserUsageTable({
                               event.stopPropagation();
                               onSelectUser(user.id);
                             }}
-                            aria-label={`Details für ${name} öffnen`}
+                            aria-label={s.table.openDetails(name)}
                             aria-expanded={selected}
                             className="truncate text-left text-sm font-semibold text-foreground group-hover:text-accent-soft"
                           >
                             {name}
                           </button>
-                          {user.is_admin && <Badge tone="accent">Admin</Badge>}
-                          {!user.is_approved && <Badge tone="warning">Wartet</Badge>}
+                          {user.is_admin && <Badge tone="accent">{s.admin}</Badge>}
+                          {!user.is_approved && <Badge tone="warning">{s.waiting}</Badge>}
                         </div>
                         <p className="mt-0.5 truncate text-xs text-muted">{user.email}</p>
                         <LivePresenceBadge user={user} />
@@ -299,7 +302,7 @@ export default function UserUsageTable({
                     </span>
                     {user.created_at && (
                       <span className="mt-0.5 block font-mono text-[11px] tabular-nums text-subtle">
-                        seit {new Date(user.created_at).toLocaleDateString("de-DE")}
+                        {s.table.since(formatDay(user.created_at))}
                       </span>
                     )}
                   </td>
@@ -312,7 +315,7 @@ export default function UserUsageTable({
                       {formatDuration(user.listening_sec)}
                     </span>
                     <span className="mt-0.5 block text-[11px] text-subtle">
-                      {formatCount(user.unique_tracks)} Titel
+                      {s.tracks(user.unique_tracks, formatCount(user.unique_tracks))}
                     </span>
                   </td>
 
@@ -321,7 +324,7 @@ export default function UserUsageTable({
                       {formatCount(user.tracks_requested)}
                     </span>
                     <span className="mt-0.5 block text-xs text-muted">
-                      {formatCount(user.tracks_materialized)} neu geladen
+                      {s.newlyFetched(formatCount(user.tracks_materialized))}
                     </span>
                     <span className="mt-0.5 block text-[11px] text-subtle">
                       {formatBytes(user.materialized_bytes)}
@@ -338,16 +341,15 @@ export default function UserUsageTable({
                         <p>
                           <strong className="font-semibold text-foreground">
                             {formatCount(user.library.likes)}
-                          </strong>{" "}
-                          Likes ·{" "}
+                          </strong>
+                          {s.table.likes}
                           <strong className="font-semibold text-foreground">
                             {formatCount(user.library.playlists)}
-                          </strong>{" "}
-                          Pl.
+                          </strong>
+                          {s.table.playlists}
                         </p>
                         <p className="mt-0.5 text-[11px] text-subtle">
-                          {formatCount(user.library.party_tracks_added)} Jam ·{" "}
-                          {formatCount(user.library.import_jobs)} Imports
+                          {s.table.partyAndImports(formatCount(user.library.party_tracks_added), formatCount(user.library.import_jobs))}
                         </p>
                       </div>
                       <ChevronRightIcon
@@ -388,8 +390,8 @@ export default function UserUsageTable({
                         <span className="truncate text-sm font-semibold text-foreground">
                           {name}
                         </span>
-                        {user.is_admin && <Badge tone="accent">Admin</Badge>}
-                        {!user.is_approved && <Badge tone="warning">Wartet</Badge>}
+                        {user.is_admin && <Badge tone="accent">{s.admin}</Badge>}
+                        {!user.is_approved && <Badge tone="warning">{s.waiting}</Badge>}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted">{user.email}</p>
                       <LivePresenceBadge user={user} />
@@ -400,33 +402,36 @@ export default function UserUsageTable({
 
                 <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-hairline pt-3 text-xs tabular-nums">
                   <div>
-                    <dt className="label-mono">Wiedergaben</dt>
+                    <dt className="label-mono">{s.table.plays}</dt>
                     <dd className="mt-1 font-semibold text-foreground">
                       {formatCount(user.plays)} · {formatDuration(user.listening_sec)}
                     </dd>
-                    <dd className="text-[11px] text-muted">{formatCount(user.unique_tracks)} Titel</dd>
+                    <dd className="text-[11px] text-muted">{s.tracks(user.unique_tracks, formatCount(user.unique_tracks))}</dd>
                   </div>
                   <div>
-                    <dt className="label-mono">Angefordert</dt>
+                    <dt className="label-mono">{s.table.requested}</dt>
                     <dd className="mt-1 font-semibold text-foreground">
-                      {formatCount(user.tracks_requested)} ({formatCount(user.tracks_materialized)} neu)
+                      {s.table.requestedNew(formatCount(user.tracks_requested), formatCount(user.tracks_materialized))}
                     </dd>
                     <dd className="text-[11px] text-muted">{formatBytes(user.materialized_bytes)}</dd>
                   </div>
                 </dl>
 
                 <div className="mt-3 border-t border-hairline pt-3">
-                  <span className="label-mono mb-1 block">Speicher im Auftrag</span>
+                  <span className="label-mono mb-1 block">{s.table.storage}</span>
                   <StorageMeter user={user} totalCacheBytes={totalCacheBytes} />
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5 text-[11px] tabular-nums text-muted">
                   <span>
-                    {formatCount(user.library.likes)} Likes · {formatCount(user.library.playlists)} Playlists ·{" "}
-                    {formatCount(user.library.party_tracks_added)} Jam
+                    {s.table.librarySummary(
+                      formatCount(user.library.likes),
+                      formatCount(user.library.playlists),
+                      formatCount(user.library.party_tracks_added),
+                    )}
                   </span>
                   <span title={formatFullDateTime(user.last_active_at)}>
-                    Aktiv: {formatRelativeTimestamp(user.last_active_at)}
+                    {s.table.active(formatRelativeTimestamp(user.last_active_at))}
                   </span>
                 </div>
               </button>

@@ -9,6 +9,8 @@ import {
   openKaraokeQueueDrawer,
   openTrackInKaraoke,
 } from "@/hooks/useKaraokeQueueSync";
+import { useStrings } from "@/hooks/useStrings";
+import { queueManagerStrings } from "./queueManagerStrings";
 
 /**
  * Compact O(1) Karaoke availability / progress marker rendered alongside
@@ -24,6 +26,7 @@ export default function KaraokeMarker({
   track: Track;
   className?: string;
 }) {
+  const s = useStrings(queueManagerStrings).marker;
   const trackId = String(track.id);
   const readyInSet = useKaraokeQueueStore((s) => Boolean(s.readyIds[trackId]));
   const statusKind = useKaraokeQueueStore(
@@ -53,11 +56,11 @@ export default function KaraokeMarker({
     };
     return (
       <span className={`inline-flex shrink-0 items-center ${className}`}>
-        <Tooltip label="Karaoke bereit — klicken zum Singen">
+        <Tooltip label={s.ready}>
           <button
             type="button"
             onClick={handleOpenReady}
-            aria-label={`Karaoke bereit für ${track.title} — klicken zum Singen`}
+            aria-label={s.readyLabel(track.title)}
             data-karaoke-marker="ready"
             className="inline-flex h-4 w-4 items-center justify-center rounded-sm text-accent transition-transform hover:scale-110 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
@@ -70,14 +73,8 @@ export default function KaraokeMarker({
 
   const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
   const pos = serverQueuePos ?? localQueuePos;
-  const label = isPreparing
-    ? `Karaoke wird vorbereitet (${pct} %)`
-    : pos !== null
-      ? `In Karaoke-Warteschlange (#${pos})`
-      : "In Karaoke-Warteschlange";
-  const detail = isPreparing
-    ? "Klicken für Fortschritt"
-    : "Klicken für Karaoke-Warteschlange";
+  const label = isPreparing ? s.preparing(pct) : s.queued(pos);
+  const detail = isPreparing ? s.showProgress : s.showQueue;
 
   const handleOpenPending = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();

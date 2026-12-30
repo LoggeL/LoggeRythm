@@ -4,8 +4,10 @@ import Link from "next/link";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { resolveQueueTailMode } from "@/lib/autoRadio";
 import { useToggleAutoRadio } from "@/hooks/useAutoRadioSetting";
+import { useStrings } from "@/hooks/useStrings";
 import { RadioIcon, RefreshIcon, SpinnerIcon } from "@/components/icons";
 import styles from "@/components/now-playing/fullscreen.module.css";
+import { queueStrings } from "./queueStrings";
 
 interface QueueAutoRadioFooterProps {
   offlineOnly?: boolean;
@@ -23,6 +25,7 @@ export default function QueueAutoRadioFooter({
   variant = "sidebar",
   onNavigate,
 }: QueueAutoRadioFooterProps) {
+  const strings = useStrings(queueStrings);
   const cur = usePlayerStore(currentTrack);
   const radioActive = usePlayerStore((s) => s.radioActive);
   const autoRadioEnabled = usePlayerStore((s) => s.autoRadioEnabled);
@@ -53,22 +56,22 @@ export default function QueueAutoRadioFooter({
   const active = tailMode !== "off";
   const title =
     tailMode === "radio"
-      ? "Titelradio läuft weiter"
+      ? strings.radioContinues
       : tailMode === "auto-radio"
         ? autoRadioLoading
-          ? "Auto-Radio lädt Vorschläge…"
-          : "Auto-Radio aktiv"
-        : "Auto-Radio ist aus";
+          ? strings.autoRadioSearching
+          : strings.autoRadioOn
+        : strings.autoRadioOff;
   const detail =
     tailMode === "radio"
-      ? "Ähnliche Titel werden automatisch nachgeladen."
+      ? strings.radioContinuesDetail
       : tailMode === "auto-radio"
-        ? "Wenn die Warteschlange endet, laufen automatisch ähnliche Titel weiter."
-        : "Danach ist Stille – die Wiedergabe stoppt nach dem letzten Titel.";
+        ? strings.autoRadioOnDetail
+        : strings.autoRadioOffDetail;
 
   if (variant === "poster") {
     return (
-      <section aria-label="Auto-Radio" className={styles.autoRadioFooter}>
+      <section aria-label={strings.autoRadio} className={styles.autoRadioFooter}>
         <div className={styles.autoRadioRow}>
           <span className={styles.autoRadioGlyph} aria-hidden="true">
             {autoRadioLoading ? (
@@ -82,7 +85,7 @@ export default function QueueAutoRadioFooter({
             <p className={styles.autoRadioDetail}>
               {detail}{" "}
               <Link href="/account?tab=playback" onClick={onNavigate} className="underline hover:opacity-80">
-                Profil-Einstellung
+                {strings.profileSetting}
               </Link>
             </p>
           </div>
@@ -91,12 +94,12 @@ export default function QueueAutoRadioFooter({
               type="button"
               role="switch"
               aria-checked={tailMode === "auto-radio"}
-              aria-label="Auto-Radio umschalten"
+              aria-label={strings.autoRadioSwitch}
               disabled={toggleAutoRadio.isPending}
               onClick={() => toggleAutoRadio.mutate(tailMode !== "auto-radio")}
               className={styles.pill}
             >
-              {tailMode === "auto-radio" ? "An" : "Aus"}
+              {tailMode === "auto-radio" ? strings.on : strings.off}
             </button>
           )}
         </div>
@@ -105,7 +108,7 @@ export default function QueueAutoRadioFooter({
             <span>{autoRadioError}</span>
             <button type="button" onClick={retryAutoRadio} className={styles.pill}>
               <RefreshIcon width={14} height={14} />
-              Erneut laden
+              {strings.reload}
             </button>
           </div>
         )}
@@ -115,7 +118,7 @@ export default function QueueAutoRadioFooter({
 
   return (
     <section
-      aria-label="Auto-Radio"
+      aria-label={strings.autoRadio}
       className={`mx-2 mt-4 rounded-xl border p-3 transition-colors ${
         active
           ? "border-accent/35 bg-accent/[0.08]"
@@ -146,7 +149,7 @@ export default function QueueAutoRadioFooter({
               onClick={onNavigate}
               className="text-foreground/80 underline decoration-hairline underline-offset-2 hover:text-foreground"
             >
-              Im Profil verwalten
+              {strings.manageInProfile}
             </Link>
           </p>
         </div>
@@ -155,7 +158,7 @@ export default function QueueAutoRadioFooter({
             type="button"
             role="switch"
             aria-checked={tailMode === "auto-radio"}
-            aria-label="Auto-Radio umschalten"
+            aria-label={strings.autoRadioSwitch}
             disabled={toggleAutoRadio.isPending}
             onClick={() => toggleAutoRadio.mutate(tailMode !== "auto-radio")}
             className={`relative mt-0.5 inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50 ${
@@ -183,7 +186,7 @@ export default function QueueAutoRadioFooter({
             className="action-secondary min-h-8 gap-1 px-2.5 text-xs"
           >
             <RefreshIcon width={13} height={13} />
-            Erneut laden
+            {strings.reload}
           </button>
         </div>
       )}

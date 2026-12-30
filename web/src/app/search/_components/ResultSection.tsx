@@ -1,4 +1,8 @@
+"use client";
+
 import type { ReactNode } from "react";
+import { useStrings } from "@/hooks/useStrings";
+import { searchStrings } from "../searchStrings";
 
 /**
  * One result type. The heading (and the jump to that type's full list) only
@@ -17,14 +21,15 @@ export default function ResultSection({
   className?: string;
   children: ReactNode;
 }) {
+  const s = useStrings(searchStrings);
   return (
     <section aria-label={label} className={`min-w-0 ${className}`}>
       {heading && (
         <div className="section-heading">
           <h2>{label}</h2>
           {onShowAll && (
-            <button type="button" className="section-link max-sm:min-h-11" aria-label={`Alle anzeigen (${label})`} onClick={onShowAll}>
-              Alle anzeigen
+            <button type="button" className="section-link max-sm:min-h-11" aria-label={s.showAllOf(label)} onClick={onShowAll}>
+              {s.showAll}
             </button>
           )}
         </div>

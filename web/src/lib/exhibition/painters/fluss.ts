@@ -1,4 +1,5 @@
 import { EASE, win } from "../timeline";
+import { exhibitionErrorStrings } from "../exhibitionErrorStrings";
 import { t } from "../strings";
 import { fmtDate, fmtDurationLong, fmtInt, monthName, monthShort, quote } from "../format";
 import { catmullRom, riverX, riverY, type Point, type Rect } from "../geometry";
@@ -54,7 +55,7 @@ function noteTexts(env: PaintEnv): NoteText[] {
 function streamBox(env: PaintEnv, top: number, bottom: number): Rect {
   const { A, u } = env;
   const h = bottom - top;
-  if (h < 0.3 * A.h) throw new Error(`Hörjahr: Der Fluss hat zu wenig Platz (${Math.round(h / u)}u) neben seinen Notizen.`);
+  if (h < 0.3 * A.h) throw new Error(`Exhibition: fluss has too little room (${Math.round(h / u)}u) next to its notes.`);
   return { x: A.x + INSET_U * u, y: top - h / 8, w: A.w - 2 * INSET_U * u, h: h * 1.25 };
 }
 
@@ -112,7 +113,7 @@ function riverLayout(ctx: Ctx, env: PaintEnv): RiverLayout {
 
 function measureCtx(): Ctx {
   const ctx = document.createElement("canvas").getContext("2d");
-  if (!ctx) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!ctx) throw new Error(exhibitionErrorStrings.canvas);
   return ctx;
 }
 
@@ -294,13 +295,13 @@ export const fluss: Painter = {
     const layer = fl.layers[i];
     const artist = env.data.artists[layer.artist];
     const peak = layer.values.indexOf(Math.max(...layer.values));
-    const lines = [env.opts.abstrakt ? "Künstler" : artist.name];
+    const lines = [env.opts.abstrakt ? t("hit.artist") : artist.name];
     if (env.opts.zahlen) {
       lines.push(layer.values.map((v, m) => `${monthShort(m + 1)} ${v}`).slice(0, 6).join(" · "));
-      lines.push(layer.values.map((v, m) => `${monthShort(m + 1)} ${v}`).slice(6).join(" · ") + " Min.");
-    } else lines.push(`Am stärksten im ${monthName(peak + 1)}`);
+      lines.push(t("hit.minutes", { months: layer.values.map((v, m) => `${monthShort(m + 1)} ${v}`).slice(6).join(" · ") }));
+    } else lines.push(t("hit.peakMonth", { month: monthName(peak + 1) }));
     const portrait = env.data.salon?.artists.find((a) => a.artist === layer.artist);
-    if (portrait && !env.opts.abstrakt) lines.push(`Top: ${quote(env.data.tracks[portrait.top_track].title)}`);
+    if (portrait && !env.opts.abstrakt) lines.push(t("hit.top", { title: quote(env.data.tracks[portrait.top_track].title) }));
     return { key: `layer-${i}`, lines, x, y };
   },
 };

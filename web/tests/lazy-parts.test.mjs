@@ -46,7 +46,7 @@ let copies = 0;
 /** The overlays with parts nobody has loaded yet. */
 async function overlays() {
   const parts = moduleUrl(`import {definePart} from ${JSON.stringify(stubs["@/components/Part"])}; // ${++copies}
-    ${names.map((name) => `export const ${name} = definePart("${name}", () => { globalThis.__parts.asked.push("${name}"); return globalThis.__parts.imports.${name}(); });`).join("\n")}`);
+    ${names.map((name) => `export const ${name} = definePart(() => "${name}", () => { globalThis.__parts.asked.push("${name}"); return globalThis.__parts.imports.${name}(); });`).join("\n")}`);
   return import(await compileSource("src/components/shell/Overlays.tsx", { ...stubs, "@/components/shell/parts": parts }));
 }
 
@@ -81,7 +81,7 @@ const { error } = console;
 console.error = (...args) => { if (!String(args[0]).startsWith("[part]")) error(...args); };
 
 test("a loaded part is there in the same render, without a loading state", async () => {
-  const part = definePart("Test", async () => Dialog);
+  const part = definePart(() => "Test", async () => Dialog);
   await part.load();
   const seen = [];
   const Probe = () => h(PartView, { part, onDismiss() {} }, (Component) => { seen.push("shown"); return h(Component); });
@@ -93,7 +93,7 @@ test("a loaded part is there in the same render, without a loading state", async
 test("a failed load names the cause, retries on request and can be dismissed", async () => {
   let online = false;
   let dismissed = 0;
-  const part = definePart("Jetzt läuft", async () => { if (!online) throw Object.assign(new Error("Failed to load chunk /_next/x.js"), { name: "ChunkLoadError" }); return Dialog; });
+  const part = definePart(() => "Jetzt läuft", async () => { if (!online) throw Object.assign(new Error("Failed to load chunk /_next/x.js"), { name: "ChunkLoadError" }); return Dialog; });
   await mount(h(PartView, { part, onDismiss: () => { dismissed += 1; } }, (Component) => h(Component)));
   assert.match(page.textContent, /Jetzt läuft konnte nicht geladen werden.*Programmdatei ist nicht erreichbar/);
   await press("Erneut versuchen");

@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import type { Track } from "@/types";
 import { useMe } from "@/hooks/useAuth";
 import { useLikedTrack, useLikePending, useToggleLike } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import { HeartIcon } from "@/components/icons";
 import { LIKE_BURST_DURATION, LIKE_STEPS, getLikeBurstGeometry, type LikeBurstGeometry } from "./LikeButton.motion";
+import { trackStrings } from "./trackStrings";
 import styles from "./LikeButton.module.css";
 
 type Celebration = LikeBurstGeometry & {
@@ -59,6 +61,7 @@ function surfaceColor(style: CSSStyleDeclaration, property: "--like-ink" | "--li
 }
 
 export default function LikeButton({ track }: { track: Track }) {
+  const s = useStrings(trackStrings).like;
   const router = useRouter();
   const { data: me } = useMe();
   const trackId = String(track.id);
@@ -139,10 +142,10 @@ export default function LikeButton({ track }: { track: Track }) {
         type="button"
         onClick={handleClick}
         disabled={pending}
-        aria-label="Gefällt mir"
+        aria-label={s.label}
         aria-pressed={liked}
         aria-busy={pending}
-        title={liked ? "Like entfernen" : "Liken"}
+        title={liked ? s.remove : s.add}
         className={`${styles.button} ${liked ? styles.liked : ""} ${burst ? styles.celebrating : ""}`}
       >
         <HeartIcon key={burst?.id ?? "rest"} filled={liked} className={styles.heart} />

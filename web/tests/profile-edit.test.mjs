@@ -19,11 +19,12 @@ const stubs = {
   "@/hooks/useAuth": moduleUrl("export const useAuthProviders = () => ({data: {google: false}}); export const useLogout = () => async () => {};"),
   "@/lib/api": moduleUrl("export const api = { updateMe: async (patch) => { globalThis.__profileEdits.push(patch); return {}; }, settings: () => new Promise(() => {}) };"),
   "@/store/toast": moduleUrl("export const toast = { success() {}, error() {} };"),
+  "@/components/LanguageSwitch": nothing(),
   "@/components/ConfirmDialog": nothing(),
   "@/components/Modal": moduleUrl(`import {createElement} from ${JSON.stringify(import.meta.resolve("react"))}; export default ({children, footer}) => createElement("section", null, children, footer);`),
   "@/components/GoogleAuthButton": nothing("GoogleMark"),
   "@/components/feedbackIcons": nothing("EyeIcon", "EyeOffIcon"),
-  "@/components/icons": nothing("CloseIcon", "DownloadIcon", "EditIcon", "UserIcon", "UsersIcon"),
+  "@/components/icons": nothing("CloseIcon", "DownloadIcon", "EditIcon", "GlobeIcon", "UserIcon", "UsersIcon"),
   "@/types": moduleUrl("export {};"),
   "./PasskeysCard": nothing(),
 };

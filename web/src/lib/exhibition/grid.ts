@@ -13,13 +13,6 @@ export const FORMAT_SIZE: Record<Format, [number, number]> = {
   a4: [2480, 3508],
 };
 
-export const FORMAT_LABEL: Record<Format, string> = {
-  story: "Story",
-  quadrat: "Quadrat",
-  hochformat: "Hochformat",
-  a4: "Druck A4",
-};
-
 const MARGIN: Record<Format, number> = { story: 0.06, quadrat: 0.07, hochformat: 0.07, a4: 0.08 };
 const ART_RATIO: Record<Format, number> = { story: 0.56, quadrat: 0.58, hochformat: 0.58, a4: 0.56 };
 
@@ -75,7 +68,7 @@ export interface FrameOptions {
 
 export function computeFrame(format: Format, W: number = FORMAT_SIZE[format][0], options: FrameOptions): Frame {
   const [fw, fh] = FORMAT_SIZE[format];
-  if (!(W > 0)) throw new Error(`Hörjahr-Raster: ungültige Breite ${W}.`);
+  if (!(W > 0)) throw new Error(`Exhibition grid: invalid width ${W}.`);
   const H = (W * fh) / fw;
   const u = W / (format === "a4" ? 1080 : fw);
   const m = MARGIN[format] * W;

@@ -19,6 +19,10 @@ import { useMe } from "@/hooks/useAuth";
 import { useLikes } from "@/hooks/useLibrary";
 import QueryError, { QueryErrors } from "@/components/ui/QueryError";
 import { useMorphSeed } from "@/components/motion/Morph";
+import { artistStrings } from "@/components/artistStrings";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { localeTag } from "@/lib/i18n";
 import ArtistHero, { ArtistEyebrowPlaceholder, ArtistNamePlaceholder, ArtistPortraitPlaceholder, type ArtistFigure } from "./ArtistHero";
 import { FollowButton, FollowErrors } from "./FollowButton";
 import LikedByArtist from "./LikedByArtist";
@@ -33,9 +37,10 @@ export default function ArtistPage({ params }: { params: Promise<{ id: string }>
 
 /** Loading placeholder with the geometry of `ArtistHero` and the track table below it. */
 function ArtistSkeleton() {
+  const ui = useStrings(uiStrings);
   return (
     <div>
-      <div role="status" aria-label="Wird geladen" className={styles.hero}>
+      <div role="status" aria-label={ui.loading} className={styles.hero}>
         <div className={styles.layout}>
           <ArtistPortraitPlaceholder />
           <div className={styles.info}>
@@ -61,8 +66,11 @@ function Count({ children }: { children: string }) {
 }
 
 type DiscographySort = "newest" | "oldest" | "title";
+const DISCOGRAPHY_SORTS: DiscographySort[] = ["newest", "oldest", "title"];
 
 function ArtistView({ id }: { id: string }) {
+  const s = useStrings(artistStrings);
+  const locale = useLocale();
   const profile = useQuery({ queryKey: ["artist", id, "profile"], queryFn: () => api.artistProfile(id) });
   const top = useQuery({ queryKey: ["artist", id, "top"], queryFn: () => api.artistTop(id) });
   const discography = useQuery({ queryKey: ["artist", id, "albums"], queryFn: () => api.artistAlbums(id) });
@@ -80,27 +88,27 @@ function ArtistView({ id }: { id: string }) {
   const sortedAlbums = useMemo(() => {
     const list = [...(discography.data ?? [])];
     if (discographySort === "title") {
-      return list.sort((a, b) => a.title.localeCompare(b.title, "de"));
+      return list.sort((a, b) => a.title.localeCompare(b.title, localeTag(locale)));
     }
     if (discographySort === "oldest") {
       return list.sort((a, b) => (a.release_date || "9999").localeCompare(b.release_date || "9999"));
     }
     return list.sort((a, b) => (b.release_date || "").localeCompare(a.release_date || ""));
-  }, [discography.data, discographySort]);
+  }, [discography.data, discographySort, locale]);
   const figures: ArtistFigure[] = [];
-  if (fans > 0) figures.push({ value: formatCompact(fans), label: "Fans" });
-  if (profile.data?.albums_count) figures.push({ value: String(profile.data.albums_count), label: "Releases" });
+  if (fans > 0) figures.push({ value: formatCompact(fans), label: s.fans(fans) });
+  if (profile.data?.albums_count) figures.push({ value: String(profile.data.albums_count), label: s.releases(profile.data.albums_count) });
 
   // Without the artist there is no page to place the section errors in: name them all at once.
   if (!identity && profile.isError && [top, discography, similar].every((query) => query.data === undefined)) {
     return (
       <QueryErrors
-        pageTitle="Künstler"
+        pageTitle={s.artist}
         sources={[
-          { label: "Künstlerdaten", query: profile },
-          { label: "Top-Titel", query: top },
-          { label: "Alben", query: discography },
-          { label: "Ähnliche Künstler", query: similar },
+          { label: s.details, query: profile },
+          { label: s.topTracks, query: top },
+          { label: s.albums, query: discography },
+          { label: s.related, query: similar },
         ]}
       />
     );
@@ -108,7 +116,7 @@ function ArtistView({ id }: { id: string }) {
 
   return (
     <>
-      <CollectionPageState pageTitle="Künstler" query={{ ...profile, data: identity, isLoading: !identity && profile.isLoading }} label="Die Künstlerdaten" missing="Künstler nicht gefunden" skeleton={<ArtistSkeleton />}>
+      <CollectionPageState pageTitle={s.artist} query={{ ...profile, data: identity, isLoading: !identity && profile.isLoading }} label={s.theDetails} missing={s.notFound} skeleton={<ArtistSkeleton />}>
         {(artist) => <ArtistHero
         name={artist.name}
         picture={artist.picture}
@@ -127,35 +135,33 @@ function ArtistView({ id }: { id: string }) {
       <div className="flex flex-col gap-9 md:gap-11">
         {name && <LikedByArtist artistId={id} artistName={name} />}
 
-        <QueryError label="Die Top-Titel" query={top} />
+        <QueryError label={s.theTopTracks} query={top} />
         {top.isPending && !top.isError && <RowListSkeleton count={POPULAR_LIMIT} />}
         {popular.length > 0 && (
           <section aria-labelledby="artist-popular">
-            <SectionHeader id="artist-popular" title="Beliebt" action={<Count>{`Top ${popular.length}`}</Count>} />
-            <PopularTrackTable tracks={popular} context={name ?? "Beliebt"} showPlays />
+            <SectionHeader id="artist-popular" title={s.popular} action={<Count>{s.popularCount(popular.length)}</Count>} />
+            <PopularTrackTable tracks={popular} context={name ?? s.popular} showPlays />
           </section>
         )}
 
         {name && <ArtistSongSearch artistId={id} artistName={name} />}
 
-        <QueryError label="Die Alben" query={discography} />
-        {discography.isPending && <div role="status" aria-label="Diskografie wird geladen" className="skeleton h-28 rounded" />}
+        <QueryError label={s.theAlbums} query={discography} />
+        {discography.isPending && <div role="status" aria-label={s.discographyLoading} className="skeleton h-28 rounded" />}
         {sortedAlbums.length > 0 && (
           <section aria-labelledby="artist-discography">
             <SectionHeader
               id="artist-discography"
-              title="Diskografie"
+              title={s.discography}
               action={
                 <div className="flex flex-wrap items-center gap-2">
                   <select
-                    aria-label="Diskografie sortieren"
+                    aria-label={s.discographySort}
                     value={discographySort}
                     onChange={(event) => setDiscographySort(event.target.value as DiscographySort)}
                     className="field-input min-h-8 w-auto rounded-full py-1 pl-3 pr-2 text-xs font-semibold"
                   >
-                    <option value="newest">Neueste zuerst</option>
-                    <option value="oldest">Älteste zuerst</option>
-                    <option value="title">Titel A–Z</option>
+                    {DISCOGRAPHY_SORTS.map((sort) => <option key={sort} value={sort}>{s.sorts[sort]}</option>)}
                   </select>
                   {sortedAlbums.length > 6 && (
                     <button
@@ -164,7 +170,7 @@ function ArtistView({ id }: { id: string }) {
                       aria-expanded={showAllAlbums}
                       className="filter-chip min-h-8 px-3 text-xs"
                     >
-                      {showAllAlbums ? "Kompakt" : `Alle ${sortedAlbums.length} anzeigen`}
+                      {showAllAlbums ? s.compact : s.showAll(sortedAlbums.length)}
                     </button>
                   )}
                 </div>
@@ -177,7 +183,7 @@ function ArtistView({ id }: { id: string }) {
                 ))}
               </div>
             ) : (
-              <Shelf label={`Diskografie${name ? ` von ${name}` : ""}`}>
+              <Shelf label={name ? s.discographyOf(name) : s.discography}>
                 {sortedAlbums.map((album) => (
                   <AlbumCard key={String(album.id)} album={album} />
                 ))}
@@ -186,12 +192,12 @@ function ArtistView({ id }: { id: string }) {
           </section>
         )}
 
-        <QueryError label="Ähnliche Künstler" query={similar} />
-        {similar.isPending && <div role="status" aria-label="Ähnliche Künstler werden geladen" className="skeleton h-28 rounded" />}
+        <QueryError label={s.related} query={similar} />
+        {similar.isPending && <div role="status" aria-label={s.relatedLoading} className="skeleton h-28 rounded" />}
         {related.length > 0 && (
           <section aria-labelledby="artist-related">
-            <SectionHeader id="artist-related" title="Ähnliche Künstler" />
-            <Shelf label={`Ähnliche Künstler${name ? ` wie ${name}` : ""}`}>
+            <SectionHeader id="artist-related" title={s.related} />
+            <Shelf label={name ? s.relatedTo(name) : s.related}>
               {related.map((other) => (
                 <ArtistCard key={String(other.id)} artist={other} />
               ))}

@@ -157,7 +157,7 @@ export const jahresuhr: Painter = {
     // Centre readout for the scrubbed hour
     if (focusHour !== null) {
       const sec = j.matrix.reduce((s, row) => s + row[focusHour], 0);
-      mono(ctx, env, `${focusHour} UHR`, d.cx, d.cy - 14 * u, { size: 26, color: colors.ink, align: "center" });
+      mono(ctx, env, t("jahresuhr.focusHour", { h: focusHour }), d.cx, d.cy - 14 * u, { size: 26, color: colors.ink, align: "center" });
       if (env.opts.zahlen) mono(ctx, env, fmtDuration(sec).toUpperCase(), d.cx, d.cy + 20 * u, { size: 24, color: colors.muted, align: "center" });
     }
   },
@@ -171,7 +171,7 @@ export const jahresuhr: Painter = {
     const j = need(env.data.jahresuhr, "jahresuhr");
     const sec = j.matrix.reduce((s, row) => s + row[hour], 0);
     const top = j.hour_top_track[hour];
-    const lines = [`${String(hour).padStart(2, "0")}–${String((hour + 1) % 24).padStart(2, "0")} Uhr`];
+    const lines = [t("hit.hours", { from: String(hour).padStart(2, "0"), to: String((hour + 1) % 24).padStart(2, "0") })];
     if (env.opts.zahlen) lines.push(fmtDuration(sec));
     if (top !== null && !env.opts.abstrakt) lines.push(`${quote(env.data.tracks[top].title)} – ${env.data.tracks[top].artist}`);
     return { key: `hour-${hour}`, lines, x: d.cx + Math.cos(hourAngleMid(hour)) * d.Ro, y: d.cy + Math.sin(hourAngleMid(hour)) * d.Ro };

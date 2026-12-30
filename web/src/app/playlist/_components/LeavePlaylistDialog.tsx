@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useLeavePlaylist } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import Modal from "@/components/Modal";
 import { userMessage } from "@/lib/userMessage";
+import { playlistPageStrings } from "./playlistPageStrings";
 
 /** Confirms leaving a shared/collaborative playlist, then returns to the library. */
 export default function LeavePlaylistDialog({
@@ -18,6 +20,7 @@ export default function LeavePlaylistDialog({
   /** Optional custom post-leave callback; defaults to navigating to `/library`. */
   onLeft?: () => void;
 }) {
+  const s = useStrings(playlistPageStrings);
   const router = useRouter();
   const leave = useLeavePlaylist();
 
@@ -28,14 +31,8 @@ export default function LeavePlaylistDialog({
       onClose={() => {
         if (!leave.isPending) onClose();
       }}
-      title="Playlist verlassen?"
-      description={
-        <>
-          Du wirst als Mitwirkende:r aus „{name}“ entfernt und kannst keine Titel
-          mehr bearbeiten. Bei einer privaten Playlist brauchst du danach eine
-          neue Einladung.
-        </>
-      }
+      title={s.leave.title}
+      description={s.leave.body(name)}
       footer={
         <>
           <button
@@ -45,7 +42,7 @@ export default function LeavePlaylistDialog({
             disabled={leave.isPending}
             className="action-secondary"
           >
-            Abbrechen
+            {s.cancel}
           </button>
           <button
             type="button"
@@ -63,14 +60,14 @@ export default function LeavePlaylistDialog({
             disabled={leave.isPending}
             className="action-secondary action-danger border-danger/40 hover:border-danger/70"
           >
-            {leave.isPending ? "Wird verlassen…" : "Verlassen"}
+            {leave.isPending ? s.leave.busy : s.leave.confirm}
           </button>
         </>
       }
     >
       {leave.isError ? (
         <p role="alert" className="error-panel">
-          Playlist konnte nicht verlassen werden: {userMessage(leave.error)}
+          {s.leave.failed(userMessage(leave.error))}
         </p>
       ) : null}
     </Modal>

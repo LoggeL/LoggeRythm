@@ -2,6 +2,8 @@
 
 import { usePlayerStore } from "@/store/player";
 import LyricsRetry, { useLyricsWait } from "@/components/LyricsRetry";
+import { lyricsStrings } from "@/components/lyricsStrings";
+import { useStrings } from "@/hooks/useStrings";
 import { useLyrics, type LyricsData } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import { countInDots, lineStartsAt, posterWords, sungUntil } from "@/lib/poster";
@@ -25,16 +27,16 @@ function PosterTitle({ track }: { track: Track }) {
   );
 }
 
-function posterNote(lyrics: LyricsData): string | null {
+function posterNote(lyrics: LyricsData, text: typeof lyricsStrings): string | null {
   if (lyrics.isError) return null; // The alert below shows the actual failure.
-  if (lyrics.isPaused) return "Songtext wartet auf Verbindung.";
+  if (lyrics.isPaused) return text.waiting;
   if (lyrics.progress && !lyrics.lines.length) return lyrics.progress;
-  if (lyrics.isLoading) return "Songtext wird geladen…";
-  if (lyrics.instrumental) return "Als instrumental markiert";
+  if (lyrics.isLoading) return text.loadingBusy;
+  if (lyrics.instrumental) return text.instrumental;
   if (!lyrics.lines.length) {
-    return lyrics.offlineMode ? "Kein Songtext auf diesem Gerät gespeichert" : "Kein Songtext zu diesem Titel";
+    return lyrics.offlineMode ? text.noneStored : text.posterNone;
   }
-  return lyrics.hasTimedLines ? null : "Songtext ohne Zeitmarken, ganz zu lesen unter „Text“";
+  return lyrics.hasTimedLines ? null : text.posterUntimed;
 }
 
 /**
@@ -67,6 +69,7 @@ export default function PosterStage({
 }
 
 function TimedPoster({ track, canSeek }: { track: Track; canSeek: boolean }) {
+  const text = useStrings(lyricsStrings);
   const time = useLivePlaybackTime(true);
   const seek = usePlayerStore((s) => s.seek);
   const lyrics = useLyrics(track.artist, track.title, track.id, time, {
@@ -82,7 +85,7 @@ function TimedPoster({ track, canSeek }: { track: Track; canSeek: boolean }) {
   const words = current ? posterWords(current) : null;
   const dots = countInDots(time, next ? lineStartsAt(next) : null, sungUntil(current));
 
-  const note = posterNote(lyrics);
+  const note = posterNote(lyrics, text);
 
   return (
     <div className={styles.copy}>
@@ -98,14 +101,14 @@ function TimedPoster({ track, canSeek }: { track: Track; canSeek: boolean }) {
 
       <div className={styles.cue}>
         {dots !== null && (
-          <span className={styles.countIn} role="img" aria-label={`Einsatz in ${4 - dots}`}>
+          <span className={styles.countIn} role="img" aria-label={text.countIn(4 - dots)}>
             {[1, 2, 3].map((dot) => (
               <span key={dot} data-lit={dot <= dots} />
             ))}
           </span>
         )}
         {next?.text.trim() ? (
-          <button type="button" className={styles.nextLine} disabled={!canSeek} onClick={() => seek(lineStartsAt(next))} title={canSeek ? "Zu dieser Zeile springen" : undefined}>
+          <button type="button" className={styles.nextLine} disabled={!canSeek} onClick={() => seek(lineStartsAt(next))} title={canSeek ? text.jumpToLine : undefined}>
             {next.text}
           </button>
         ) : note ? (
@@ -119,12 +122,12 @@ function TimedPoster({ track, canSeek }: { track: Track; canSeek: boolean }) {
           </p>
         )}
         {lyrics.progress && lyrics.lines.length > 0 && <span role="status" className={styles.note}>{lyrics.progress}</span>}
-        {lyrics.isAiGenerated && !lyrics.progress && !lyrics.updateError && words && <span className={styles.note}>KI-Transkription</span>}
+        {lyrics.isAiGenerated && !lyrics.progress && !lyrics.updateError && words && <span className={styles.note}>{text.aiTranscription}</span>}
         {lyrics.updateError && (
           <span role="status" className={styles.refresh}>
-            <span>Aktualisierung fehlgeschlagen</span>
+            <span>{text.updateFailed}</span>
             <button type="button" disabled={!!retryWait} onClick={lyrics.retry} title={userMessage(lyrics.updateError)}>
-              {retryWait ? `Erneut in ${retryWait}` : "Text erneut prüfen"}
+              {retryWait ? text.retryIn(retryWait) : text.checkAgain}
             </button>
           </span>
         )}

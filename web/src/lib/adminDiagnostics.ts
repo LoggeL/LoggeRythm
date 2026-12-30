@@ -6,17 +6,12 @@ import type {
   DiagnosticDetailValue,
   DiagnosticKind,
 } from "@/types";
+import { formatNumber } from "@/lib/i18n";
+import { adminContractStrings as s } from "./adminContractStrings";
+import { adminDiagnosticsStrings } from "./adminDiagnosticsStrings";
 
 /** Selectable windows for the aggregate view; the server keeps 90 days. */
 export const DIAGNOSTICS_DAY_OPTIONS: readonly number[] = [1, 7, 30, 90];
-
-export const DIAGNOSTIC_KIND_LABELS: Record<DiagnosticKind, string> = {
-  smart: "Smart-Crossfade",
-  dj: "DJ-Übergang",
-  mixer: "Mixer",
-  background: "Hintergrund",
-  alarm: "Wecker",
-};
 
 const KINDS = new Set<string>(["smart", "dj", "mixer", "background", "alarm"]);
 
@@ -24,7 +19,7 @@ export class AdminDiagnosticsContractError extends Error {
   readonly path: string;
 
   constructor(path: string, expectation: string) {
-    super(`Ungültige Diagnosedaten (${path}): ${expectation}.`);
+    super(adminDiagnosticsStrings.invalid(path, expectation));
     this.name = "AdminDiagnosticsContractError";
     this.path = path;
   }
@@ -38,18 +33,18 @@ function fail(path: string, expectation: string): never {
 
 function requireObject(value: unknown, path: string): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    fail(path, "muss ein Objekt sein");
+    fail(path, s.object);
   }
   return value as JsonObject;
 }
 
 function requireArray(value: unknown, path: string): unknown[] {
-  if (!Array.isArray(value)) fail(path, "muss eine Liste sein");
+  if (!Array.isArray(value)) fail(path, s.list);
   return value;
 }
 
 function requireString(value: unknown, path: string): string {
-  if (typeof value !== "string") fail(path, "muss Text sein");
+  if (typeof value !== "string") fail(path, s.text);
   return value;
 }
 
@@ -60,20 +55,20 @@ function requireNullableString(value: unknown, path: string): string | null {
 
 function requireInt(value: unknown, path: string, minimum = 0): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum) {
-    fail(path, minimum > 0 ? "muss eine positive ganze Zahl sein" : "muss eine nicht-negative ganze Zahl sein");
+    fail(path, minimum > 0 ? s.positiveInteger : s.nonNegativeInteger);
   }
   return value;
 }
 
 function requireTimestamp(value: unknown, path: string): string {
   const text = requireString(value, path);
-  if (Number.isNaN(Date.parse(text))) fail(path, "muss ein gültiger ISO-8601-Zeitstempel sein");
+  if (Number.isNaN(Date.parse(text))) fail(path, s.timestamp);
   return text;
 }
 
 function requireKind(value: unknown, path: string): DiagnosticKind {
   if (typeof value === "string" && KINDS.has(value)) return value as DiagnosticKind;
-  fail(path, "muss „smart“, „dj“, „mixer“, „background“ oder „alarm“ sein");
+  fail(path, s.diagnosticKind);
 }
 
 function decodeDetail(value: unknown, path: string): Record<string, DiagnosticDetailValue> {
@@ -85,7 +80,7 @@ function decodeDetail(value: unknown, path: string): Record<string, DiagnosticDe
     } else if (typeof entry === "number" && Number.isFinite(entry)) {
       detail[key] = entry;
     } else {
-      fail(`${path}.${key}`, "muss Text, eine Zahl oder ein Wahrheitswert sein");
+      fail(`${path}.${key}`, s.scalar);
     }
   }
   return detail;
@@ -112,14 +107,15 @@ function decodeCodeSummary(value: unknown, path: string): DiagnosticCodeSummary 
 }
 
 export function decodeAdminDiagnosticsOverview(value: unknown): AdminDiagnosticsOverview {
-  const source = requireObject(value, "Diagnose");
+  const root = adminDiagnosticsStrings.overviewRoot;
+  const source = requireObject(value, root);
   return {
-    days: requireInt(source.days, "Diagnose.days", 1),
-    retention_days: requireInt(source.retention_days, "Diagnose.retention_days", 1),
-    since: requireTimestamp(source.since, "Diagnose.since"),
-    total_events: requireInt(source.total_events, "Diagnose.total_events"),
-    codes: requireArray(source.codes, "Diagnose.codes").map((item, index) =>
-      decodeCodeSummary(item, `Diagnose.codes[${index}]`),
+    days: requireInt(source.days, `${root}.days`, 1),
+    retention_days: requireInt(source.retention_days, `${root}.retention_days`, 1),
+    since: requireTimestamp(source.since, `${root}.since`),
+    total_events: requireInt(source.total_events, `${root}.total_events`),
+    codes: requireArray(source.codes, `${root}.codes`).map((item, index) =>
+      decodeCodeSummary(item, `${root}.codes[${index}]`),
     ),
   };
 }
@@ -145,13 +141,14 @@ function decodeEvent(value: unknown, path: string): AdminDiagnosticEvent {
 }
 
 export function decodeAdminDiagnosticEventsPage(value: unknown): AdminDiagnosticEventsPage {
-  const source = requireObject(value, "Diagnoseereignisse");
+  const root = adminDiagnosticsStrings.eventsRoot;
+  const source = requireObject(value, root);
   const next = source.next_before;
   return {
-    events: requireArray(source.events, "Diagnoseereignisse.events").map((item, index) =>
-      decodeEvent(item, `Diagnoseereignisse.events[${index}]`),
+    events: requireArray(source.events, `${root}.events`).map((item, index) =>
+      decodeEvent(item, `${root}.events[${index}]`),
     ),
-    next_before: next === null ? null : requireInt(next, "Diagnoseereignisse.next_before", 1),
+    next_before: next === null ? null : requireInt(next, `${root}.next_before`, 1),
   };
 }
 
@@ -165,6 +162,6 @@ export function formatDetailEntries(detail: Record<string, DiagnosticDetailValue
     .sort()
     .map((key) => {
       const value = detail[key];
-      return [key, typeof value === "number" ? new Intl.NumberFormat("de-DE", { maximumFractionDigits: 4 }).format(value) : String(value)];
+      return [key, typeof value === "number" ? formatNumber(value, { maximumFractionDigits: 4 }) : String(value)];
     });
 }

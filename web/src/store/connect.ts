@@ -11,6 +11,7 @@ import {
   CONNECT_ENABLED_KEY,
   detectBrowserDeviceName,
 } from "@/lib/connectProtocol";
+import { connectStrings } from "@/lib/connectStrings";
 
 export type ConnectConnectionStatus =
   | "disabled"
@@ -66,7 +67,7 @@ function readStoredEnabled(): boolean {
   if (raw === null) return true;
   if (raw === "true") return true;
   if (raw === "false") return false;
-  throw new Error(`Lokale Daten "${CONNECT_ENABLED_KEY}": "true" oder "false" wurde erwartet, gefunden: ${JSON.stringify(raw)}.`);
+  throw new Error(connectStrings.storedFlagInvalid(CONNECT_ENABLED_KEY, JSON.stringify(raw)));
 }
 
 function readOrCreateTabDeviceId(): string {
@@ -82,7 +83,7 @@ function readOrCreateTabDeviceId(): string {
 }
 
 function readOrDetectDeviceName(): string {
-  if (typeof window === "undefined") return "Webplayer";
+  if (typeof window === "undefined") return connectStrings.webPlayer;
   const stored = window.localStorage.getItem(CONNECT_DEVICE_NAME_KEY);
   if (stored && stored.trim() !== "") return stored.trim();
   return detectBrowserDeviceName();
@@ -138,7 +139,7 @@ export const useConnectStore = create<ConnectStoreState>((set, get) => ({
   setDeviceNameLocal: (name) => {
     const trimmed = name.trim();
     if (!trimmed) {
-      throw new Error("Gerätename darf nicht leer sein.");
+      throw new Error(connectStrings.deviceNameEmpty);
     }
     if (typeof window !== "undefined") {
       window.localStorage.setItem(CONNECT_DEVICE_NAME_KEY, trimmed);

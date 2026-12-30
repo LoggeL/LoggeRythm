@@ -1,4 +1,5 @@
 import type { Track } from "@/types";
+import { playlistStrings } from "./playlistStrings";
 
 export const TRACK_DRAG_MIME = "application/x-loggerythm-track";
 
@@ -24,12 +25,12 @@ export function parseDraggedTrack(raw: string): Track | null {
     parsed = JSON.parse(raw);
   } catch (cause) {
     throw new Error(
-      `Gezogene Titeldaten (${TRACK_DRAG_MIME}) sind kein gültiges JSON: ${cause instanceof Error ? cause.message : String(cause)}`,
+      playlistStrings.drag.invalidJson(TRACK_DRAG_MIME, cause instanceof Error ? cause.message : String(cause)),
       { cause },
     );
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`Gezogene Titeldaten (${TRACK_DRAG_MIME}) müssen ein Objekt sein.`);
+    throw new Error(playlistStrings.drag.notObject(TRACK_DRAG_MIME));
   }
   const candidate = parsed as Record<string, unknown>;
   if (
@@ -42,7 +43,7 @@ export function parseDraggedTrack(raw: string): Track | null {
     typeof candidate.duration_sec !== "number" ||
     !Number.isFinite(candidate.duration_sec)
   ) {
-    throw new Error(`Gezogene Titeldaten (${TRACK_DRAG_MIME}) enthalten fehlende oder ungültige Pflichtfelder.`);
+    throw new Error(playlistStrings.drag.invalidFields(TRACK_DRAG_MIME));
   }
   return candidate as unknown as Track;
 }

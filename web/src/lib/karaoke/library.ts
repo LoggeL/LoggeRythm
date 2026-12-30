@@ -8,6 +8,8 @@ import type {
 } from "@/types";
 import { api } from "@/lib/api";
 import { matchesTrackFilter } from "@/app/library/_tabs/filter";
+import { formatNumber, localeTag } from "@/lib/i18n";
+import { libraryStrings } from "./libraryStrings";
 
 export const KARAOKE_LIBRARY_QUERY_KEY = ["karaoke-library"] as const;
 
@@ -15,14 +17,14 @@ type JsonObject = Record<string, unknown>;
 
 function asObject(value: unknown, path: string): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${path} muss ein Objekt sein`);
+    throw new Error(libraryStrings.notObject(path));
   }
   return value as JsonObject;
 }
 
 function asString(value: unknown, path: string): string {
   if (typeof value !== "string") {
-    throw new Error(`${path} muss ein Text sein`);
+    throw new Error(libraryStrings.notText(path));
   }
   return value;
 }
@@ -35,7 +37,7 @@ function asOptionalString(value: unknown, path: string): string | null {
 function asOptionalNumber(value: unknown, path: string): number | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new Error(`${path} muss eine endliche Zahl sein`);
+    throw new Error(libraryStrings.notNumber(path));
   }
   return value;
 }
@@ -43,7 +45,7 @@ function asOptionalNumber(value: unknown, path: string): number | null {
 function decodeArtists(value: unknown, path: string): ArtistRef[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) {
-    throw new Error(`${path} muss eine Liste sein`);
+    throw new Error(libraryStrings.notList(path));
   }
   return value.map((item, idx) => {
     const obj = asObject(item, `${path}[${idx}]`);
@@ -70,7 +72,7 @@ function decodeLibraryTrack(
     (typeof rawId !== "string" && typeof rawId !== "number") ||
     String(rawId).trim().length === 0
   ) {
-    throw new Error(`${path}.id muss eine nicht-leere Track-ID sein`);
+    throw new Error(libraryStrings.noTrackId(`${path}.id`));
   }
   const title = asString(obj.title, `${path}.title`);
   const artist = asString(obj.artist, `${path}.artist`);
@@ -125,7 +127,7 @@ function decodeWordAlignment(
   const aligned = asOptionalNumber(obj.aligned_lines, `${path}.aligned_lines`);
   const total = asOptionalNumber(obj.text_lines, `${path}.text_lines`);
   if (aligned === null || total === null) {
-    throw new Error(`${path} benötigt aligned_lines und text_lines`);
+    throw new Error(libraryStrings.noLineCounts(path));
   }
   return { aligned_lines: aligned, text_lines: total };
 }
@@ -148,10 +150,10 @@ function decodePitchSummary(
     maxMidi === null ||
     medianMidi === null
   ) {
-    throw new Error(`${path} enthält fehlende Pitch-Summary-Felder`);
+    throw new Error(libraryStrings.noPitchSummary(path));
   }
   if (!Number.isInteger(minMidi) || !Number.isInteger(maxMidi) || minMidi < 0 || maxMidi > 127 || minMidi > maxMidi) {
-    throw new Error(`${path} enthält einen ungültigen Tonumfang (${minMidi} bis ${maxMidi})`);
+    throw new Error(libraryStrings.invalidRange(path, minMidi, maxMidi));
   }
   const rapCount = asOptionalNumber(obj.rap_count, `${path}.rap_count`);
   return {
@@ -171,7 +173,7 @@ function decodePitchSummary(
 export function decodeKaraokeLibrary(value: unknown): KaraokeLibraryResponse {
   const root = asObject(value, "KaraokeLibrary");
   if (!Array.isArray(root.tracks)) {
-    throw new Error("KaraokeLibrary.tracks muss eine Liste sein");
+    throw new Error(libraryStrings.notList("KaraokeLibrary.tracks"));
   }
   const tracks: KaraokeLibraryEntry[] = root.tracks.map((item, idx) => {
     const path = `KaraokeLibrary.tracks[${idx}]`;
@@ -179,7 +181,7 @@ export function decodeKaraokeLibrary(value: unknown): KaraokeLibraryResponse {
     const durationS = asOptionalNumber(obj.duration_s, `${path}.duration_s`);
     const storageBytes = asOptionalNumber(obj.storage_bytes, `${path}.storage_bytes`);
     if (storageBytes !== null && storageBytes < 0) {
-      throw new Error(`${path}.storage_bytes darf nicht negativ sein`);
+      throw new Error(libraryStrings.negative(`${path}.storage_bytes`));
     }
     return {
       track: decodeLibraryTrack(obj.track, `${path}.track`, durationS),
@@ -207,25 +209,25 @@ export async function fetchKaraokeLibrary(
   return decodeKaraokeLibrary(raw);
 }
 
-/** Format Karaoke artifact disk usage in German locale (e.g. `11,4 MB`, `820 KB`). */
+/** Format Karaoke artifact disk usage in the app language (e.g. `11,4 MB` or `11.4 MB`, `820 KB`). */
 export function formatKaraokeStorageBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) {
-    throw new RangeError(`Ungültige Dateigröße: ${bytes}`);
+    throw new RangeError(`Invalid file size: ${bytes}`);
   }
   if (bytes >= 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024 * 1024)).toLocaleString("de-DE", {
+    return `${formatNumber(bytes / (1024 * 1024 * 1024), {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })} GB`;
   }
   if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toLocaleString("de-DE", {
+    return `${formatNumber(bytes / (1024 * 1024), {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     })} MB`;
   }
   if (bytes >= 1024) {
-    return `${Math.round(bytes / 1024).toLocaleString("de-DE")} KB`;
+    return `${formatNumber(Math.round(bytes / 1024))} KB`;
   }
   return `${Math.round(bytes)} B`;
 }
@@ -239,8 +241,6 @@ export interface KaraokeSongFilter {
   lowest: number | null;
   highest: number | null;
 }
-
-const byName = new Intl.Collator("de", { numeric: true, sensitivity: "base" });
 
 /** A zero-note analysis has synthetic pitch extrema. It cannot establish a vocal range. */
 export function vocalRange(entry: KaraokeLibraryEntry): KaraokePitchSummary | null {
@@ -270,6 +270,7 @@ export function selectKaraokeSongs(
     return !term.trim() || matchesTrackFilter(term, entry.track);
   });
   if (order === "newest") return matches;
+  const byName = new Intl.Collator(localeTag(), { numeric: true, sensitivity: "base" });
   return matches.sort((a, b) => {
     switch (order) {
       case "title":

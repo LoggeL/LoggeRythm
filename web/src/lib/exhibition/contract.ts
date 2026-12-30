@@ -7,6 +7,8 @@
  * server/client drift surfaces immediately instead of drawing half an exhibit.
  */
 
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
+
 export class ExhibitionContractError extends Error {
   readonly path: string;
   constructor(path: string, problem: string) {
@@ -24,9 +26,7 @@ export class ExhibitionRevisionError extends ExhibitionContractError {
   constructor(found: number | null) {
     super("revision", `below ${MIN_EXHIBITION_REVISION}`);
     this.name = "ExhibitionRevisionError";
-    this.message =
-      `Hörjahr: Der Server liefert eine ältere Ausstellung (Revision ${found === null ? "fehlt" : found}); ` +
-      "bitte später erneut laden.";
+    this.message = exhibitionErrorStrings.revision(found);
   }
 }
 

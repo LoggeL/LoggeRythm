@@ -16,6 +16,9 @@ import {
   VolumeMutedIcon,
   SpinnerIcon,
 } from "@/components/icons";
+import { playerStrings } from "@/components/player/playerStrings";
+import { useStrings } from "@/hooks/useStrings";
+import { nowPlayingStrings } from "./nowPlayingStrings";
 
 /**
  * Store-connected transport controls for the fullscreen player. Each control
@@ -24,6 +27,8 @@ import {
  */
 
 export function TransportRow({ className = "" }: { className?: string }) {
+  const text = useStrings(nowPlayingStrings);
+  const player = useStrings(playerStrings);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
   const shuffle = usePlayerStore((s) => s.shuffle);
@@ -44,7 +49,7 @@ export function TransportRow({ className = "" }: { className?: string }) {
     isHost: partyIsHost,
     guestsCanControl: partyGuestsCanControl,
   });
-  const lockTip = locked ? `${partyHostName || "Host"} steuert die Wiedergabe` : undefined;
+  const lockTip = locked ? player.hostControls(partyHostName || player.host) : undefined;
   const RepeatGlyph = repeat === "one" ? RepeatOneIcon : RepeatIcon;
 
   return (
@@ -53,9 +58,9 @@ export function TransportRow({ className = "" }: { className?: string }) {
         type="button"
         onClick={toggleShuffle}
         disabled={locked}
-        aria-label="Zufallswiedergabe"
+        aria-label={player.shuffle}
         aria-pressed={shuffle}
-        title={lockTip ?? (shuffle ? "Zufallswiedergabe ausschalten" : "Zufallswiedergabe einschalten")}
+        title={lockTip ?? (shuffle ? text.shuffleOff : text.shuffleOn)}
         className="action-icon h-11 w-11 text-foreground/82 [filter:drop-shadow(0_1px_6px_rgb(0_0_0/0.75))] hover:text-foreground"
       >
         <ShuffleIcon width={22} height={22} />
@@ -65,7 +70,7 @@ export function TransportRow({ className = "" }: { className?: string }) {
         onClick={prev}
         disabled={locked}
         title={lockTip}
-        aria-label="Vorheriger Titel"
+        aria-label={player.previous}
         className="action-icon h-12 w-12 text-foreground [filter:drop-shadow(0_1px_6px_rgb(0_0_0/0.75))]"
       >
         <PrevIcon width={30} height={30} />
@@ -74,9 +79,9 @@ export function TransportRow({ className = "" }: { className?: string }) {
         type="button"
         onClick={toggle}
         disabled={locked}
-        aria-label={isPlaying ? "Pause" : "Abspielen"}
+        aria-label={isPlaying ? player.pause : player.play}
         aria-busy={isBuffering}
-        title={lockTip ?? (isBuffering ? "Wiedergabe wird geladen" : isPlaying ? "Pause" : "Abspielen")}
+        title={lockTip ?? (isBuffering ? text.playbackLoading : isPlaying ? player.pause : player.play)}
         className="play-fab h-16 w-16"
       >
         {isBuffering ? (
@@ -92,7 +97,7 @@ export function TransportRow({ className = "" }: { className?: string }) {
         onClick={next}
         disabled={locked}
         title={lockTip}
-        aria-label="Nächster Titel"
+        aria-label={player.next}
         className="action-icon h-12 w-12 text-foreground [filter:drop-shadow(0_1px_6px_rgb(0_0_0/0.75))]"
       >
         <NextIcon width={30} height={30} />
@@ -102,7 +107,7 @@ export function TransportRow({ className = "" }: { className?: string }) {
         onClick={cycleRepeat}
         disabled={locked}
         title={lockTip}
-        aria-label={repeat === "one" ? "Wiederholen: ein Titel" : repeat === "all" ? "Wiederholen: alle Titel" : "Wiederholen: aus"}
+        aria-label={text.repeat[repeat]}
         aria-pressed={repeat !== "off"}
         className="action-icon h-11 w-11 text-foreground/82 [filter:drop-shadow(0_1px_6px_rgb(0_0_0/0.75))] hover:text-foreground"
       >
@@ -113,6 +118,7 @@ export function TransportRow({ className = "" }: { className?: string }) {
 }
 
 export function VolumeRow() {
+  const player = useStrings(playerStrings);
   const volume = usePlayerStore((s) => s.volume);
   const muted = usePlayerStore((s) => s.muted);
   const setVolume = usePlayerStore((s) => s.setVolume);
@@ -123,7 +129,7 @@ export function VolumeRow() {
   const deviceId = useConnectStore((s) => s.deviceId);
   const devices = useConnectStore((s) => s.devices);
   const canControlVolume = canControlActiveVolume({ enabled, status, activeDeviceId, deviceId, devices });
-  const tip = !canControlVolume ? "Lautstärke wird direkt am aktiven Gerät geregelt" : undefined;
+  const tip = !canControlVolume ? player.volumeOnActiveDevice : undefined;
   return (
     <div className="flex w-full max-w-60 items-center gap-1" title={tip}>
       <button
@@ -131,7 +137,7 @@ export function VolumeRow() {
         onClick={toggleMute}
         disabled={!canControlVolume}
         title={tip}
-        aria-label={muted ? "Ton an" : "Stummschalten"}
+        aria-label={muted ? player.unmute : player.mute}
         aria-pressed={muted}
         className="action-icon h-11 w-11 text-foreground/85 hover:text-foreground"
       >
@@ -147,8 +153,8 @@ export function VolumeRow() {
         onChange={(e) => setVolume(Number(e.target.value))}
         className="min-w-0 flex-1"
         style={{ background: rangeFill((muted ? 0 : volume) * 100) }}
-        aria-label="Lautstärke"
-        aria-valuetext={`${Math.round((muted ? 0 : volume) * 100)} Prozent`}
+        aria-label={player.volume}
+        aria-valuetext={player.percent(Math.round((muted ? 0 : volume) * 100))}
       />
     </div>
   );

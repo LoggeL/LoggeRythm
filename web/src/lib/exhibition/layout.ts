@@ -5,6 +5,7 @@
  * identically.
  */
 import type { ExhibitId, WrappedExhibition } from "./contract";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 import type { Frame, Rect } from "./grid";
 import { FOOT_LINE_U, FOOT_SIZE_U, PLATE_SIZE_U, WERK_LINE_U, WERK_SIZE_U } from "./grid";
 import type { PaintOptions, WallPalette } from "./scene";
@@ -439,7 +440,7 @@ export function layoutExhibit(
     result = build();
   }
   if (result.height > T.h + 0.5) {
-    throw new Error(`Hörjahr: Text von ${copy.id} passt nicht ins Format ${frame.format} (${Math.round(result.height / u)}u > ${Math.round(T.h / u)}u).`);
+    throw new Error(exhibitionErrorStrings.textDoesNotFit(copy.id, frame.format, Math.round(result.height / u), Math.round(T.h / u)));
   }
 
   let y = T.y;
@@ -486,7 +487,7 @@ export function applyCanvasTypography(ctx: CanvasRenderingContext2D, font: FontS
 export function canvasMeasurer(families: { display: string; sans: string; mono: string }): Measurer {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!ctx) throw new Error(exhibitionErrorStrings.canvas);
   const metricCache = new Map<string, { ascent: number; descent: number }>();
   const setFont = (font: FontSpec) => {
     ctx.font = canvasFont(font, families);
@@ -504,7 +505,7 @@ export function canvasMeasurer(families: { display: string; sans: string; mono: 
       setFont(font);
       const tm = ctx.measureText("Hg");
       if (typeof tm.fontBoundingBoxAscent !== "number" || typeof tm.fontBoundingBoxDescent !== "number") {
-        throw new Error("Hörjahr: Der Browser liefert keine Schriftmetriken (fontBoundingBoxAscent).");
+        throw new Error(exhibitionErrorStrings.fontMetrics);
       }
       const value = { ascent: tm.fontBoundingBoxAscent, descent: tm.fontBoundingBoxDescent };
       metricCache.set(key, value);

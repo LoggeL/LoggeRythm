@@ -50,6 +50,7 @@ function runStyle(run: TextRun): CSSProperties {
 
 /** Hebrew, Arabic, Syriac, Thaana, N'Ko, … and their presentation forms. */
 const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+// i18n-ignore: where a letter ends does not depend on the app language
 const GRAPHEMES = new Intl.Segmenter("de", { granularity: "grapheme" });
 
 function RunContent({ run }: { run: TextRun }) {
@@ -140,7 +141,7 @@ function buildAnimations(root: HTMLElement, runs: TextRun[], clock: StageClock, 
           });
           break;
         default:
-          throw new Error(`Hörjahr: unbekannte Text-Animation „${kind ?? ""}“.`);
+          throw new Error(`Exhibition: unknown text animation "${kind ?? ""}".`);
       }
       animations.push(anim);
     });

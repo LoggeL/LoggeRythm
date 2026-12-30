@@ -2,6 +2,8 @@
 
 import { Children, createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
+import { browseStrings } from "@/components/browse/browseStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 /**
  * Label of the shelf a card sits in ("" outside of one). Tells apart two cards
@@ -37,13 +39,14 @@ const PAGER_CLASS =
  * the row keeps its height while its data loads into a `ShelfSkeleton`.
  */
 export default function Shelf({ label, size = "card", children }: { label: string; size?: ShelfSize; children: ReactNode }) {
+  const s = useStrings(browseStrings);
   const trackRef = useRef<HTMLUListElement>(null);
   const [hidden, setHidden] = useState({ start: false, end: false });
   const items = Children.toArray(children);
 
   useEffect(() => {
     const track = trackRef.current;
-    if (!track) throw new Error(`Die Reihe "${label}" wurde nicht eingebunden.`);
+    if (!track) throw new Error(`The shelf "${label}" is not mounted.`);
     const measure = () => {
       const start = track.scrollLeft > 4;
       const end = track.scrollLeft < track.scrollWidth - track.clientWidth - 4;
@@ -61,7 +64,7 @@ export default function Shelf({ label, size = "card", children }: { label: strin
 
   function page(direction: 1 | -1) {
     const track = trackRef.current;
-    if (!track) throw new Error(`Die Reihe "${label}" wurde nicht eingebunden.`);
+    if (!track) throw new Error(`The shelf "${label}" is not mounted.`);
     track.scrollBy({ left: direction * track.clientWidth * 0.85, behavior: "smooth" });
   }
 
@@ -70,7 +73,7 @@ export default function Shelf({ label, size = "card", children }: { label: strin
   return (
     <div className="group/shelf relative">
       {hidden.start && (
-        <button type="button" onClick={() => page(-1)} aria-label={`${label}: zurück blättern`} className={`${PAGER_CLASS} -left-3`}>
+        <button type="button" onClick={() => page(-1)} aria-label={s.previous(label)} className={`${PAGER_CLASS} -left-3`}>
           <ChevronLeftIcon width={20} height={20} />
         </button>
       )}
@@ -88,7 +91,7 @@ export default function Shelf({ label, size = "card", children }: { label: strin
         </ShelfScope>
       </ul>
       {hidden.end && (
-        <button type="button" onClick={() => page(1)} aria-label={`${label}: weiter blättern`} className={`${PAGER_CLASS} -right-3`}>
+        <button type="button" onClick={() => page(1)} aria-label={s.next(label)} className={`${PAGER_CLASS} -right-3`}>
           <ChevronRightIcon width={20} height={20} />
         </button>
       )}

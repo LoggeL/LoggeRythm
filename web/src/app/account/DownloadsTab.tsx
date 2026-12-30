@@ -6,10 +6,13 @@ import { api } from "@/lib/api";
 import { toast } from "@/store/toast";
 import { DownloadIcon, EditIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { DOWNLOAD_TEMPLATES_KEY, useDownloadTemplates } from "@/hooks/useDownloadTemplates";
+import { useStrings } from "@/hooks/useStrings";
 import { JELLYFIN_PRESET, previewFilename } from "@/lib/downloadTemplates";
+import { serverText } from "@/lib/serverStrings";
 import type { DownloadPlaceholder, DownloadTemplate, DownloadTemplateInput, DownloadTemplateList } from "@/types";
 import { userMessage } from "@/lib/userMessage";
 import Switch from "@/components/ui/Switch";
+import { downloadsTabStrings } from "./downloadsTabStrings";
 import { Badge, RowsSkeleton, SectionError, SettingsCard } from "./presentation";
 
 type Field = "track_pattern" | "playlist_pattern";
@@ -31,6 +34,7 @@ function PatternField({
   inputRef: React.RefObject<HTMLInputElement | null>;
   hint: string;
 }) {
+  const s = useStrings(downloadsTabStrings);
   const id = useId();
   const preview = previewFilename(value);
   return (
@@ -53,7 +57,7 @@ function PatternField({
       <p className="text-xs text-muted [overflow-wrap:anywhere]">
         {preview ? (
           <>
-            Vorschau: <span className="font-mono text-foreground">{preview}</span>
+            {s.form.preview}<span className="font-mono text-foreground">{preview}</span>
           </>
         ) : (
           hint
@@ -78,6 +82,7 @@ function TemplateForm({
   onSubmit: (value: DownloadTemplateInput) => void;
   onCancel: () => void;
 }) {
+  const s = useStrings(downloadsTabStrings);
   const [draft, setDraft] = useState(initial);
   const [focused, setFocused] = useState<Field>("track_pattern");
   const trackRef = useRef<HTMLInputElement>(null);
@@ -122,14 +127,14 @@ function TemplateForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-hairline bg-white/[0.03] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-        <span>Für Jellyfin, Plex oder Navidrome: Künstler/Album-Ordner mit Cover und Tags.</span>
+        <span>{s.form.serverHint}</span>
         <button type="button" onClick={applyJellyfinPreset} className="action-secondary min-h-9 px-4 text-xs">
-          Jellyfin-Vorlage
+          {s.form.jellyfin}
         </button>
       </div>
       <div className="flex min-w-0 flex-col gap-1.5">
         <label htmlFor={nameId} className="text-sm font-semibold">
-          Name
+          {s.form.name}
         </label>
         <input
           id={nameId}
@@ -137,37 +142,37 @@ function TemplateForm({
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           required
           maxLength={60}
-          placeholder="z. B. DJ-Set"
+          placeholder={s.form.namePlaceholder}
           autoComplete="off"
           className="field-input"
         />
       </div>
       <PatternField
-        label="Einzelner Song"
+        label={s.form.track}
         value={draft.track_pattern}
         onChange={(track_pattern) => setDraft({ ...draft, track_pattern })}
         onFocus={() => setFocused("track_pattern")}
         inputRef={trackRef}
-        hint="Dateiname beim Herunterladen eines Songs, z. B. {artist} - {title}"
+        hint={s.form.trackHint}
       />
       <PatternField
-        label="Songs im Playlist-ZIP"
+        label={s.form.playlist}
         value={draft.playlist_pattern}
         onChange={(playlist_pattern) => setDraft({ ...draft, playlist_pattern })}
         onFocus={() => setFocused("playlist_pattern")}
         inputRef={playlistRef}
-        hint="Pfad jedes Songs im ZIP; „/“ legt Ordner an, z. B. {album_artist}/{album}/{track_number} {title}. Mit {index} bleiben gleiche Songs unterscheidbar."
+        hint={s.form.playlistHint}
       />
       <div className="flex flex-col gap-2">
         <p className="text-xs text-muted">
-          Platzhalter einfügen in „{focused === "track_pattern" ? "Einzelner Song" : "Songs im Playlist-ZIP"}“:
+          {s.form.insertInto(focused === "track_pattern" ? s.form.track : s.form.playlist)}
         </p>
         <div className="flex flex-wrap gap-2">
           {available.map((item) => (
             <button
               key={item.name}
               type="button"
-              title={item.description}
+              title={serverText(item.description)}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => insert(item.name)}
               className="filter-chip min-h-9 font-mono text-xs"
@@ -177,13 +182,13 @@ function TemplateForm({
           ))}
         </div>
       </div>
-      <Switch label="Als Standard verwenden" checked={draft.is_default} onChange={(is_default) => setDraft({ ...draft, is_default })} />
+      <Switch label={s.form.useAsDefault} checked={draft.is_default} onChange={(is_default) => setDraft({ ...draft, is_default })} />
       <div className="flex flex-wrap justify-end gap-2 border-t border-hairline pt-4">
         <button type="button" onClick={onCancel} disabled={pending} className="action-secondary">
-          Abbrechen
+          {s.cancel}
         </button>
         <button type="submit" disabled={pending} className="action-primary">
-          {pending ? "Speichert…" : submitLabel}
+          {pending ? s.saving : submitLabel}
         </button>
       </div>
     </form>
@@ -203,21 +208,22 @@ function TemplateRow({
   onMakeDefault: () => void;
   onDelete: () => void;
 }) {
+  const s = useStrings(downloadsTabStrings);
   const [confirming, setConfirming] = useState(false);
   return (
     <li className="flex flex-col gap-3 border-t border-hairline py-4 first:border-t-0 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
           {template.name}
-          {template.is_default && <Badge tone="accent">Standard</Badge>}
+          {template.is_default && <Badge tone="accent">{s.row.isDefault}</Badge>}
         </p>
         <dl className="mt-1.5 grid gap-1 text-xs text-muted">
           <div className="flex min-w-0 gap-2">
-            <dt className="shrink-0">Song:</dt>
+            <dt className="shrink-0">{s.row.song}</dt>
             <dd className="font-mono text-foreground [overflow-wrap:anywhere]">{previewFilename(template.track_pattern)}</dd>
           </div>
           <div className="flex min-w-0 gap-2">
-            <dt className="shrink-0">Playlist:</dt>
+            <dt className="shrink-0">{s.row.playlist}</dt>
             <dd className="font-mono text-foreground [overflow-wrap:anywhere]">{previewFilename(template.playlist_pattern)}</dd>
           </div>
         </dl>
@@ -225,19 +231,19 @@ function TemplateRow({
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {!template.is_default && (
           <button type="button" onClick={onMakeDefault} disabled={busy} className="action-secondary min-h-9 px-4 text-xs">
-            Als Standard
+            {s.row.makeDefault}
           </button>
         )}
-        <button type="button" onClick={onEdit} disabled={busy} aria-label={`${template.name} bearbeiten`} title="Bearbeiten" className="action-icon h-9 w-9">
+        <button type="button" onClick={onEdit} disabled={busy} aria-label={s.row.editNamed(template.name)} title={s.row.edit} className="action-icon h-9 w-9">
           <EditIcon width={17} height={17} />
         </button>
         {confirming ? (
           <>
             <button type="button" onClick={onDelete} disabled={busy} className="action-secondary min-h-9 px-4 text-xs text-danger">
-              Wirklich löschen
+              {s.row.removeConfirm}
             </button>
             <button type="button" onClick={() => setConfirming(false)} disabled={busy} className="action-secondary min-h-9 px-4 text-xs">
-              Behalten
+              {s.row.keep}
             </button>
           </>
         ) : (
@@ -245,8 +251,8 @@ function TemplateRow({
             type="button"
             onClick={() => setConfirming(true)}
             disabled={busy}
-            aria-label={`${template.name} löschen`}
-            title="Löschen"
+            aria-label={s.row.removeNamed(template.name)}
+            title={s.row.remove}
             className="action-icon h-9 w-9"
           >
             <TrashIcon width={17} height={17} />
@@ -258,6 +264,7 @@ function TemplateRow({
 }
 
 function TemplateEditor({ data }: { data: DownloadTemplateList }) {
+  const s = useStrings(downloadsTabStrings);
   const qc = useQueryClient();
   const [editing, setEditing] = useState<number | "new" | null>(null);
 
@@ -269,27 +276,27 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
     onSuccess: async (saved) => {
       await refresh();
       setEditing(null);
-      toast.success(`Vorlage „${saved.name}“ gespeichert.`);
+      toast.success(downloadsTabStrings.saved(saved.name));
     },
-    onError: (err) => toast.error(`Vorlage konnte nicht gespeichert werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(downloadsTabStrings.saveFailed(userMessage(err))),
   });
 
   const makeDefault = useMutation({
     mutationFn: (template: DownloadTemplate) => api.updateDownloadTemplate(template.id, { is_default: true }),
     onSuccess: async (saved) => {
       await refresh();
-      toast.success(`„${saved.name}“ ist jetzt die Standard-Vorlage.`);
+      toast.success(downloadsTabStrings.defaultSet(saved.name));
     },
-    onError: (err) => toast.error(`Standard konnte nicht gesetzt werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(downloadsTabStrings.defaultFailed(userMessage(err))),
   });
 
   const remove = useMutation({
     mutationFn: (template: DownloadTemplate) => api.deleteDownloadTemplate(template.id),
     onSuccess: async (_result, template) => {
       await refresh();
-      toast.success(`Vorlage „${template.name}“ gelöscht.`);
+      toast.success(downloadsTabStrings.removed(template.name));
     },
-    onError: (err) => toast.error(`Vorlage konnte nicht gelöscht werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(downloadsTabStrings.removeFailed(userMessage(err))),
   });
 
   const busy = save.isPending || makeDefault.isPending || remove.isPending;
@@ -299,20 +306,22 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
     <div className="flex flex-col gap-4">
       {!hasDefault && (
         <p className="text-sm text-muted">
-          Ohne Standard-Vorlage heißen Downloads{" "}
-          <span className="font-mono text-foreground">{previewFilename(data.builtin_track_pattern)}</span> bzw. im ZIP{" "}
-          <span className="font-mono text-foreground">{previewFilename(data.builtin_playlist_pattern)}</span>.
+          {s.builtInBefore}
+          <span className="font-mono text-foreground">{previewFilename(data.builtin_track_pattern)}</span>
+          {s.builtInBetween}
+          <span className="font-mono text-foreground">{previewFilename(data.builtin_playlist_pattern)}</span>
+          {s.builtInAfter}
         </p>
       )}
       {data.templates.length > 0 && (
-        <ul aria-label="Download-Vorlagen">
+        <ul aria-label={s.listLabel}>
           {data.templates.map((template) =>
             editing === template.id ? (
               <li key={template.id} className="py-2">
                 <TemplateForm
                   initial={template}
                   placeholders={data.placeholders}
-                  submitLabel="Änderungen speichern"
+                  submitLabel={s.editSubmit}
                   pending={save.isPending}
                   onSubmit={(value) => save.mutate({ id: template.id, value })}
                   onCancel={() => setEditing(null)}
@@ -340,7 +349,7 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
             is_default: !hasDefault,
           }}
           placeholders={data.placeholders}
-          submitLabel="Vorlage anlegen"
+          submitLabel={s.createSubmit}
           pending={save.isPending}
           onSubmit={(value) => save.mutate({ id: "new", value })}
           onCancel={() => setEditing(null)}
@@ -349,7 +358,7 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
         <div>
           <button type="button" onClick={() => setEditing("new")} disabled={busy} className="action-secondary">
             <PlusIcon width={16} height={16} />
-            Neue Vorlage
+            {s.create}
           </button>
         </div>
       )}
@@ -359,15 +368,16 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
 
 /** "Downloads" tab: named filename templates for songs and playlist ZIPs. */
 export default function DownloadsTab() {
+  const s = useStrings(downloadsTabStrings);
   const { data, isLoading, isFetching, error, refetch } = useDownloadTemplates();
   return (
     <SettingsCard
-      title="Download-Vorlagen"
-      description="Lege fest, wie heruntergeladene Songs und die Dateien in Playlist-ZIPs heißen. Beim Download wählst du eine Vorlage aus; ohne Auswahl gilt der Standard."
+      title={s.title}
+      description={s.description}
       icon={<DownloadIcon width={18} height={18} />}
     >
-      {isLoading && <RowsSkeleton label="Download-Vorlagen werden geladen" rows={2} />}
-      {error && <SectionError label="Die Download-Vorlagen" error={error} retrying={isFetching} onRetry={() => void refetch()} />}
+      {isLoading && <RowsSkeleton label={s.loading} rows={2} />}
+      {error && <SectionError label={s.templates} error={error} retrying={isFetching} onRetry={() => void refetch()} />}
       {data && <TemplateEditor data={data} />}
     </SettingsCard>
   );

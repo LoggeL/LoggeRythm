@@ -1,0 +1,251 @@
+import { defineStrings } from "@/lib/i18n";
+
+/** "Profil" tab: personal data, privacy, Android app, session and account deletion. */
+export const profileTabStrings = defineStrings({
+  de: {
+    android: {
+      title: "Android-App",
+      description: "Beim ersten Mal musst du die Installation aus unbekannten Quellen erlauben.",
+      download: "APK herunterladen",
+      waiting: "Wartet auf Verbindung…",
+      loading: "Version wird geladen…",
+      retry: "Erneut versuchen",
+      version: (version: string, megabytes: string) => `Version ${version} · ${megabytes} MB`,
+      stale: "Die angezeigte Version konnte nicht aktualisiert werden.",
+    },
+
+    personal: {
+      title: "Persönliche Daten",
+      edit: "Bearbeiten",
+      displayName: "Anzeigename",
+      displayNameHint: "Für andere in Partys und geteilten Playlists sichtbar.",
+      displayNameMissing: "Nicht gesetzt",
+      email: "E-Mail",
+      password: "Passwort",
+      passwordHint: "Mindestens 8 Zeichen.",
+      signInWithGoogle: "Anmeldung über Google – du kannst jederzeit ein Passwort festlegen.",
+      signInWithPasskey: "Anmeldung über Passkey – du kannst jederzeit ein Passwort festlegen.",
+      noPassword: "Kein Passwort gesetzt",
+      passwordHidden: "Passwort verborgen",
+    },
+    edit: {
+      title: "Profil bearbeiten",
+      cancel: "Abbrechen",
+      save: "Speichern",
+      saving: "Speichert…",
+      saved: "Profil aktualisiert.",
+      failed: (cause: string) => `Speichern fehlgeschlagen: ${cause}`,
+      emailMissing: "Die E-Mail darf nicht leer sein.",
+      passwordTooShort: "Das Passwort braucht mindestens 8 Zeichen.",
+      newPassword: "Neues Passwort",
+      keepPasswordHint: "Leer lassen, um dein Passwort zu behalten.",
+      firstPasswordHint: "Optional – legt zusätzlich ein Passwort für die E-Mail-Anmeldung fest.",
+      currentPassword: "Aktuelles Passwort",
+      currentPasswordHint: "Nötig, um E-Mail oder Passwort zu ändern.",
+      showPassword: "Passwort anzeigen",
+      hidePassword: "Passwort verbergen",
+    },
+    google: {
+      title: "Google-Konto",
+      linkedHint: "Du kannst dich mit Google bei diesem Konto anmelden.",
+      linkHint: "Danach meldest du dich mit Google ebenfalls bei diesem Konto an.",
+      checkFailed: (cause: string) => `Ob Google angeboten wird, konnte nicht geprüft werden: ${cause}`,
+      link: "Mit Google verknüpfen",
+      linked: "Verknüpft",
+      notLinked: "Nicht verknüpft",
+      linkFailed: (cause: string) => `Google konnte nicht verknüpft werden: ${cause}`,
+      dismiss: "Hinweis schließen",
+    },
+
+    privacy: {
+      title: "Privatsphäre",
+      description: "Alles ist standardmäßig aus. Diagnosedaten sieht nur der Betreiber, sie werden nach 90 Tagen gelöscht.",
+      settings: "Die Privatsphäre-Einstellungen",
+      saveFailed: (cause: string) => `Einstellung konnte nicht gespeichert werden: ${cause}`,
+      unknownAudience: "Unbekannte Einstellung für die Sichtbarkeit der Höraktivität (listening_activity_audience).",
+      share: {
+        label: "Höraktivität teilen",
+        friendsHint:
+          "Freunde sehen deinen aktuellen Titel und Gerätenamen und können deiner Jam beitreten. Dafür müsst ihr euch gegenseitig folgen.",
+        everyoneHint:
+          "Auf diesem Server können alle freigeschalteten Konten deinen aktuellen Titel und Gerätenamen sehen und deiner Jam beitreten.",
+        friendsSwitch: "Höraktivität mit Freunden teilen",
+        everyoneSwitch: "Höraktivität mit allen freigeschalteten Konten teilen",
+        on: "Teilen der Höraktivität ist aktiviert.",
+        off: "Höraktivität ist jetzt privat.",
+      },
+      diagnostics: {
+        diagnostics_transitions: {
+          label: "Übergangs-Diagnose senden",
+          description:
+            "Die Android-App meldet, wenn ein Smart-Crossfade nicht ausgerichtet werden konnte oder ein DJ-Übergang abgelehnt wurde. Ausschalten löscht bereits gesendete Übergangsdaten.",
+          on: "Übergangs-Diagnose wird gesendet.",
+          off: "Übergangs-Diagnose ist aus; gesendete Daten wurden gelöscht.",
+        },
+        diagnostics_audio_performance: {
+          label: "Audio-Leistungsdaten senden",
+          description:
+            "Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer. Ausschalten löscht bereits gesendete Leistungsdaten.",
+          on: "Audio-Leistungsdaten werden gesendet.",
+          off: "Audio-Leistungsdaten sind aus; gesendete Daten wurden gelöscht.",
+        },
+        diagnostics_include_tracks: {
+          label: "Titel in Diagnosedaten nennen",
+          description:
+            "Diagnosedaten dürfen die IDs der beteiligten Titel enthalten. Ausschalten entfernt sie aus bereits gesendeten Daten.",
+          on: "Diagnosedaten dürfen Titel nennen.",
+          off: "Diagnosedaten nennen keine Titel mehr.",
+        },
+      },
+      remove: {
+        label: "Diagnosedaten löschen",
+        description: "Entfernt alle bisher gesendeten Diagnoseereignisse dieses Kontos sofort.",
+        title: "Diagnosedaten löschen?",
+        body: "Alle Diagnoseereignisse, die deine Android-App an den Server gesendet hat, werden endgültig gelöscht. Deine Einstellungen bleiben unverändert.",
+        confirm: "Löschen",
+        nothing: "Es waren keine Diagnosedaten gespeichert.",
+        done: (count: number) => `${count} ${count === 1 ? "Diagnoseereignis" : "Diagnoseereignisse"} gelöscht.`,
+        failed: (cause: string) => `Diagnosedaten konnten nicht gelöscht werden: ${cause}`,
+      },
+    },
+
+    session: {
+      title: "Sitzung & Konto",
+      signOut: "Abmelden",
+      signingOut: "Wird abgemeldet…",
+      signOutHint: "Nur auf diesem Gerät.",
+      signOutFailed: (cause: string) => `Abmelden fehlgeschlagen: ${cause}`,
+      remove: "Konto löschen",
+      removeAction: "Konto löschen…",
+      removeTitle: "Konto endgültig löschen?",
+      removeBody:
+        "Dein Konto wird mit allen Playlists, Likes und deinem Hörverlauf gelöscht. Das kann nicht rückgängig gemacht werden.",
+      removeConfirm: "Endgültig löschen",
+      removed: "Konto gelöscht.",
+      removeFailed: (cause: string) => `Konto konnte nicht gelöscht werden: ${cause}`,
+    },
+  },
+  en: {
+    android: {
+      title: "Android app",
+      description: "The first time, you have to allow installing apps from unknown sources.",
+      download: "Download APK",
+      waiting: "Waiting for a connection…",
+      loading: "Loading version…",
+      retry: "Try again",
+      version: (version, megabytes) => `Version ${version} · ${megabytes} MB`,
+      stale: "Couldn’t refresh the version shown.",
+    },
+
+    personal: {
+      title: "Personal details",
+      edit: "Edit",
+      displayName: "Display name",
+      displayNameHint: "Visible to others in Jams and shared playlists.",
+      displayNameMissing: "Not set",
+      email: "Email",
+      password: "Password",
+      passwordHint: "At least 8 characters.",
+      signInWithGoogle: "You sign in with Google – you can set a password at any time.",
+      signInWithPasskey: "You sign in with a passkey – you can set a password at any time.",
+      noPassword: "No password set",
+      passwordHidden: "Password hidden",
+    },
+    edit: {
+      title: "Edit profile",
+      cancel: "Cancel",
+      save: "Save",
+      saving: "Saving…",
+      saved: "Profile updated.",
+      failed: (cause) => `Couldn’t save: ${cause}`,
+      emailMissing: "The email can’t be empty.",
+      passwordTooShort: "The password needs at least 8 characters.",
+      newPassword: "New password",
+      keepPasswordHint: "Leave blank to keep your current password.",
+      firstPasswordHint: "Optional – also sets a password for signing in with your email.",
+      currentPassword: "Current password",
+      currentPasswordHint: "Needed to change your email or password.",
+      showPassword: "Show password",
+      hidePassword: "Hide password",
+    },
+    google: {
+      title: "Google account",
+      linkedHint: "You can sign in to this account with Google.",
+      linkHint: "After that, you can also sign in to this account with Google.",
+      checkFailed: (cause) => `Couldn’t check whether this server offers Google: ${cause}`,
+      link: "Link with Google",
+      linked: "Linked",
+      notLinked: "Not linked",
+      linkFailed: (cause) => `Couldn’t link Google: ${cause}`,
+      dismiss: "Close notice",
+    },
+
+    privacy: {
+      title: "Privacy",
+      description: "Everything is off by default. Only the operator sees diagnostics data; it is deleted after 90 days.",
+      settings: "The privacy settings",
+      saveFailed: (cause) => `Couldn’t save the setting: ${cause}`,
+      unknownAudience: "Unknown setting for who can see the listening activity (listening_activity_audience).",
+      share: {
+        label: "Share listening activity",
+        friendsHint:
+          "Friends can see your current track and device name and join your Jam. You both have to follow each other.",
+        everyoneHint:
+          "On this server, every approved account can see your current track and device name and join your Jam.",
+        friendsSwitch: "Share listening activity with friends",
+        everyoneSwitch: "Share listening activity with every approved account",
+        on: "Listening activity sharing is on.",
+        off: "Your listening activity is now private.",
+      },
+      diagnostics: {
+        diagnostics_transitions: {
+          label: "Send transition diagnostics",
+          description:
+            "The Android app reports when a smart crossfade couldn’t be aligned or a DJ transition was rejected. Turning this off deletes transition data already sent.",
+          on: "Transition diagnostics are sent.",
+          off: "Transition diagnostics are off; sent data was deleted.",
+        },
+        diagnostics_audio_performance: {
+          label: "Send audio performance data",
+          description:
+            "The Android app reports dropouts and clipping in the audio mixer. Turning this off deletes performance data already sent.",
+          on: "Audio performance data is sent.",
+          off: "Audio performance data is off; sent data was deleted.",
+        },
+        diagnostics_include_tracks: {
+          label: "Name tracks in diagnostics",
+          description:
+            "Diagnostics may contain the IDs of the tracks involved. Turning this off removes them from data already sent.",
+          on: "Diagnostics may name tracks.",
+          off: "Diagnostics no longer name tracks.",
+        },
+      },
+      remove: {
+        label: "Delete diagnostics data",
+        description: "Removes every diagnostics event this account has sent so far, right away.",
+        title: "Delete diagnostics data?",
+        body: "Every diagnostics event your Android app sent to the server will be deleted permanently. Your settings stay as they are.",
+        confirm: "Delete",
+        nothing: "No diagnostics data was stored.",
+        done: (count) => `${count} diagnostics ${count === 1 ? "event" : "events"} deleted.`,
+        failed: (cause) => `Couldn’t delete the diagnostics data: ${cause}`,
+      },
+    },
+
+    session: {
+      title: "Session & account",
+      signOut: "Sign out",
+      signingOut: "Signing out…",
+      signOutHint: "Only on this device.",
+      signOutFailed: (cause) => `Couldn’t sign out: ${cause}`,
+      remove: "Delete account",
+      removeAction: "Delete account…",
+      removeTitle: "Delete your account permanently?",
+      removeBody:
+        "Your account will be deleted along with all your playlists, likes and listening history. This can’t be undone.",
+      removeConfirm: "Delete permanently",
+      removed: "Account deleted.",
+      removeFailed: (cause) => `Couldn’t delete the account: ${cause}`,
+    },
+  },
+});

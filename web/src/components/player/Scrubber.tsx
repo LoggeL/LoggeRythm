@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { usePlayerStore } from "@/store/player";
 import { readLivePlaybackClock } from "@/lib/playbackClock";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
+import { playerStrings } from "./playerStrings";
 import {
   heldPosition,
   progressRatio,
@@ -167,6 +169,7 @@ export default function Scrubber({
   className?: string;
   disabled?: boolean;
 }) {
+  const strings = useStrings(playerStrings);
   const currentSec = usePlayerStore((s) => Math.floor(s.currentTime));
   const duration = usePlayerStore((s) => s.duration);
   const trackKey = usePlayerStore(scrubTrackKey);
@@ -217,7 +220,7 @@ export default function Scrubber({
   // released outside the slider; React's onChange only reports `input`.
   useEffect(() => {
     const element = input.current;
-    if (!element) throw new Error("Der Fortschrittsregler wurde nicht eingebunden.");
+    if (!element) throw new Error("Scrubber: range input is not mounted.");
     element.addEventListener("change", release);
     return () => element.removeEventListener("change", release);
   }, [release]);
@@ -296,8 +299,8 @@ export default function Scrubber({
           onBlur={release}
           disabled={isDisabled}
           className="scrubber-input"
-          aria-label="Fortschritt"
-          aria-valuetext={`${formatTime(position)} von ${formatTime(max)}`}
+          aria-label={strings.progress}
+          aria-valuetext={strings.positionOf(formatTime(position), formatTime(max))}
         />
       </div>
       {showTimes && <span className="w-10 font-mono text-[11px] tabular-nums text-foreground/80 [text-shadow:0_1px_6px_rgb(0_0_0/0.7)]">{formatTime(max)}</span>}

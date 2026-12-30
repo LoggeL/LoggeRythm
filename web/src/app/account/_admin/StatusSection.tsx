@@ -2,23 +2,25 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useStrings } from "@/hooks/useStrings";
+import { formatDate } from "@/lib/i18n";
 import type { SystemStatus } from "@/types";
+import { adminStatusStrings } from "./adminStatusStrings";
 import { RefreshIcon } from "./statusIcons";
 import { fetchSystemStatus, fetchDeezerStatus } from "./statusModel";
 import { StatusBody } from "./StatusOverview";
 import { userMessage } from "@/lib/userMessage";
 
-const timeFormatter = new Intl.DateTimeFormat("de-DE", {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
+function clockTime(value: string | number): string {
+  return formatDate(value, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
 
 const deezerKey = ["admin-status", "deezer"] as const;
 
 function StatusSkeleton() {
+  const s = useStrings(adminStatusStrings);
   return (
-    <div role="status" aria-label="Systemstatus wird geladen" className="flex flex-col gap-10">
+    <div role="status" aria-label={s.loading} className="flex flex-col gap-10">
       <div>
         <span className="skeleton block h-12 w-full max-w-xl rounded-[var(--radius-card)] sm:h-14" />
         <div className="mt-7 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
@@ -42,6 +44,7 @@ function StatusSkeleton() {
 
 /** "Systemstatus" admin section: live diagnostics embedded in the Administration hub. */
 export default function StatusSection() {
+  const s = useStrings(adminStatusStrings);
   const { data: status, dataUpdatedAt, isLoading, isFetching, error, refetch } = useQuery<SystemStatus>({
     queryKey: ["admin-status"],
     queryFn: fetchSystemStatus,
@@ -92,25 +95,25 @@ export default function StatusSection() {
   const refresh = () => { void refetch(); checkNow(); };
   const busy = isFetching || probe.isFetching;
   const updatedAt =
-    status && dataUpdatedAt > 0 ? timeFormatter.format(new Date(dataUpdatedAt)) : null;
+    status && dataUpdatedAt > 0 ? clockTime(dataUpdatedAt) : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-6" aria-busy={busy}>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="font-display text-2xl font-extrabold tracking-[-0.03em]">
-            Systemstatus
+            {s.title}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Betriebszustand, Kapazität und Konfiguration auf einen Blick.
+            {s.description}
           </p>
         </div>
 
         <div className="flex items-center gap-4 max-sm:w-full max-sm:justify-between">
           <p aria-live="polite" className="min-w-0 sm:text-right">
-            <span className="label-mono block">{isFetching ? "Status" : "Zuletzt geprüft"}</span>
+            <span className="label-mono block">{isFetching ? s.status : s.lastChecked}</span>
             <strong className="mt-0.5 block font-mono text-xs font-medium tabular-nums text-foreground">
-              {isFetching ? "Wird aktualisiert…" : (updatedAt ?? "Noch keine Messung")}
+              {isFetching ? s.refreshing : (updatedAt ?? s.neverMeasured)}
             </strong>
           </p>
           <button
@@ -120,7 +123,7 @@ export default function StatusSection() {
             className="action-secondary min-h-10 px-3.5 text-xs"
           >
             <RefreshIcon className={`h-4 w-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`} />
-            Neu prüfen
+            {s.checkAgain}
           </button>
         </div>
       </header>
@@ -132,12 +135,10 @@ export default function StatusSection() {
           <div className="min-w-0">
             <p className="flex items-center gap-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-danger">
               <span aria-hidden="true" className="inline-block h-2 w-2 rotate-45 rounded-[1px] bg-danger" />
-              {status ? "Messung veraltet" : "Keine Messung"}
+              {status ? s.stale : s.noReading}
             </p>
             <strong className="mt-2 block text-base font-semibold text-foreground">
-              {status
-                ? "Der Status konnte nicht aktualisiert werden."
-                : "Der Status konnte nicht geladen werden."}
+              {status ? s.refreshFailed : s.loadFailed}
             </strong>
             <p className="mt-1 [overflow-wrap:anywhere]">{userMessage(error)}</p>
           </div>
@@ -147,7 +148,7 @@ export default function StatusSection() {
             disabled={isFetching}
             className="action-secondary"
           >
-            {isFetching ? "Wird geprüft…" : "Erneut prüfen"}
+            {isFetching ? s.checking : s.retry}
           </button>
         </div>
       )}
@@ -164,7 +165,7 @@ export default function StatusSection() {
           deezerCheck={{
             busy: probe.isFetching,
             error: probe.isFetching ? null : probe.error,
-            checkedAt: probe.dataUpdatedAt > 0 ? timeFormatter.format(new Date(probe.dataUpdatedAt)) : null,
+            checkedAt: probe.dataUpdatedAt > 0 ? clockTime(probe.dataUpdatedAt) : null,
             onOpen: () => { checkOnReturn.current = true; },
             onCheck: checkNow,
             onSaved: checkFresh,

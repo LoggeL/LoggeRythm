@@ -3,7 +3,9 @@
 import type { ReactNode } from "react";
 import type { ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadTemplates } from "@/hooks/useDownloadTemplates";
+import { useStrings } from "@/hooks/useStrings";
 import { downloadChoices } from "@/lib/downloadTemplates";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { userMessage } from "@/lib/userMessage";
 
 /**
@@ -17,6 +19,7 @@ export function useDownloadMenuItems(
   icon: ReactNode,
   enabled: boolean,
 ): ContextMenuItem[] {
+  const s = useStrings(playlistStrings);
   const { data, error } = useDownloadTemplates();
   if (!enabled) return [];
   const items: ContextMenuItem[] = downloadChoices(base, data?.templates ?? []).map((choice) => ({
@@ -28,7 +31,7 @@ export function useDownloadMenuItems(
   }));
   if (error) {
     items.push({
-      label: `Download-Vorlagen nicht geladen: ${userMessage(error)}`,
+      label: s.templatesFailed(userMessage(error)),
       disabled: true,
       onClick: () => undefined,
     });

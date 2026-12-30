@@ -12,28 +12,15 @@ import type {
   TrackAudioMeta,
   TrackTransitionKind,
 } from "@/types";
+import { audioQualityStrings } from "./audioQualityStrings";
+import { audioStrings } from "./audioStrings";
 
 export const AUDIO_PEAK_COUNT = 96;
 
+/** Read while rendering: the texts follow the active language. */
 export const AUDIO_QUALITY_META: Readonly<
   Record<AudioQuality, { label: string; badge: string; detail: string }>
-> = {
-  lossless: {
-    label: "Verlustfrei (FLAC)",
-    badge: "FLAC",
-    detail: "CD-Qualität ohne Kompression (höherer Datenverbrauch)",
-  },
-  high: {
-    label: "Hoch (320 kbps)",
-    badge: "320",
-    detail: "Ausgewogene MP3-Qualität für Alltag & WLAN",
-  },
-  saver: {
-    label: "Datensparmodus (128 kbps)",
-    badge: "128",
-    detail: "Sparsamer Stream für unterwegs",
-  },
-};
+> = audioQualityStrings;
 
 export const AUDIO_QUALITY_ORDER: readonly AudioQuality[] = ["lossless", "high", "saver"];
 
@@ -44,7 +31,7 @@ export function isAudioQuality(value: unknown): value is AudioQuality {
 function optionalFiniteNumber(raw: unknown, field: string): number | null {
   if (raw === null || raw === undefined) return null;
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
-    throw new Error(`Audio-Metadaten: Feld "${field}" muss eine endliche Zahl oder null sein.`);
+    throw new Error(audioStrings.meta(audioStrings.metaNumber(field)));
   }
   return raw;
 }
@@ -55,24 +42,24 @@ function optionalFiniteNumber(raw: unknown, field: string): number | null {
  */
 export function decodeTrackAudioMeta(raw: unknown): TrackAudioMeta {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("Audio-Metadaten: Ein JSON-Objekt wurde erwartet.");
+    throw new Error(audioStrings.meta(audioStrings.metaObject));
   }
   const data = raw as Record<string, unknown>;
   if (typeof data.deezer_id !== "string" || data.deezer_id.trim() === "") {
-    throw new Error('Audio-Metadaten: "deezer_id" fehlt oder ist ungültig.');
+    throw new Error(audioStrings.meta(audioStrings.metaId));
   }
   if (!Array.isArray(data.peaks) || data.peaks.length === 0) {
-    throw new Error('Audio-Metadaten: "peaks" muss ein nicht-leeres Zahlenarray sein.');
+    throw new Error(audioStrings.meta(audioStrings.metaPeaks));
   }
   const peaks = data.peaks.map((entry, idx) => {
     if (typeof entry !== "number" || !Number.isFinite(entry) || entry < 0 || entry > 1) {
-      throw new Error(`Audio-Metadaten: Peak #${idx} liegt außerhalb von [0, 1] (${String(entry)}).`);
+      throw new Error(audioStrings.meta(audioStrings.metaPeakRange(idx, String(entry))));
     }
     return entry;
   });
   const analyzedAt = data.analyzed_at;
   if (analyzedAt !== null && analyzedAt !== undefined && typeof analyzedAt !== "string") {
-    throw new Error('Audio-Metadaten: "analyzed_at" muss ein Zeitstempel oder null sein.');
+    throw new Error(audioStrings.meta(audioStrings.metaAnalyzedAt));
   }
 
   return {

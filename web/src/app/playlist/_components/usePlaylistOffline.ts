@@ -9,6 +9,7 @@ import type { DownloadKind } from "@/lib/offlineDownloads";
 import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import type { Track } from "@/types";
+import { collectionStrings } from "./collectionStrings";
 
 const NUMERIC_ID_RE = /^\d+$/;
 
@@ -56,7 +57,7 @@ export function usePlaylistOffline(
     try {
       if (removing) {
         await removeDownload(id, tracks);
-        toast.info("Offline-Download entfernt.");
+        toast.info(collectionStrings.offline.removed);
       } else {
         await downloadCollection(id, name, tracks, options);
       }
@@ -65,9 +66,8 @@ export function usePlaylistOffline(
         console.error("Offline download incomplete", error);
         setProblem({ id, message: userMessage(error) });
       } else {
-        toast.error(
-          `Offline-Download konnte nicht ${removing ? "entfernt" : "gespeichert"} werden: ${userMessage(error)}`,
-        );
+        const cause = userMessage(error);
+        toast.error(removing ? collectionStrings.offline.removeFailed(cause) : collectionStrings.offline.saveFailed(cause));
       }
     } finally {
       running.current = false;

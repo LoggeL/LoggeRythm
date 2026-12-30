@@ -1,5 +1,6 @@
 /** Canvas drawing helpers shared by the exhibit painters. */
 import type { Rect } from "./geometry";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 import type { ColorMatrix } from "./geometry";
 import { applyMatrix } from "./geometry";
 import { inkOn, rgba } from "./color";
@@ -101,7 +102,7 @@ export function imageSize(img: CanvasImageSource): { w: number; h: number } {
   if (typeof HTMLImageElement !== "undefined" && img instanceof HTMLImageElement) return { w: img.naturalWidth, h: img.naturalHeight };
   if (typeof HTMLCanvasElement !== "undefined" && img instanceof HTMLCanvasElement) return { w: img.width, h: img.height };
   if (typeof OffscreenCanvas !== "undefined" && img instanceof OffscreenCanvas) return { w: img.width, h: img.height };
-  throw new Error("Hörjahr: unbekannter Bildtyp.");
+  throw new Error("Exhibition: unknown image type.");
 }
 
 /** Center-crop `img` into `rect`. */
@@ -208,7 +209,7 @@ export function matrixImage(img: CanvasImageSource, cacheKey: string, size: numb
   if (cached) return cached;
   const canvas = makeCanvas(size, size);
   const c = canvas.getContext("2d") as Ctx | null;
-  if (!c) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!c) throw new Error(exhibitionErrorStrings.canvas);
   drawCropped(c, img, { x: 0, y: 0, w: size, h: size });
   const data = c.getImageData(0, 0, size, size);
   const px = data.data;
@@ -232,7 +233,7 @@ export function blurredImage(img: CanvasImageSource, cacheKey: string): CanvasIm
   if (cached) return cached;
   const canvas = makeCanvas(16, 16);
   const c = canvas.getContext("2d") as Ctx | null;
-  if (!c) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!c) throw new Error(exhibitionErrorStrings.canvas);
   c.imageSmoothingEnabled = true;
   c.imageSmoothingQuality = "high";
   drawCropped(c, img, { x: 0, y: 0, w: 16, h: 16 });

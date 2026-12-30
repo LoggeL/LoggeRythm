@@ -2,8 +2,10 @@
 
 import { useRef } from "react";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useStrings } from "@/hooks/useStrings";
 import type { Track } from "@/types";
 import KaraokeQueueManager from "./KaraokeQueueManager";
+import { queueManagerStrings } from "./queueManagerStrings";
 import styles from "./karaoke.module.css";
 
 export interface KaraokeQueueDrawerProps {
@@ -19,6 +21,7 @@ export default function KaraokeQueueDrawer({
   onClose,
   onSelectTrack,
 }: KaraokeQueueDrawerProps) {
+  const s = useStrings(queueManagerStrings);
   const panelRef = useRef<HTMLElement>(null);
   useDialogFocus(open, panelRef, onClose);
 
@@ -34,7 +37,7 @@ export default function KaraokeQueueDrawer({
       <aside ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Karaoke-Warteschlange"
+        aria-label={s.title}
         className="flex h-full w-full justify-end"
       >
         <KaraokeQueueManager

@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, PauseIcon, PlayIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
 import { StageClock } from "@/lib/exhibition/clock";
 import { dimHex, rgba } from "@/lib/exhibition/color";
 import type { ExhibitId } from "@/lib/exhibition/contract";
@@ -18,6 +19,7 @@ import type { TextRun } from "@/lib/exhibition/layout";
 import { computeTargets, particleStateFor } from "@/lib/exhibition/particles";
 import { finissageActionsRect, finissageSigRect } from "@/lib/exhibition/painters/finissage";
 import type { Hit } from "@/lib/exhibition/painters";
+import { exhibitionErrorStrings } from "@/lib/exhibition/exhibitionErrorStrings";
 import { canvasToPng, compose, drawWall, layoutFor, posterFileName, renderPosterCanvas, type Composition } from "@/lib/exhibition/poster";
 import { defaultOptions, type Focus, type Scene, type StageKey } from "@/lib/exhibition/scene";
 import { t } from "@/lib/exhibition/strings";
@@ -38,6 +40,7 @@ import GuessBoard, { type GuessResult } from "./GuessBoard";
 import ParticleField from "./ParticleField";
 import TextLayer from "./TextLayer";
 import { canShareFiles, downloadBlob, errorMessage, shareFiles } from "./share";
+import { wrappedStrings } from "./wrappedStrings";
 
 const [FW, FH] = FORMAT_SIZE.story;
 const HOVER_KEYS: ReadonlySet<StageKey> = new Set(["vernissage"]);
@@ -83,7 +86,7 @@ function keyOf(item: StageItem): StageKey {
  */
 function storyMinTextPx(): number {
   const stage = fitStage(window.innerWidth, window.innerHeight);
-  if (!(stage.w > 0)) throw new Error(`Hörjahr: Bühne ohne Breite (${window.innerWidth}×${window.innerHeight}).`);
+  if (!(stage.w > 0)) throw new Error(`Exhibition: the stage has no width (${window.innerWidth}×${window.innerHeight}).`);
   return 10 / (stage.w / FW);
 }
 
@@ -91,7 +94,7 @@ let uidCounter = 0;
 
 function makeLayer(scene: Scene, sequence: StageItem[], index: number, startDelayMs: number, reduced: boolean, guess: Guess): Layer {
   const item = sequence[index];
-  if (!item) throw new Error(`Hörjahr: Station ${index} gibt es im Rundgang nicht.`);
+  if (!item) throw new Error(`Exhibition: the tour has no station ${index}.`);
   const key = keyOf(item);
   const opts = defaultOptions(scene.data, {
     mode: "story",
@@ -155,6 +158,7 @@ function Scaled({ scale, children, interactive = false }: { scale: number; child
 }
 
 export default function ExhibitionStory({ scene, startExhibit, reducedMotion, onClose, onOpenStudio, onOpenRundgang }: ExhibitionStoryProps) {
+  const s = useStrings(wrappedStrings);
   const { data } = scene;
   const sequence = useMemo(() => buildSequence(data), [data]);
   const exhibitsInWalk = useMemo(() => [...new Set(sequence.map((i) => i.id))], [sequence]);
@@ -192,7 +196,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
   // ------------------------------------------------------------ pause model --
   const activeLayer = useCallback(() => {
     const current = layersRef.current.find((l) => !l.leaving);
-    if (!current) throw new Error("Hörjahr: Die Bühne hat kein aktives Exponat.");
+    if (!current) throw new Error("Exhibition: the stage has no active exhibit.");
     return current;
   }, []);
 
@@ -271,7 +275,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
     (result: GuessResult, track: number | null) => {
       const current = activeLayer();
       if (!current.item.guessBoard) {
-        throw new Error(`Hörjahr: Tipp außerhalb des Rateboards (Schritt ${current.index}).`);
+        throw new Error(`Exhibition: guess outside the guess board (step ${current.index}).`);
       }
       guessRef.current = { result, track };
       goTo(current.index + 1, STEP_TRANSITION_MS);
@@ -403,7 +407,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
 
   const toFrame = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) throw new Error("Hörjahr: Bühne nicht gemessen.");
+    if (!rect) throw new Error("Exhibition: the stage has not been measured.");
     return { x: ((clientX - rect.left) / rect.width) * FW, y: ((clientY - rect.top) / rect.height) * FH };
   };
 
@@ -495,7 +499,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
       return;
     }
     const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) throw new Error("Hörjahr: Bühne nicht gemessen.");
+    if (!rect) throw new Error("Exhibition: the stage has not been measured.");
     if (event.clientX - rect.left < rect.width / 3) prev();
     else next();
   };
@@ -530,21 +534,21 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
 
   // ----------------------------------------------------------------- share --
   const shareOverview = async () => {
-    setStatus({ kind: "info", text: "Übersicht wird vorbereitet …" });
+    setStatus({ kind: "info", text: s.preparingOverview });
     try {
       const opts = defaultOptions(data, { mode: "poster" });
       const blob = await canvasToPng(renderPosterCanvas(scene, "finissage", "story", opts));
       const name = posterFileName(data, "finissage", "story");
       if (canShareFiles()) {
         const shared = await shareFiles([new File([blob], name, { type: "image/png" })], t("share.text", { year: data.year }));
-        setStatus(shared ? { kind: "info", text: "Geteilt." } : null);
+        setStatus(shared ? { kind: "info", text: s.shared } : null);
       } else {
         downloadBlob(blob, name);
-        setStatus({ kind: "info", text: `Gespeichert als ${name}` });
+        setStatus({ kind: "info", text: s.savedAs(name) });
       }
     } catch (error) {
       console.error("Hörjahr: Übersicht teilen fehlgeschlagen:", error);
-      setStatus({ kind: "error", text: `Teilen fehlgeschlagen: ${errorMessage(error)}` });
+      setStatus({ kind: "error", text: s.shareFailed(errorMessage(error)) });
     }
   };
 
@@ -560,7 +564,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
       ref={rootRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`Dein Hörjahr ${data.year} – Ausstellung`}
+      aria-label={s.story(data.year)}
       tabIndex={-1}
       className="fixed inset-0 z-[120] overflow-hidden outline-none"
       style={{ background: gallery }}
@@ -723,7 +727,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
               className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-[0.18em]"
               style={{ top: Math.max(14, 0.03 * stage.h), color: colors.bg, background: rgba(colors.ink, 0.85) }}
             >
-              Pausiert
+              {s.paused}
             </div>
           )}
 
@@ -754,10 +758,10 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
       </div>
 
       <div className="absolute right-3 top-3 z-10 flex items-center gap-2 sm:right-5 sm:top-5">
-        <GalleryButton label={userPaused ? "Fortsetzen" : "Pausieren"} colors={colors} onClick={toggleUserPause}>
+        <GalleryButton label={userPaused ? s.resume : s.pause} colors={colors} onClick={toggleUserPause}>
           {userPaused ? <PlayIcon width={16} height={16} /> : <PauseIcon width={16} height={16} />}
         </GalleryButton>
-        <GalleryButton label="Ausstellung schließen" colors={colors} onClick={onClose}>
+        <GalleryButton label={s.close} colors={colors} onClick={onClose}>
           <CloseIcon width={16} height={16} />
         </GalleryButton>
       </div>
@@ -765,12 +769,12 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
       {view.w >= 900 && (
         <>
           <div className="absolute top-1/2 -translate-y-1/2" style={{ left: Math.max(16, stage.x - 76) }}>
-            <GalleryButton label="Vorheriges Exponat" colors={colors} onClick={prev} large>
+            <GalleryButton label={s.previous} colors={colors} onClick={prev} large>
               <ChevronLeftIcon width={22} height={22} />
             </GalleryButton>
           </div>
           <div className="absolute top-1/2 -translate-y-1/2" style={{ right: Math.max(16, stage.x - 76) }}>
-            <GalleryButton label="Nächstes Exponat" colors={colors} onClick={next} large>
+            <GalleryButton label={s.next} colors={colors} onClick={next} large>
               <ChevronRightIcon width={22} height={22} />
             </GalleryButton>
           </div>
@@ -780,10 +784,10 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
               className="pointer-events-none absolute bottom-6 flex flex-col gap-1 font-mono text-[10px] uppercase leading-relaxed tracking-[0.16em]"
               style={{ left: 28, width: stage.x - 56, color: rgba(colors.muted, 0.75) }}
             >
-              <span>← → blättern</span>
-              <span>Leertaste pausiert</span>
-              <span>Gedrückt halten hält an</span>
-              <span>Esc schließt</span>
+              <span>{s.keyBrowse}</span>
+              <span>{s.keyPause}</span>
+              <span>{s.keyHold}</span>
+              <span>{s.keyClose}</span>
             </p>
           )}
         </>
@@ -804,7 +808,7 @@ function StageWall({ scene, cssW, cssH }: { scene: Scene; cssW: number; cssH: nu
     canvas.width = Math.max(1, Math.round(cssW * dpr));
     canvas.height = Math.max(1, Math.round(cssH * dpr));
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+    if (!ctx) throw new Error(exhibitionErrorStrings.canvas);
     const comp = compose(scene, "vernissage", "story", FW, defaultOptions(scene.data));
     const k = canvas.width / FW;
     ctx.setTransform(k, 0, 0, k, 0, 0);

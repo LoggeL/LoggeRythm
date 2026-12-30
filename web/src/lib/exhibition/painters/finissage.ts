@@ -7,8 +7,9 @@
  * it belongs to (Bohrkern, Tempo …).
  */
 import { EASE, win } from "../timeline";
+import { exhibitionErrorStrings } from "../exhibitionErrorStrings";
 import { t, tn } from "../strings";
-import { dateOfLocal, fmtDateMono, fmtDuration, fmtDurationLong, fmtInt, fmtListening, fmtTimeOf, listeningAmount } from "../format";
+import { dateOfLocal, fmtDateMono, fmtDuration, fmtDurationLong, fmtInt, fmtListening, fmtTimeOf, listeningAmount, quote } from "../format";
 import { drawCropped, drawImageSlot, goldGradient, matrixImage, setFont, type Ctx } from "../draw";
 import { rgba } from "../color";
 import { developMatrix, type Rect } from "../geometry";
@@ -33,7 +34,7 @@ function summaryOf(env: PaintEnv) {
 
 function longestStreak(env: PaintEnv) {
   const longest = env.data.streaks.longest;
-  if (!longest) throw new Error("Hörjahr: Finissage ohne längste Serie.");
+  if (!longest) throw new Error("Exhibition: finissage without a longest streak.");
   return longest;
 }
 
@@ -80,7 +81,7 @@ export function finissageTiles(env: PaintEnv): Tile[] {
   }
   const streak = longestStreak(env);
   tiles.push({ number: fmtInt(streak.days), label: tn("fin.statStreak", streak.days), short: null, sub: null, accent: !opts.zahlen });
-  tiles.push({ number: `${s.peak_hour} Uhr`, label: t("fin.statHour"), short: null, sub: null, accent: false });
+  tiles.push({ number: t("fin.peakHour", { h: s.peak_hour }), label: t("fin.statHour"), short: null, sub: null, accent: false });
   tiles.push({ number: fmtInt(tot.new_artists), label: tn("fin.statNew", tot.new_artists), short: tn("fin.statNewShort", tot.new_artists), sub: null, accent: false });
   tiles.push({ number: fmtInt(tot.active_days), label: tn("fin.statDays", tot.active_days), short: null, sub: t("fin.statDaysOf", { total_days: fmtInt(tot.total_days) }), accent: false });
   return tiles;
@@ -224,7 +225,7 @@ function layoutOf(ctx: Ctx, env: PaintEnv): { L: FinissageLayout; small: string[
 /** Story only: the band for „Druckstudio öffnen“ & Co. (DOM buttons), above the pigment chips. */
 export function finissageActionsRect(env: PaintEnv): Rect {
   const { frame, u } = env;
-  if (env.opts.mode !== "story") throw new Error("Hörjahr: Finissage-Aktionen gibt es nur auf der Bühne.");
+  if (env.opts.mode !== "story") throw new Error("Exhibition: finissage actions exist on the stage only.");
   const h = (STORY_ACTIONS_U - 16) * u;
   return { x: frame.B.x, y: frame.chips.y - 16 * u - h, w: frame.B.w, h };
 }
@@ -233,9 +234,9 @@ export function finissageActionsRect(env: PaintEnv): Rect {
 export function finissageSigRect(env: PaintEnv): Rect {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+  if (!ctx) throw new Error(exhibitionErrorStrings.canvas);
   const { L } = layoutOf(ctx, env);
-  if (!L.emblem) throw new Error(`Hörjahr: Die Finissage im Format ${env.frame.format} hat kein Signatur-Emblem.`);
+  if (!L.emblem) throw new Error(`Exhibition: the finissage in format ${env.frame.format} has no emblem.`);
   return L.emblem;
 }
 
@@ -274,8 +275,8 @@ export const finissage: Painter = {
     const { data, opts } = env;
     const s = summaryOf(env);
     const streak = longestStreak(env);
-    const artist = opts.abstrakt ? "Platz 1 (Name verborgen)" : data.artists[s.top_artists[0].artist].name;
-    const songs = opts.abstrakt ? `${s.top_tracks.length} Songs (Namen verborgen)` : s.top_tracks.map((tr) => `„${data.tracks[tr.track].title}“`).join(", ");
+    const artist = opts.abstrakt ? t("fin.altHiddenArtist") : data.artists[s.top_artists[0].artist].name;
+    const songs = opts.abstrakt ? t("fin.altHiddenSongs", { n: s.top_tracks.length }) : s.top_tracks.map((tr) => quote(data.tracks[tr.track].title)).join(", ");
     const common = {
       year: data.year,
       streak: `${fmtInt(streak.days)} ${tn("fin.statStreak", streak.days)}`,

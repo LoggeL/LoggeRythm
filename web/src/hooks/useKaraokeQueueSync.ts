@@ -15,6 +15,8 @@ import type {
   Track,
 } from "@/types";
 import { userMessage } from "@/lib/userMessage";
+import { serverText } from "@/lib/serverStrings";
+import { karaokeStrings } from "@/hooks/karaokeStrings";
 
 const MAX_CONSECUTIVE_SSE_ERRORS = 3;
 
@@ -28,7 +30,7 @@ function navigateToKaraokeHub(): void {
     }
   }
   if (!navigateToKaraokeHubFn) {
-    toast.error("Navigation zum Karaoke-Studio ist derzeit nicht verfügbar.");
+    toast.error(karaokeStrings.studioUnavailable);
     return;
   }
   navigateToKaraokeHubFn();
@@ -245,9 +247,7 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
     if (typeof EventSource === "undefined") {
       useKaraokeQueueStore
         .getState()
-        .setStreamError(
-          "Server-Sent Events (EventSource) werden von diesem Browser nicht unterstützt.",
-        );
+        .setStreamError(karaokeStrings.eventSourceUnsupported);
       return;
     }
 
@@ -266,13 +266,13 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
       } catch {
         useKaraokeQueueStore
           .getState()
-          .setStreamError("Ungültiger Karaoke-Snapshot vom Server erhalten.");
+          .setStreamError(karaokeStrings.invalidSnapshot);
         return;
       }
       if (!isSnapshotPayload(parsed)) {
         useKaraokeQueueStore
           .getState()
-          .setStreamError("Karaoke-Snapshot hat ein unerwartetes Format.");
+          .setStreamError(karaokeStrings.invalidSnapshotFormat);
         return;
       }
       const store = useKaraokeQueueStore.getState();
@@ -293,13 +293,13 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
       } catch {
         useKaraokeQueueStore
           .getState()
-          .setStreamError("Ungültiges Karaoke-Status-Event vom Server erhalten.");
+          .setStreamError(karaokeStrings.invalidStatus);
         return;
       }
       if (!isStatusPayload(parsed)) {
         useKaraokeQueueStore
           .getState()
-          .setStreamError("Karaoke-Status-Event hat ein unerwartetes Format.");
+          .setStreamError(karaokeStrings.invalidStatusFormat);
         return;
       }
 
@@ -324,12 +324,10 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
           store.stageTrack !== null && String(store.stageTrack.id) === id;
         if (!viewingThisOnStage) {
           if (parsed.status === "ready") {
-            toast.success(`Karaoke bereit: „${queuedTrack.title}“`);
+            toast.success(karaokeStrings.ready(queuedTrack.title));
           } else if (parsed.status === "failed") {
-            const detail = parsed.error ? ` ${parsed.error}` : "";
-            toast.error(
-              `Karaoke-Vorbereitung fehlgeschlagen: „${queuedTrack.title}“.${detail}`,
-            );
+            const cause = parsed.error ? serverText(parsed.error) : null;
+            toast.error(karaokeStrings.preparationFailed(queuedTrack.title, cause));
           }
         }
       }
@@ -354,9 +352,7 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
             es.close();
             useKaraokeQueueStore
               .getState()
-              .setStreamError(
-                "Live-Verbindung zur Karaoke-Warteschlange unterbrochen. Bitte neu laden.",
-              );
+              .setStreamError(karaokeStrings.queueInterrupted);
           }
         })
         .catch((cause: unknown) => {
@@ -368,10 +364,7 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
           useKaraokeQueueStore
             .getState()
             .setStreamError(
-              errorText(
-                cause,
-                "Verbindung zum Karaoke-Eventstream verloren.",
-              ),
+              errorText(cause, karaokeStrings.queueLost),
             );
         });
     };

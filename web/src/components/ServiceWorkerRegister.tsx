@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { frameStrings } from "@/components/frameStrings";
 import { pruneDownloadCovers } from "@/lib/offlineDownloads";
 import { registerOfflineWorker } from "@/lib/offlineShell";
 import { toast } from "@/store/toast";
@@ -31,18 +32,18 @@ export default function ServiceWorkerRegister() {
     if (process.env.NODE_ENV !== "production") {
       removeStaleWorkers().catch((error: unknown) => {
         console.error("Removing the stale service worker failed", error);
-        toast.error(`Alter Service Worker konnte nicht entfernt werden: ${describe(error)}`);
+        toast.error(frameStrings.staleWorkerFailed(describe(error)));
       });
       return;
     }
 
     registerOfflineWorker().catch((error: unknown) => {
       console.error("Service worker registration failed", error);
-      toast.error(`Offline-Modus konnte nicht aktiviert werden: ${describe(error)}`);
+      toast.error(frameStrings.offlineModeFailed(describe(error)));
     });
     pruneDownloadCovers().catch((error: unknown) => {
       console.error("Pruning the stored covers failed", error);
-      toast.error(`Alte Cover konnten nicht aufgeräumt werden: ${describe(error)}`);
+      toast.error(frameStrings.coverCleanupFailed(describe(error)));
     });
   }, []);
   return null;

@@ -1,5 +1,6 @@
-import { formatGermanList, isRateLimitError, partitionRateLimitFailures, retryAfterSeconds, type RetryableErrorLike } from "@/lib/rateLimit";
+import { formatLabelList, isRateLimitError, partitionRateLimitFailures, retryAfterSeconds, type RetryableErrorLike } from "@/lib/rateLimit";
 import { userMessage } from "@/lib/userMessage";
+import { searchFeedbackStrings } from "./searchFeedbackStrings";
 
 export type SearchSource = {
   label: string;
@@ -12,21 +13,22 @@ export type SearchSource = {
 
 /** Keep transport diagnostics on the error object, including on older API versions. */
 function searchFailureReason(error: Error | null): { reason: string; delayed?: boolean } {
+  const s = searchFeedbackStrings.reasons;
   const detail = userMessage(error);
   const status = (error as { status?: number } | null)?.status;
-  if (isRateLimitError(error)) return { reason: "Zu viele Suchanfragen auf einmal", delayed: true };
-  if (status === 408 || status === 504 || /timed? out|timeout|zeitüberschreitung|nicht rechtzeitig/i.test(detail)) {
-    return { reason: /deezer/i.test(detail) ? "Deezer antwortet zu langsam" : "Die Suche dauert zu lange", delayed: true };
+  if (isRateLimitError(error)) return { reason: s.rateLimited, delayed: true };
+  if (status === 408 || status === 504 || /timed? out|timeout|zeitüberschreitung|nicht rechtzeitig|respond in time/i.test(detail)) {
+    return { reason: /deezer/i.test(detail) ? s.deezerSlow : s.slow, delayed: true };
   }
-  if (status === 0 || /failed to fetch|networkerror|netzwerkfehler/i.test(detail)) return { reason: "Keine Verbindung zum Server" };
-  if (status === 401) return { reason: "Deine Sitzung ist abgelaufen" };
-  if (status === 403) return { reason: "Du hast keinen Zugriff auf diese Ergebnisse" };
+  if (status === 0 || /failed to fetch|networkerror|netzwerkfehler/i.test(detail)) return { reason: s.noConnection };
+  if (status === 401) return { reason: s.sessionExpired };
+  if (status === 403) return { reason: s.forbidden };
   if (status === 200 || /invalid (json|data)|must be an array|expected an object/i.test(detail)) {
-    return { reason: "Die Suchantwort ist ungültig" };
+    return { reason: s.invalid };
   }
-  if (/deezer/i.test(detail)) return { reason: "Deezer ist gerade nicht erreichbar" };
-  if (status !== undefined && status >= 500) return { reason: "Die Suche ist gerade nicht verfügbar" };
-  if (status !== undefined) return { reason: `Der Server meldet einen Fehler (HTTP ${status})` };
+  if (/deezer/i.test(detail)) return { reason: s.deezerUnreachable };
+  if (status !== undefined && status >= 500) return { reason: s.unavailable };
+  if (status !== undefined) return { reason: s.http(status) };
   // Locally generated, specific errors (e.g. validation) have no HTTP status.
   return { reason: detail };
 }
@@ -48,12 +50,12 @@ export function searchFeedback(sources: readonly SearchSource[]) {
     groups.set(reason, [...(groups.get(reason) ?? []), label]);
     if (result.data?.length) cached.push(label);
   }
-  const problems = [...groups].map(([reason, labels]) => ({ reason, scope: formatGermanList(labels) }));
+  const problems = [...groups].map(([reason, labels]) => ({ reason, scope: formatLabelList(labels) }));
   return {
     paused,
     delayed,
     problems,
-    cached: cached.length > 0 ? formatGermanList(cached) : null,
+    cached: cached.length > 0 ? formatLabelList(cached) : null,
     rateLimit,
     hasIssue: paused || failures.length > 0,
     retryable: other.length > 0,

@@ -8,10 +8,12 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DownloadIcon, ImageIcon, SendIcon } from "@/components/icons";
+import { useLocale, useStrings } from "@/hooks/useStrings";
 import { WALL_IDS, type ExhibitId, type WallId } from "@/lib/exhibition/contract";
 import { rgba } from "@/lib/exhibition/color";
 import { exhibitNo } from "@/lib/exhibition/format";
-import { FORMAT_LABEL, FORMAT_SIZE, type Format } from "@/lib/exhibition/grid";
+import { FORMAT_SIZE, type Format } from "@/lib/exhibition/grid";
+import { exhibitionErrorStrings } from "@/lib/exhibition/exhibitionErrorStrings";
 import { canvasToPng, posterFileName, renderPosterCanvas } from "@/lib/exhibition/poster";
 import { defaultOptions, type PaintOptions, type Scene } from "@/lib/exhibition/scene";
 import { EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
@@ -19,15 +21,21 @@ import { availableExhibits, displayNumber } from "@/lib/exhibition/timeline";
 import { canCopyImages, canShareFiles, copyPng, downloadBlob, errorMessage, shareFiles } from "./share";
 import { useMediaQuery } from "./useExhibition";
 import { useStoryThumbnails } from "./thumbnails";
+import { wrappedStrings } from "./wrappedStrings";
 
 const FORMATS: Format[] = ["story", "quadrat", "hochformat", "a4"];
-const WALL_LABEL: Record<WallId, string> = { nacht: "Nacht", tag: "Tag", pigment: "Pigment" };
-const TOGGLES: { key: "werkschild" | "zahlen" | "name" | "abstrakt"; label: string; hint: string }[] = [
-  { key: "werkschild", label: t("studio.museumsschild"), hint: t("studio.museumsschildHint") },
-  { key: "zahlen", label: "Zahlen", hint: t("studio.zahlenHint") },
-  { key: "name", label: "Name", hint: "Deinen Namen auf dem Druck zeigen" },
-  { key: "abstrakt", label: "Abstrakt", hint: "Keine Titel, Künstler, Cover oder Fotos" },
-];
+
+interface Toggle {
+  key: "werkschild" | "zahlen" | "name" | "abstrakt";
+  label: string;
+  hint: string;
+}
+
+/** What a studio action says while it runs and when it fails. */
+interface ActionText {
+  busy: string;
+  failed: (message: string) => string;
+}
 
 export interface PosterStudioProps {
   scene: Scene;
@@ -42,13 +50,15 @@ function previewWidth(format: Format): number {
 }
 
 export default function PosterStudio({ scene, initialExhibit }: PosterStudioProps) {
+  const s = useStrings(wrappedStrings);
+  const locale = useLocale();
   const { data } = scene;
   // The shown pictures (Sternbild and Tempo-Relief are retired), in walk order.
   const available: ExhibitId[] = useMemo(() => availableExhibits(data), [data]);
   const coarse = useMediaQuery("(pointer: coarse)");
   const [exhibit, setExhibit] = useState<ExhibitId>(() => {
     const wanted = initialExhibit ?? "finissage";
-    if (!available.includes(wanted)) throw new Error(`Hörjahr: Exponat ${wanted} ist nicht verfügbar und kann nicht gedruckt werden.`);
+    if (!available.includes(wanted)) throw new Error(`Exhibition: ${wanted} is not available and cannot be printed.`);
     return wanted;
   });
   const [formatChoice, setFormat] = useState<Format>("story");
@@ -88,7 +98,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
         target.width = rendered.width;
         target.height = rendered.height;
         const ctx = target.getContext("2d");
-        if (!ctx) throw new Error("Hörjahr: Canvas 2D ist nicht verfügbar.");
+        if (!ctx) throw new Error(exhibitionErrorStrings.canvas);
         ctx.drawImage(rendered, 0, 0);
         setPreviewError(null);
       } catch (error) {
@@ -97,52 +107,52 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
       }
     });
     return () => window.cancelAnimationFrame(id);
-  }, [scene, exhibit, format, opts]);
+  }, [scene, exhibit, format, opts, locale]);
 
   const fileName = posterFileName(data, exhibit, format);
   const render = (id: ExhibitId) => canvasToPng(renderPosterCanvas(scene, id, format, opts));
 
-  const run = async (label: string, task: () => Promise<string | null>) => {
+  const run = async (text: ActionText, task: () => Promise<string | null>) => {
     setBusy(true);
-    setStatus({ kind: "info", text: `${label} …` });
+    setStatus({ kind: "info", text: text.busy });
     try {
       const done = await task();
       setStatus(done ? { kind: "info", text: done } : null);
     } catch (error) {
-      console.error(`Hörjahr: ${label} fehlgeschlagen:`, error);
-      setStatus({ kind: "error", text: `${label} fehlgeschlagen: ${errorMessage(error)}` });
+      console.error(`Hörjahr: ${text.busy} fehlgeschlagen:`, error);
+      setStatus({ kind: "error", text: text.failed(errorMessage(error)) });
     } finally {
       setBusy(false);
     }
   };
 
   const download = () =>
-    run("PNG wird erstellt", async () => {
+    run({ busy: s.creatingPng, failed: s.creatingPngFailed }, async () => {
       downloadBlob(await render(exhibit), fileName);
-      return `Gespeichert: ${fileName}`;
+      return s.saved(fileName);
     });
 
   const copy = () =>
-    run("Bild wird kopiert", async () => {
+    run({ busy: s.copying, failed: s.copyingFailed }, async () => {
       await copyPng(render(exhibit));
-      return "Bild in der Zwischenablage.";
+      return s.copied;
     });
 
   const share = () =>
-    run("Teilen wird vorbereitet", async () => {
+    run({ busy: s.preparingShare, failed: s.preparingShareFailed }, async () => {
       const file = new File([await render(exhibit)], fileName, { type: "image/png" });
-      return (await shareFiles([file], `Hörjahr ${data.year} – ${EXHIBIT_TITLES[exhibit]}`)) ? "Geteilt." : null;
+      return (await shareFiles([file], s.shareTitle(data.year, EXHIBIT_TITLES[exhibit]))) ? s.shared : null;
     });
 
-  // The rendered catalog is valid only for the options it was printed with.
-  const catalogKey = `${data.snapshot_id}|${format}|${wall}|${JSON.stringify(flags)}`;
+  // The rendered catalog is valid only for the options and the language it was printed with.
+  const catalogKey = `${data.snapshot_id}|${format}|${wall}|${JSON.stringify(flags)}|${locale}`;
   const readyCatalog = catalog && catalog.key === catalogKey ? catalog.files : null;
 
   const exportCatalog = () =>
-    run("Katalog wird gedruckt", async () => {
+    run({ busy: s.printingCatalog, failed: s.printingCatalogFailed }, async () => {
       const files: File[] = [];
       for (const id of available) {
-        setStatus({ kind: "info", text: `Katalog wird gedruckt … ${files.length + 1}/${available.length}` });
+        setStatus({ kind: "info", text: s.printingCatalogStep(files.length + 1, available.length) });
         await new Promise((resolve) => window.setTimeout(resolve, 0));
         files.push(new File([await render(id)], posterFileName(data, id, format), { type: "image/png" }));
       }
@@ -150,29 +160,35 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
         // Web Share needs a fresh user gesture; printing all posters outlasts the
         // one from this tap. Keep the files and let the next tap share them.
         setCatalog({ key: catalogKey, files });
-        return `Katalog bereit (${files.length} Drucke) – jetzt teilen.`;
+        return s.catalogReady(files.length);
       }
       for (const file of files) {
         downloadBlob(file, file.name);
         // Browsers drop rapid-fire downloads; give each one a moment.
         await new Promise((resolve) => window.setTimeout(resolve, 350));
       }
-      return `Katalog gespeichert (${files.length} Drucke).`;
+      return s.catalogSaved(files.length);
     });
 
   // Called straight from the tap: navigator.share runs before any await.
   const shareCatalog = (files: File[]) =>
-    run("Katalog wird geteilt", async () => {
-      if (!(await shareFiles(files, `Hörjahr ${data.year} – Katalog`))) return null;
+    run({ busy: s.sharingCatalog, failed: s.sharingCatalogFailed }, async () => {
+      if (!(await shareFiles(files, s.shareCatalogTitle(data.year)))) return null;
       setCatalog(null);
-      return `Katalog geteilt (${files.length} Drucke).`;
+      return s.catalogShared(files.length);
     });
 
   const colors = data.palette.walls[wall];
   const [fw, fh] = FORMAT_SIZE[format];
+  const toggles: Toggle[] = [
+    { key: "werkschild", label: t("studio.museumsschild"), hint: t("studio.museumsschildHint") },
+    { key: "zahlen", label: s.numbers, hint: t("studio.zahlenHint") },
+    { key: "name", label: s.name, hint: s.nameHint },
+    { key: "abstrakt", label: s.abstract, hint: s.abstractHint },
+  ];
 
   return (
-    <section aria-label="Druckstudio" className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start">
+    <section aria-label={s.studio} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start">
       <div
         className="relative flex min-h-[420px] items-center justify-center overflow-hidden rounded-[var(--radius-panel)] p-6 sm:p-10 lg:sticky lg:top-6"
         style={{ background: `radial-gradient(70% 60% at 50% 0%, ${rgba(colors.ink, 0.08)}, transparent 70%), ${data.palette.walls[wall].bg}` }}
@@ -181,7 +197,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
           <canvas
             ref={previewRef}
             role="img"
-            aria-label={`Vorschau: Bild ${exhibitNo(displayNumber(exhibit))}, ${EXHIBIT_TITLES[exhibit]}, ${FORMAT_LABEL[format]}`}
+            aria-label={s.preview(exhibitNo(displayNumber(exhibit)), EXHIBIT_TITLES[exhibit], s.formats[format])}
             className="block h-auto max-h-[72vh] w-auto max-w-full transition-[aspect-ratio] duration-500"
             style={{ aspectRatio: `${fw} / ${fh}`, boxShadow: "0 30px 90px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.3)" }}
           />
@@ -191,14 +207,14 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
         </figure>
         {previewError && (
           <p role="alert" className="error-panel absolute inset-x-4 bottom-4 text-sm">
-            Vorschau fehlgeschlagen: {previewError}
+            {s.previewFailed(previewError)}
           </p>
         )}
       </div>
 
       <div className="flex min-w-0 flex-col gap-6">
-        <Field label="Bild">
-          <div role="radiogroup" aria-label="Bild" className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
+        <Field label={s.pictureField}>
+          <div role="radiogroup" aria-label={s.pictureField} className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
             {available.map((id) => {
               const thumb = thumbs[id];
               const nn = exhibitNo(displayNumber(id));
@@ -218,7 +234,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
                     // eslint-disable-next-line @next/next/no-img-element -- generated object URL
                     <img src={thumb.url} alt="" className="h-full w-full" draggable={false} />
                   ) : thumb && "error" in thumb ? (
-                    <span className="flex h-full items-center bg-[#5a1d1d] p-1 font-mono text-[8px] text-white">Fehler</span>
+                    <span className="flex h-full items-center bg-[#5a1d1d] p-1 font-mono text-[8px] text-white">{s.error}</span>
                   ) : (
                     <span className="skeleton block h-full w-full" />
                   )}
@@ -230,17 +246,17 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
           <p className="text-sm font-semibold text-foreground">{EXHIBIT_TITLES[exhibit]}</p>
         </Field>
 
-        <Field label="Format">
+        <Field label={s.format}>
           <Segmented
-            label="Format"
-            options={FORMATS.filter((f) => !(coarse && f === "a4")).map((f) => ({ value: f, label: FORMAT_LABEL[f] }))}
+            label={s.format}
+            options={FORMATS.filter((f) => !(coarse && f === "a4")).map((f) => ({ value: f, label: s.formats[f] }))}
             value={format}
             onChange={(v) => setFormat(v as Format)}
           />
         </Field>
 
-        <Field label="Wand">
-          <div role="radiogroup" aria-label="Wand" className="flex gap-2">
+        <Field label={s.wall}>
+          <div role="radiogroup" aria-label={s.wall} className="flex gap-2">
             {WALL_IDS.map((w) => {
               const c = data.palette.walls[w];
               return (
@@ -253,16 +269,16 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
                   className={`flex flex-1 items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${wall === w ? "border-foreground text-foreground" : "border-hairline text-muted hover:text-foreground"}`}
                 >
                   <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-full border border-white/20" style={{ background: c.bg, boxShadow: `inset 0 0 0 4px ${c.bg}, inset 0 0 0 5px ${c.ink}` }} />
-                  {WALL_LABEL[w]}
+                  {s.walls[w]}
                 </button>
               );
             })}
           </div>
         </Field>
 
-        <Field label="Auf dem Druck">
+        <Field label={s.onThePrint}>
           <div className="grid grid-cols-2 gap-2">
-            {TOGGLES.map((toggle) => (
+            {toggles.map((toggle) => (
               <button
                 key={toggle.key}
                 type="button"
@@ -286,30 +302,30 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
         <div className="flex flex-col gap-2.5">
           <button type="button" disabled={busy} onClick={() => void download()} className="action-primary justify-center gap-2">
             <DownloadIcon width={16} height={16} />
-            PNG herunterladen
+            {s.downloadPng}
           </button>
           <div className="grid grid-cols-2 gap-2.5">
             {copyable && (
               <button type="button" disabled={busy} onClick={() => void copy()} className="action-secondary justify-center gap-2">
                 <ImageIcon width={15} height={15} />
-                Bild kopieren
+                {s.copyPicture}
               </button>
             )}
             {shareable && (
               <button type="button" disabled={busy} onClick={() => void share()} className="action-secondary justify-center gap-2">
                 <SendIcon width={15} height={15} />
-                Teilen
+                {s.share}
               </button>
             )}
           </div>
           {readyCatalog ? (
             <button type="button" disabled={busy} onClick={() => void shareCatalog(readyCatalog)} className="action-secondary justify-center gap-2">
               <SendIcon width={15} height={15} />
-              Katalog teilen · {readyCatalog.length} Drucke
+              {s.shareCatalog(readyCatalog.length)}
             </button>
           ) : (
             <button type="button" disabled={busy} onClick={() => void exportCatalog()} className="action-secondary justify-center">
-              Katalog exportieren · {available.length} Drucke
+              {s.exportCatalog(available.length)}
             </button>
           )}
           <p role={status?.kind === "error" ? "alert" : "status"} className={`min-h-5 text-sm [overflow-wrap:anywhere] ${status?.kind === "error" ? "text-[#ff8a80]" : "text-muted"}`}>

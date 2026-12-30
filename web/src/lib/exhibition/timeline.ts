@@ -3,6 +3,7 @@
  * quantisation, draw/dwell table and the walk sequence (the 14 shown pictures).
  */
 import type { ExhibitId, HallId, WrappedExhibition } from "./contract";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 
 // ------------------------------------------------------------------ easing --
 
@@ -72,7 +73,7 @@ export function winSettle(p: number, a: number, b: number): number {
 // -------------------------------------------------------------------- beat --
 
 export function beatMs(bpm: number): number {
-  if (!Number.isFinite(bpm) || bpm <= 0) throw new Error(`Hörjahr-Takt: ungültige BPM ${bpm}.`);
+  if (!Number.isFinite(bpm) || bpm <= 0) throw new Error(exhibitionErrorStrings.invalidBpm(bpm));
   return 60000 / bpm;
 }
 
@@ -202,7 +203,7 @@ export function isShown(id: ExhibitId): id is ShownId {
 /** 1-based position of a shown picture (fixed, independent of availability). */
 export function displayNumber(id: ExhibitId): number {
   const index = (SHOWN_ORDER as readonly ExhibitId[]).indexOf(id);
-  if (index < 0) throw new Error(`Hörjahr: ${id} wird nicht mehr ausgestellt und hat keine Bildnummer.`);
+  if (index < 0) throw new Error(exhibitionErrorStrings.noLongerShown(id));
   return index + 1;
 }
 
@@ -218,13 +219,13 @@ export type StageItem = { kind: "exhibit"; id: ShownId; number: number; step: nu
 /** Number of steps of an exhibit in the walk (Die Fünf: guess board + countdown #n…#2, or #n…#1 without the guess). */
 export function stepsOf(data: WrappedExhibition, id: ExhibitId): number {
   if (id !== "die_fuenf") return 1;
-  if (!data.die_fuenf) throw new Error("Hörjahr: Die Fünf ist verfügbar, aber ohne Daten.");
+  if (!data.die_fuenf) throw new Error("Exhibition: die_fuenf is available but has no data.");
   return data.die_fuenf.entries.length; // the guess board + (n − 1) countdown steps (or #n…#1 without the Ohrwurm)
 }
 
 function stateOf(data: WrappedExhibition, id: ExhibitId) {
   const state = data.exhibits.find((s) => s.id === id);
-  if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Ausstellung.`);
+  if (!state) throw new Error(`Exhibition: exhibit ${id} is missing.`);
   return state;
 }
 
@@ -262,6 +263,6 @@ export function missingExhibits(data: WrappedExhibition): ShownId[] {
 /** Index of the first walk item of an exhibit (for „Hier einsteigen“). */
 export function sequenceIndexOf(sequence: StageItem[], id: ExhibitId): number {
   const index = sequence.findIndex((item) => item.id === id);
-  if (index < 0) throw new Error(`Hörjahr: Exponat ${id} ist nicht im Rundgang (nicht verfügbar).`);
+  if (index < 0) throw new Error(exhibitionErrorStrings.notInTour(id));
   return index;
 }

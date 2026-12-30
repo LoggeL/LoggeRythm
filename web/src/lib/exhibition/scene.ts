@@ -1,5 +1,6 @@
 /** Shared painter context: payload, images, fonts, options and wall colours. */
 import type { ExhibitId, WallId, WrappedExhibition, ExWallColors } from "./contract";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 import type { Frame } from "./grid";
 import type { Rect } from "./geometry";
 import { rgba } from "./color";
@@ -90,7 +91,7 @@ export function wallPalette(data: WrappedExhibition, wall: WallId): WallPalette 
   const walls = data.palette.walls[wall];
   const pigments = data.palette.pigments;
   const check = (i: number) => {
-    if (!Number.isInteger(i) || i < 0 || i > 5) throw new Error(`Hörjahr: Pigment-Index ${i} ungültig.`);
+    if (!Number.isInteger(i) || i < 0 || i > 5) throw new Error(`Exhibition: invalid pigment index ${i}.`);
   };
   return {
     ...walls,
@@ -145,7 +146,7 @@ export function readFontFamilies(root: Element = document.documentElement): Font
   const style = getComputedStyle(root);
   const read = (name: string) => {
     const value = style.getPropertyValue(name).trim();
-    if (!value) throw new Error(`Hörjahr: Schrift-Variable ${name} ist nicht gesetzt (layout.tsx).`);
+    if (!value) throw new Error(`Exhibition: font variable ${name} is not set (layout.tsx).`);
     return value;
   };
   return {
@@ -177,10 +178,11 @@ export async function loadExhibitionFonts(
   ];
   await Promise.all(specs.map(async (spec) => {
     try {
+      // i18n-ignore: sample text that makes the browser load the letters, never shown
       const faces = await fonts.load(spec, "Hörjahr 0123456789");
       if (!faces.length) throw new Error(`No matching face for ${spec}`);
     } catch (cause) {
-      throw new Error("Eine Schrift für dein Hörjahr konnte nicht geladen werden.", { cause });
+      throw new Error(exhibitionErrorStrings.fontFailed, { cause });
     }
   }));
   await fonts.ready;

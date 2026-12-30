@@ -5,8 +5,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, socialActivityEventsUrl } from "@/lib/api";
 import { useMe } from "@/hooks/useAuth";
 import type { SocialActivityResponse } from "@/types";
+import { socialStrings } from "@/components/social/socialStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 export const SOCIAL_ACTIVITY_QUERY_KEY = ["social-activity"] as const;
+
+/** Why live updates stopped; `cause` is set for an event the app cannot read. */
+type StreamFailure = { cause: string | null };
 
 /**
  * Live "Friends Listening Now" feed: fetches initial snapshot via
@@ -14,10 +19,11 @@ export const SOCIAL_ACTIVITY_QUERY_KEY = ["social-activity"] as const;
  * SSE for real-time track & Jam updates.
  */
 export function useSocialActivity(enabled = true) {
+  const s = useStrings(socialStrings).friends;
   const { data: me } = useMe();
   const qc = useQueryClient();
   const active = Boolean(enabled && me?.is_approved);
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamFailure, setStreamFailure] = useState<StreamFailure | null>(null);
 
   const query = useQuery<SocialActivityResponse>({
     queryKey: SOCIAL_ACTIVITY_QUERY_KEY,
@@ -38,22 +44,20 @@ export function useSocialActivity(enabled = true) {
           Array.isArray(parsed) ||
           !Array.isArray((parsed as { items?: unknown }).items)
         ) {
-          throw new Error("Feld \"items\" fehlt oder ist kein Array.");
+          throw new Error(socialStrings.friends.itemsMissing);
         }
         qc.setQueryData<SocialActivityResponse>(
           SOCIAL_ACTIVITY_QUERY_KEY,
           parsed as SocialActivityResponse,
         );
-        setStreamError(null);
+        setStreamFailure(null);
       } catch (cause) {
-        setStreamError(
-          `Ungültiges Aktivitäts-Event: ${cause instanceof Error ? cause.message : String(cause)}`,
-        );
+        setStreamFailure({ cause: cause instanceof Error ? cause.message : String(cause) });
       }
     };
     es.onerror = () => {
       if (es.readyState === EventSource.CLOSED) {
-        setStreamError("Live-Verbindung für Freunde-Aktivität wurde geschlossen.");
+        setStreamFailure({ cause: null });
       }
     };
     return () => {
@@ -66,7 +70,7 @@ export function useSocialActivity(enabled = true) {
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,
-    streamError,
+    streamError: streamFailure && (streamFailure.cause === null ? s.disconnected : s.invalidEvent(streamFailure.cause)),
     refetch: query.refetch,
   };
 }

@@ -12,7 +12,10 @@ import TrackTitle from "@/components/TrackTitle";
 import Cover from "@/components/ui/Cover";
 import { ChevronDownIcon, CloseIcon, MoreIcon, PlayIcon, RadioIcon, SparklesIcon } from "@/components/icons";
 import type { DropEdge, QueueRowDragProps } from "@/components/queue/useQueueReorder";
+import { queueStrings } from "@/components/queue/queueStrings";
+import { useStrings } from "@/hooks/useStrings";
 import PosterType from "./PosterType";
+import { programmeStrings } from "./programmeStrings";
 import styles from "./fullscreen.module.css";
 
 /** Reordering and removal of a queued act; similar tracks have neither. */
@@ -64,7 +67,7 @@ export function Silence({ headline, children }: { headline: string; children?: R
   );
 }
 
-function queueItemProps(track: Track, queued: QueuedAct | undefined) {
+function queueItemProps(track: Track, queued: QueuedAct | undefined, s: typeof queueStrings) {
   if (!queued) return {};
   return {
     ...queued.dragProps,
@@ -72,29 +75,30 @@ function queueItemProps(track: Track, queued: QueuedAct | undefined) {
     "data-queue-index": queued.index,
     "data-dragging": queued.dragging ? "true" : undefined,
     "data-drop": queued.dropEdge ?? undefined,
-    "aria-label": `${track.title}, ${track.artist}${track.recommended_for ? ", Smart-Shuffle-Empfehlung" : track.auto_radio_for ? ", Auto-Radio-Vorschlag" : ""}. Mit Alt und Pfeiltasten verschieben.`,
+    "aria-label": s.row(track.title, track.artist, track.recommended_for ? "recommendation" : track.auto_radio_for ? "autoRadio" : null),
   };
 }
 
 /** Remove, and move buttons for devices without drag and drop. */
 function QueueButtons({ track, queued }: { track: Track; queued: QueuedAct }) {
+  const s = useStrings(queueStrings);
   const [moving, setMoving] = useState(false);
   return (
     <>
       {moving && (
         <>
-          <button type="button" onClick={() => queued.onMove(-1)} disabled={!queued.canMoveUp} aria-label={`${track.title} nach oben verschieben`} className="action-icon h-10 w-9">
+          <button type="button" onClick={() => queued.onMove(-1)} disabled={!queued.canMoveUp} aria-label={s.moveUp(track.title)} className="action-icon h-10 w-9">
             <ChevronDownIcon className="rotate-180" width={18} height={18} />
           </button>
-          <button type="button" onClick={() => queued.onMove(1)} disabled={!queued.canMoveDown} aria-label={`${track.title} nach unten verschieben`} className="action-icon h-10 w-9">
+          <button type="button" onClick={() => queued.onMove(1)} disabled={!queued.canMoveDown} aria-label={s.moveDown(track.title)} className="action-icon h-10 w-9">
             <ChevronDownIcon width={18} height={18} />
           </button>
         </>
       )}
-      <button type="button" onClick={queued.onRemove} aria-label={`${track.title} aus Warteschlange entfernen`} title="Entfernen" className="action-icon h-10 w-9">
+      <button type="button" onClick={queued.onRemove} aria-label={s.removeTrack(track.title)} title={s.remove} className="action-icon h-10 w-9">
         <CloseIcon width={16} height={16} />
       </button>
-      <button type="button" onClick={() => setMoving((open) => !open)} aria-label={`Verschieben: ${track.title}`} aria-expanded={moving} className="action-icon h-10 w-8">
+      <button type="button" onClick={() => setMoving((open) => !open)} aria-label={s.moveTrack(track.title)} aria-expanded={moving} className="action-icon h-10 w-8">
         <MoreIcon width={18} height={18} />
       </button>
     </>
@@ -102,18 +106,20 @@ function QueueButtons({ track, queued }: { track: Track; queued: QueuedAct }) {
 }
 
 function Byline({ track, onNavigate, offlineOnly }: Pick<ActProps, "track" | "onNavigate" | "offlineOnly">) {
+  const s = useStrings(queueStrings);
+  const { autoRadioSuggestion } = useStrings(programmeStrings);
   return (
     <>
       {track.recommended_for && (
-        <span title={`Smart-Shuffle-Empfehlung für „${track.recommended_for}“`} className={styles.pick}>
+        <span title={s.recommendationFor(track.recommended_for)} className={styles.pick}>
           <SparklesIcon aria-hidden="true" width={11} height={11} />
-          Empfehlung
+          {s.recommendation}
         </span>
       )}
       {!track.recommended_for && track.auto_radio_for && (
-        <span title={`Auto-Radio-Vorschlag · ähnlich zu „${track.auto_radio_for}“`} className={styles.pick}>
+        <span title={autoRadioSuggestion(track.auto_radio_for)} className={styles.pick}>
           <RadioIcon aria-hidden="true" width={11} height={11} />
-          Auto-Radio
+          {s.autoRadio}
         </span>
       )}
       {!offlineOnly && <CacheMarker trackId={track.id} />}
@@ -125,11 +131,12 @@ function Byline({ track, onNavigate, offlineOnly }: Pick<ActProps, "track" | "on
 
 /** The track billed next: its sleeve, and its title set as poster type. */
 export function Headliner({ track, onPlay, onNavigate, queued, children, offlineOnly }: ActProps) {
+  const s = useStrings(queueStrings);
   return (
     <ul className={styles.headlinerSlot}>
-      <li {...queueItemProps(track, queued)} className={styles.headliner}>
-        <TrackContext disabled={offlineOnly} track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
-          <button type="button" onClick={onPlay} aria-label={`${track.title} abspielen`} className={styles.headlinerSleeve}>
+      <li {...queueItemProps(track, queued, s)} className={styles.headliner}>
+        <TrackContext disabled={offlineOnly} track={track} onRemove={queued?.onRemove} removeLabel={queued ? s.removeFromQueue : undefined} className="contents">
+          <button type="button" onClick={onPlay} aria-label={s.playTrack(track.title)} className={styles.headlinerSleeve}>
             <Cover src={offlineOnly ? track.cover : hiResCover(track.cover)} className="h-full w-full" eager />
             <span aria-hidden="true">
               <PlayIcon width={34} height={34} />
@@ -156,11 +163,12 @@ export function Headliner({ track, onPlay, onNavigate, queued, children, offline
 
 /** One line of the bill. */
 export function Act({ number, track, onPlay, onNavigate, queued, children, offlineOnly }: ActProps & { number?: number }) {
+  const s = useStrings(queueStrings);
   return (
-    <li {...queueItemProps(track, queued)} className={styles.act}>
-      <TrackContext disabled={offlineOnly} track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
+    <li {...queueItemProps(track, queued, s)} className={styles.act}>
+      <TrackContext disabled={offlineOnly} track={track} onRemove={queued?.onRemove} removeLabel={queued ? s.removeFromQueue : undefined} className="contents">
         <span aria-hidden="true" className={styles.actNumber}>{number === undefined ? "" : String(number).padStart(2, "0")}</span>
-        <button type="button" onClick={onPlay} aria-label={`${track.title} abspielen`} className={styles.actCover}>
+        <button type="button" onClick={onPlay} aria-label={s.playTrack(track.title)} className={styles.actCover}>
           <Cover src={track.cover} className="h-full w-full" />
           <span aria-hidden="true">
             <PlayIcon width={18} height={18} />

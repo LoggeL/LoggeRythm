@@ -23,6 +23,7 @@ const displayFace = Bricolage_Grotesque({
 });
 
 export const metadata: Metadata = {
+  // i18n-ignore: page metadata is the same for every visitor
   description: "LoggeRythm – dein privater Musikstream.",
   appleWebApp: {
     capable: true,

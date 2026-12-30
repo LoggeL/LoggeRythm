@@ -4,6 +4,8 @@ import { useRef, type CSSProperties, type ReactNode } from "react";
 import { useCoverColors } from "@/hooks/useCoverColors";
 import { useFitWords } from "@/hooks/useFitWords";
 import Cover from "@/components/ui/Cover";
+import { artistStrings } from "@/components/artistStrings";
+import { useStrings } from "@/hooks/useStrings";
 import { HeroMorph, useHeroRise, useMorphSeed } from "@/components/motion/Morph";
 import collection from "@/app/playlist/_components/collection.module.css";
 import styles from "./artist.module.css";
@@ -57,12 +59,13 @@ export function ArtistNamePlaceholder() {
   );
 }
 
-/** Eyebrow slot of the loading header: "Künstler" when opened from a card (it travels over from the card's subtitle), else a placeholder bar. */
+/** Eyebrow slot of the loading header: "Artist" when opened from a card (it travels over from the card's subtitle), else a placeholder bar. */
 export function ArtistEyebrowPlaceholder() {
+  const s = useStrings(artistStrings);
   const seed = useMorphSeed();
   return seed ? (
     <HeroMorph part="meta">
-      <p className="page-eyebrow">Künstler</p>
+      <p className="page-eyebrow">{s.artist}</p>
     </HeroMorph>
   ) : (
     <div className="skeleton mb-3 h-4 w-20 rounded" />
@@ -80,6 +83,7 @@ export interface ArtistFigure {
  * portrait tints the wash behind it, like the collection pages.
  */
 export default function ArtistHero({ name, picture, figures, actions }: { name: string; picture: string; figures: ArtistFigure[]; actions: ReactNode }) {
+  const s = useStrings(artistStrings);
   const palette = useCoverColors(picture);
   const tint = palette ? ({ "--hero-tint": palette.rgb.join(" ") } as CSSProperties) : undefined;
   const rise = useHeroRise();
@@ -91,12 +95,12 @@ export default function ArtistHero({ name, picture, figures, actions }: { name: 
         {/* Portrait, name and eyebrow continue from the card this page was opened from; the rest rises in around them. */}
         <HeroMorph part="art">
           <div className={styles.portrait}>
-            <Cover src={picture} alt={`Porträt von ${name}`} eager />
+            <Cover src={picture} alt={s.portrait(name)} eager />
           </div>
         </HeroMorph>
         <div className={styles.info}>
           <HeroMorph part="meta">
-            <p className="page-eyebrow">Künstler</p>
+            <p className="page-eyebrow">{s.artist}</p>
           </HeroMorph>
           <HeroMorph part="title">
             <ArtistName name={name} />

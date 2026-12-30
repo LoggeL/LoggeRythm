@@ -3,32 +3,30 @@
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { useLocale, useStrings } from "@/hooks/useStrings";
 import { api } from "@/lib/api";
 import { RefreshIcon, SearchIcon } from "@/components/icons";
 import {
   decodeAdminUsageOverview,
   filterAndSortUsers,
   parseUsageRange,
-  USAGE_RANGE_LABELS,
   USAGE_RANGES,
-  USAGE_SORT_LABELS,
   userDisplayName,
   type UsageSortDirection,
   type UsageSortKey,
 } from "@/lib/adminUsage";
+import { adminUsageStrings } from "@/lib/adminUsageStrings";
+import { formatDate, formatNumber } from "@/lib/i18n";
 import { userMessage } from "@/lib/userMessage";
 import type { AdminUsageOverviewResponse, AdminUsageRange } from "@/types";
+import { usageStrings } from "./usageStrings";
 import UsageOverviewKpis from "./UsageOverviewKpis";
 import UserUsageTable from "./UserUsageTable";
 import UserUsageDrawer from "./UserUsageDrawer";
 
-const timeFormatter = new Intl.DateTimeFormat("de-DE", {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
-
-const countFormatter = new Intl.NumberFormat("de-DE");
+function clockTime(value: string | number): string {
+  return formatDate(value, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
 
 const SORT_OPTIONS: readonly UsageSortKey[] = [
   "plays",
@@ -40,8 +38,9 @@ const SORT_OPTIONS: readonly UsageSortKey[] = [
 ];
 
 function UsageSkeleton() {
+  const s = useStrings(usageStrings);
   return (
-    <div role="status" aria-label="Nutzungsdaten werden geladen" className="flex flex-col gap-5">
+    <div role="status" aria-label={s.loading} className="flex flex-col gap-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {Array.from({ length: 5 }, (_, index) => (
           <span key={index} className="skeleton block h-28 rounded-[var(--radius-panel)]" />
@@ -55,6 +54,9 @@ function UsageSkeleton() {
 
 /** "Nutzung" admin section: KPIs, Audio-Cache distribution, per-user table & drill-down drawer. */
 export default function UsageSection() {
+  const s = useStrings(usageStrings);
+  const labels = useStrings(adminUsageStrings);
+  const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
   const range = parseUsageRange(searchParams.get("range"));
@@ -72,7 +74,9 @@ export default function UsageSection() {
   const data = usageQuery.data;
   const visibleUsers = useMemo(
     () => (data ? filterAndSortUsers(data.users, searchQuery, sortKey, sortDir) : []),
-    [data, searchQuery, sortKey, sortDir],
+    // Equal values are ordered by name, so the order depends on the language.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, searchQuery, sortKey, sortDir, locale],
   );
 
   function updateParams(mutator: (params: URLSearchParams) => void) {
@@ -107,9 +111,9 @@ export default function UsageSection() {
 
   const updatedAt =
     data && usageQuery.dataUpdatedAt > 0
-      ? timeFormatter.format(new Date(usageQuery.dataUpdatedAt))
+      ? clockTime(usageQuery.dataUpdatedAt)
       : data
-        ? timeFormatter.format(new Date(data.generated_at))
+        ? clockTime(data.generated_at)
         : null;
 
   const selectedSummary = selectedUserId
@@ -121,20 +125,20 @@ export default function UsageSection() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="font-display text-2xl font-extrabold tracking-[-0.03em]">
-            Nutzungsübersicht
+            {s.title}
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Wiedergaben, Hörzeit, angeforderte Titel und Audio-Cache-Speicher pro Benutzer.
+            {s.description}
           </p>
         </div>
 
         <div className="flex items-center gap-4 max-sm:w-full max-sm:justify-between">
           <p aria-live="polite" className="min-w-0 sm:text-right">
             <span className="label-mono block">
-              {usageQuery.isFetching ? "Status" : "Zuletzt aktualisiert"}
+              {usageQuery.isFetching ? s.status : s.lastUpdated}
             </span>
             <strong className="mt-0.5 block font-mono text-xs font-medium tabular-nums text-foreground">
-              {usageQuery.isFetching ? "Wird aktualisiert…" : (updatedAt ?? "Noch keine Daten")}
+              {usageQuery.isFetching ? s.refreshing : (updatedAt ?? s.noDataYet)}
             </strong>
           </p>
           <button
@@ -148,17 +152,17 @@ export default function UsageSection() {
               height={15}
               className={usageQuery.isFetching ? "animate-spin motion-reduce:animate-none" : ""}
             />
-            Aktualisieren
+            {s.refresh}
           </button>
         </div>
       </header>
 
       {/* Controls: timeframe switcher, user search, sort */}
       <section
-        aria-label="Filter und Sortierung"
+        aria-label={s.filters}
         className="flex flex-wrap items-center justify-between gap-3 border-y border-hairline py-3.5"
       >
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Zeitraum">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={s.period}>
           {USAGE_RANGES.map((item) => (
             <button
               key={item}
@@ -167,7 +171,7 @@ export default function UsageSection() {
               onClick={() => selectRange(item)}
               className="filter-chip max-sm:min-h-11"
             >
-              {USAGE_RANGE_LABELS[item]}
+              {labels.ranges[item]}
             </button>
           ))}
         </div>
@@ -184,23 +188,23 @@ export default function UsageSection() {
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Name oder E-Mail suchen…"
-              aria-label="Benutzer nach Name oder E-Mail filtern"
+              placeholder={s.searchPlaceholder}
+              aria-label={s.searchLabel}
               className="field-input min-h-10 py-1.5 pl-9 pr-3 text-sm"
             />
           </div>
 
           <label className="flex items-center gap-2">
-            <span className="sr-only">Sortieren nach</span>
+            <span className="sr-only">{s.sortBy}</span>
             <select
               value={sortKey}
               onChange={(event) => setSortKey(event.target.value as UsageSortKey)}
-              aria-label="Sortieren nach"
+              aria-label={s.sortBy}
               className="field-input min-h-10 w-auto py-1.5 pl-3 pr-8 text-sm"
             >
               {SORT_OPTIONS.map((option) => (
                 <option key={option} value={option} className="bg-panel text-foreground">
-                  {USAGE_SORT_LABELS[option]}
+                  {labels.sorts[option]}
                 </option>
               ))}
             </select>
@@ -209,16 +213,12 @@ export default function UsageSection() {
           <button
             type="button"
             onClick={() => setSortDir((current) => (current === "desc" ? "asc" : "desc"))}
-            aria-label={
-              sortDir === "desc"
-                ? "Absteigend sortiert, aufsteigend sortieren"
-                : "Aufsteigend sortiert, absteigend sortieren"
-            }
-            title={sortDir === "desc" ? "Absteigend" : "Aufsteigend"}
+            aria-label={sortDir === "desc" ? s.sortAscending : s.sortDescending}
+            title={sortDir === "desc" ? s.descending : s.ascending}
             className="action-secondary min-h-10 px-3 font-mono text-xs"
           >
             <span aria-hidden>{sortDir === "desc" ? "↓" : "↑"}</span>
-            {sortDir === "desc" ? "Absteigend" : "Aufsteigend"}
+            {sortDir === "desc" ? s.descending : s.ascending}
           </button>
         </div>
       </section>
@@ -230,12 +230,10 @@ export default function UsageSection() {
           <div className="min-w-0">
             <p className="flex items-center gap-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-danger">
               <span aria-hidden="true" className="inline-block h-2 w-2 rotate-45 rounded-[1px] bg-danger" />
-              {data ? "Daten veraltet" : "Keine Daten"}
+              {data ? s.stale : s.noData}
             </p>
             <strong className="mt-2 block text-base font-semibold text-foreground">
-              {data
-                ? "Die Nutzungsdaten konnten nicht aktualisiert werden."
-                : "Die Nutzungsdaten konnten nicht geladen werden."}
+              {data ? s.refreshFailed : s.loadFailed}
             </strong>
             <p className="mt-1 [overflow-wrap:anywhere]">{userMessage(usageQuery.error)}</p>
           </div>
@@ -245,7 +243,7 @@ export default function UsageSection() {
             disabled={usageQuery.isFetching}
             className="action-secondary"
           >
-            {usageQuery.isFetching ? "Wird geladen…" : "Erneut versuchen"}
+            {usageQuery.isFetching ? s.retrying : s.retry}
           </button>
         </div>
       )}
@@ -260,13 +258,12 @@ export default function UsageSection() {
 
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-xl font-extrabold tracking-[-0.03em]">
-              Benutzer ({countFormatter.format(visibleUsers.length)}
-              {visibleUsers.length !== data.users.length
-                ? ` von ${countFormatter.format(data.users.length)}`
-                : ""}
-              )
+              {s.usersHeading(
+                formatNumber(visibleUsers.length),
+                visibleUsers.length !== data.users.length ? formatNumber(data.users.length) : null,
+              )}
             </h3>
-            <p className="label-mono">Klicke auf einen Benutzer für Details</p>
+            <p className="label-mono">{s.openHint}</p>
           </div>
 
           <UserUsageTable

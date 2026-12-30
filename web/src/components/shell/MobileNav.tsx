@@ -4,12 +4,15 @@ import Link from "next/link";
 import { NAV_LATERAL } from "@/lib/morph";
 import { usePathname } from "next/navigation";
 import { NAV_ITEMS, isNavItemActive } from "@/components/shell/navigation";
+import { shellStrings } from "@/components/shell/shellStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 /** Bottom tab bar for touch layouts. */
 export default function MobileNav() {
+  const s = useStrings(shellStrings);
   const pathname = usePathname();
   return (
-    <nav aria-label="Hauptnavigation" className="z-40 flex shrink-0 justify-around border-t border-hairline bg-backdrop px-1 pt-1 pb-[calc(.25rem+env(safe-area-inset-bottom))] lg:hidden">
+    <nav aria-label={s.mainNavigation} className="z-40 flex shrink-0 justify-around border-t border-hairline bg-backdrop px-1 pt-1 pb-[calc(.25rem+env(safe-area-inset-bottom))] lg:hidden">
       {NAV_ITEMS.map((item) => {
         const active = isNavItemActive(item, pathname);
         const Icon = item.icon;
@@ -25,7 +28,7 @@ export default function MobileNav() {
             <span className={`grid h-7 place-items-center ${active ? "text-accent" : ""}`}>
               <Icon width={22} height={22} />
             </span>
-            {item.label}
+            {s.nav[item.name]}
           </Link>
         );
       })}

@@ -35,7 +35,10 @@ import {
   SpinnerIcon,
   TrashIcon,
 } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
+import { serverText } from "@/lib/serverStrings";
 import { userMessage } from "@/lib/userMessage";
+import { queueManagerStrings } from "./queueManagerStrings";
 import styles from "./karaoke.module.css";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -74,8 +77,8 @@ interface ArtistTopState {
 
 function formatShortEta(etaSec: number | null): string | null {
   if (etaSec === null || !Number.isFinite(etaSec) || etaSec < 0) return null;
-  if (etaSec < 1) return "gleich fertig";
-  return `ca. ${formatTime(Math.ceil(etaSec))}`;
+  if (etaSec < 1) return queueManagerStrings.status.almostDone;
+  return queueManagerStrings.status.eta(formatTime(Math.ceil(etaSec)));
 }
 
 function errorMessage(cause: unknown, fallback: string): string {
@@ -97,6 +100,7 @@ export default function KaraokeQueueManager({
   embedded = false,
   active = true,
 }: KaraokeQueueManagerProps) {
+  const s = useStrings(queueManagerStrings);
   const items = useKaraokeQueueStore((s) => s.items);
   const statuses = useKaraokeQueueStore((s) => s.statuses);
   const readyIds = useKaraokeQueueStore((s) => s.readyIds);
@@ -165,10 +169,10 @@ export default function KaraokeQueueManager({
             : [];
         const errors: string[] = [];
         if (tracksRes.status === "rejected") {
-          errors.push(errorMessage(tracksRes.reason, "Titel-Suche fehlgeschlagen."));
+          errors.push(errorMessage(tracksRes.reason, queueManagerStrings.search.tracksFailed));
         }
         if (artistsRes.status === "rejected") {
-          errors.push(errorMessage(artistsRes.reason, "Interpreten-Suche fehlgeschlagen."));
+          errors.push(errorMessage(artistsRes.reason, queueManagerStrings.search.artistsFailed));
         }
         setSearchState({
           query: trimmed,
@@ -205,7 +209,7 @@ export default function KaraokeQueueManager({
         setArtistTopState({
           artistId: selectedArtistId,
           tracks: [],
-          error: errorMessage(cause, "Top-Songs des Interpreten konnten nicht geladen werden."),
+          error: errorMessage(cause, queueManagerStrings.search.artistTopFailed),
         });
       });
 
@@ -269,7 +273,7 @@ export default function KaraokeQueueManager({
     if (!force && Boolean(readyIds[id])) {
       const added = enqueueReadyTracks([track]);
       if (added > 0) {
-        toast.success(`„${track.title}“ ist bereit und in der Karaoke-Warteschlange.`);
+        toast.success(s.enqueuedReady(track.title));
       }
       return;
     }
@@ -278,9 +282,9 @@ export default function KaraokeQueueManager({
     try {
       const status = await enqueue(track, { force });
       if (status.status === "ready") {
-        toast.success(`„${track.title}“ ist bereit und in der Karaoke-Warteschlange.`);
+        toast.success(s.enqueuedReady(track.title));
       } else {
-        toast.info(`„${track.title}“ wird für Karaoke vorbereitet…`);
+        toast.info(s.preparing(track.title));
       }
     } catch {
       // `enqueue` already surfaced the exact error via `toast.error` & `streamError`.
@@ -347,9 +351,9 @@ export default function KaraokeQueueManager({
             {isReady && (
               <span
                 className="shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-accent"
-                title="Bereits für Karaoke vorbereitet"
+                title={s.pick.readyTitle}
               >
-                Bereit
+                {s.pick.ready}
               </span>
             )}
           </div>
@@ -365,16 +369,16 @@ export default function KaraokeQueueManager({
               type="button"
               onClick={() => onSelectTrack(result)}
               className={styles.singNowBtnReady}
-              title={`„${result.title}“ direkt im Karaoke singen`}
+              title={s.pick.singTitle(result.title)}
             >
               <MicrophoneIcon width={12} height={12} />
-              Singen
+              {s.pick.sing}
             </button>
           )}
           {alreadyQueued ? (
             <span className={`${styles.queuePill} ${styles.queuePillReady}`}>
               <CheckIcon width={11} height={11} />
-              Eingereiht
+              {s.pick.queued}
             </span>
           ) : (
             <button
@@ -384,8 +388,8 @@ export default function KaraokeQueueManager({
               className={styles.enqueueBtn}
               title={
                 isReady
-                  ? `„${result.title}“ zur Karaoke-Warteschlange hinzufügen`
-                  : `„${result.title}“ für Karaoke vorbereiten & einreihen`
+                  ? s.pick.enqueueReadyTitle(result.title)
+                  : s.pick.enqueueTitle(result.title)
               }
             >
               {busy ? (
@@ -393,7 +397,7 @@ export default function KaraokeQueueManager({
               ) : (
                 <PlusIcon width={12} height={12} />
               )}
-              Einreihen
+              {s.pick.enqueue}
             </button>
           )}
         </div>
@@ -412,7 +416,7 @@ export default function KaraokeQueueManager({
       return (
         <span className={`${styles.queuePill} ${styles.queuePillReady}`}>
           <CheckIcon width={11} height={11} />
-          Bereit
+          {s.status.ready}
         </span>
       );
     }
@@ -425,7 +429,7 @@ export default function KaraokeQueueManager({
           <div className={styles.queueProgressMeta}>
             <span className={`${styles.queuePill} ${styles.queuePillPreparing}`}>
               <SpinnerIcon width={11} height={11} className="animate-spin" />
-              Bereitet vor · {pct} %
+              {s.status.preparing(pct)}
             </span>
             {eta && <span className="font-mono text-[11px] text-muted">{eta}</span>}
           </div>
@@ -454,20 +458,21 @@ export default function KaraokeQueueManager({
         })();
       return (
         <span className={`${styles.queuePill} ${styles.queuePillQueued}`}>
-          Wartet (#{serverPos})
+          {s.status.waiting(serverPos)}
         </span>
       );
     }
 
     if (status?.status === "failed") {
+      const cause = status.error ? serverText(status.error) : null;
       return (
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span
               className={`${styles.queuePill} ${styles.queuePillFailed}`}
-              title={status.error || "Vorbereitung fehlgeschlagen"}
+              title={cause || s.status.failedTitle}
             >
-              Fehler
+              {s.status.failed}
             </span>
             <button
               type="button"
@@ -476,12 +481,12 @@ export default function KaraokeQueueManager({
               className={styles.queueInlineRetry}
             >
               <RefreshIcon width={11} height={11} />
-              Erneut versuchen
+              {s.retry}
             </button>
           </div>
-          {status.error && (
+          {cause && (
             <p className="text-[11px] leading-snug text-danger/90 [overflow-wrap:anywhere]">
-              {status.error}
+              {cause}
             </p>
           )}
         </div>
@@ -490,7 +495,7 @@ export default function KaraokeQueueManager({
 
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className={styles.queuePill}>Nicht gestartet</span>
+        <span className={styles.queuePill}>{s.status.notStarted}</span>
         <button
           type="button"
           disabled={enqueuingId === id}
@@ -498,7 +503,7 @@ export default function KaraokeQueueManager({
           className={styles.queueInlineRetry}
         >
           <PlayIcon width={10} height={10} />
-          Vorbereiten
+          {s.status.prepare}
         </button>
       </div>
     );
@@ -510,7 +515,7 @@ export default function KaraokeQueueManager({
         <div className="flex min-w-0 items-center gap-2">
           <QueueIcon width={17} height={17} className="shrink-0 text-accent" />
           <h2 className="font-display truncate text-base font-bold">
-            {embedded ? "Songs & Warteschlange" : "Karaoke-Warteschlange"}
+            {embedded ? s.titleWithSongs : s.title}
           </h2>
           <span className={styles.queueCountPill}>
             {items.length}/{KARAOKE_QUEUE_MAX_ITEMS}
@@ -523,21 +528,21 @@ export default function KaraokeQueueManager({
               disabled={clearing}
               onClick={() => void handleClearQueue()}
               className={styles.drawerGhostBtn}
-              title="Alle Songs aus der Karaoke-Warteschlange entfernen und ausstehende Jobs abbrechen"
+              title={s.clearTitle}
             >
               {clearing ? (
                 <SpinnerIcon width={13} height={13} className="animate-spin" />
               ) : (
                 <TrashIcon width={13} height={13} />
               )}
-              Leeren
+              {s.clear}
             </button>
           )}
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="Karaoke-Warteschlange schließen"
+              aria-label={s.close}
               className={styles.drawerIconBtn}
             >
               <CloseIcon width={16} height={16} />
@@ -558,7 +563,7 @@ export default function KaraokeQueueManager({
             onClick={() => void handleReconnect()}
             className="shrink-0 rounded-md border border-danger/40 px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-danger/20"
           >
-            {reconnecting ? "Verbindet…" : "Erneut laden"}
+            {reconnecting ? s.reconnecting : s.reload}
           </button>
         </div>
       )}
@@ -568,7 +573,7 @@ export default function KaraokeQueueManager({
         {showSourceTabs && (
           <div
             role="tablist"
-            aria-label="Song-Quelle für die Karaoke-Warteschlange"
+            aria-label={s.source}
             className={styles.composerTabs}
           >
             <button
@@ -579,7 +584,7 @@ export default function KaraokeQueueManager({
               className={styles.composerTab}
             >
               <SearchIcon width={13} height={13} aria-hidden="true" />
-              Suche
+              {s.tabs.search}
             </button>
             <button
               type="button"
@@ -589,7 +594,7 @@ export default function KaraokeQueueManager({
               className={styles.composerTab}
             >
               <HeartIcon width={13} height={13} aria-hidden="true" />
-              Lieblingssongs
+              {s.tabs.liked}
             </button>
             <button
               type="button"
@@ -599,7 +604,7 @@ export default function KaraokeQueueManager({
               className={styles.composerTab}
             >
               <LibraryIcon width={13} height={13} aria-hidden="true" />
-              Playlists
+              {s.tabs.playlists}
             </button>
           </div>
         )}
@@ -617,8 +622,8 @@ export default function KaraokeQueueManager({
                   setQuery(event.target.value);
                   if (selectedArtist !== null) setSelectedArtist(null);
                 }}
-                placeholder="Song oder Interpret suchen & einreihen…"
-                aria-label="Song oder Interpret für Karaoke suchen und einreihen"
+                placeholder={s.search.placeholder}
+                aria-label={s.search.label}
                 className={styles.drawerSearchInput}
               />
               {query && (
@@ -629,7 +634,7 @@ export default function KaraokeQueueManager({
                     setSelectedArtist(null);
                     searchInputRef.current?.focus();
                   }}
-                  aria-label="Suche leeren"
+                  aria-label={s.clearSearch}
                   className="text-muted hover:text-foreground"
                 >
                   <CloseIcon width={14} height={14} />
@@ -648,7 +653,7 @@ export default function KaraokeQueueManager({
                         className={styles.artistBackBtn}
                       >
                         <ChevronLeftIcon width={13} height={13} />
-                        Alle Ergebnisse
+                        {s.search.allResults}
                       </button>
                       <div className="flex min-w-0 items-center gap-1.5">
                         <Avatar
@@ -665,7 +670,7 @@ export default function KaraokeQueueManager({
                     {isLoadingArtistTop && (
                       <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
                         <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                        Top-Songs von {selectedArtist.name} werden geladen…
+                        {s.search.artistTopLoading(selectedArtist.name)}
                       </div>
                     )}
                     {artistTopError && (
@@ -675,7 +680,7 @@ export default function KaraokeQueueManager({
                     )}
                     {!isLoadingArtistTop && !artistTopError && artistTopTracks.length === 0 && (
                       <p className="px-2.5 py-2 text-xs text-muted">
-                        Keine Top-Songs für {selectedArtist.name} gefunden.
+                        {s.search.artistTopEmpty(selectedArtist.name)}
                       </p>
                     )}
                     {!isLoadingArtistTop && !artistTopError && artistTopTracks.length > 0 && (
@@ -689,7 +694,7 @@ export default function KaraokeQueueManager({
                     {isSearching && (
                       <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
                         <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                        Suche nach „{trimmed}“…
+                        {s.search.searching(trimmed)}
                       </div>
                     )}
                     {searchError && (
@@ -702,13 +707,13 @@ export default function KaraokeQueueManager({
                       searchArtists.length === 0 &&
                       searchTracks.length === 0 && (
                         <p className="px-2.5 py-2 text-xs text-muted">
-                          Keine passenden Songs oder Interpreten für „{trimmed}“ gefunden.
+                          {s.search.noMatch(trimmed)}
                         </p>
                       )}
 
                     {!isSearching && searchArtists.length > 0 && (
                       <div className={styles.artistChipSection}>
-                        <p className={styles.artistChipLabel}>Interpreten</p>
+                        <p className={styles.artistChipLabel}>{s.search.artists}</p>
                         <div className={styles.artistChipRow}>
                           {searchArtists.map((artist) => (
                             <button
@@ -716,7 +721,7 @@ export default function KaraokeQueueManager({
                               type="button"
                               onClick={() => setSelectedArtist(artist)}
                               className={styles.artistChip}
-                              title={`Top-Songs von ${artist.name} anzeigen`}
+                              title={s.search.showArtistTop(artist.name)}
                             >
                               <Avatar
                                 src={artist.picture}
@@ -754,15 +759,15 @@ export default function KaraokeQueueManager({
                   setLikedFilter(event.target.value);
                   setLikedLimit(SOURCE_TRACK_PAGE_SIZE);
                 }}
-                placeholder="Lieblingssongs nach Titel oder Interpret filtern…"
-                aria-label="Lieblingssongs nach Titel oder Interpret filtern"
+                placeholder={s.liked.placeholder}
+                aria-label={s.liked.label}
                 className={styles.drawerSearchInput}
               />
               {likedFilter && (
                 <button
                   type="button"
                   onClick={() => setLikedFilter("")}
-                  aria-label="Filter leeren"
+                  aria-label={s.clearFilter}
                   className="text-muted hover:text-foreground"
                 >
                   <CloseIcon width={14} height={14} />
@@ -774,28 +779,28 @@ export default function KaraokeQueueManager({
               {likesQuery.isLoading ? (
                 <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
                   <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                  Lieblingssongs werden geladen…
+                  {s.liked.loading}
                 </div>
               ) : likesQuery.isError ? (
                 <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-danger">
                   <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {errorMessage(likesQuery.error, "Lieblingssongs konnten nicht geladen werden.")}
+                    {errorMessage(likesQuery.error, s.liked.failed)}
                   </span>
                   <button
                     type="button"
                     onClick={() => void likesQuery.refetch()}
                     className={styles.queueInlineRetry}
                   >
-                    Erneut
+                    {s.retryShort}
                   </button>
                 </div>
               ) : (likesQuery.data?.length ?? 0) === 0 ? (
                 <p className="px-2.5 py-2 text-xs text-muted">
-                  Du hast noch keine Lieblingssongs gespeichert.
+                  {s.liked.empty}
                 </p>
               ) : filteredLikes.length === 0 ? (
                 <p className="px-2.5 py-2 text-xs text-muted">
-                  Keine Lieblingssongs passend zu „{likedFilter.trim()}“.
+                  {s.liked.noMatch(likedFilter.trim())}
                 </p>
               ) : (
                 <>
@@ -812,7 +817,7 @@ export default function KaraokeQueueManager({
                       onClick={() => setLikedLimit((n) => n + SOURCE_TRACK_PAGE_SIZE)}
                       className="mt-1.5 w-full rounded-md border border-hairline py-1.5 text-[11px] font-semibold text-muted hover:bg-white/[0.05] hover:text-foreground"
                     >
-                      Weitere {Math.min(SOURCE_TRACK_PAGE_SIZE, filteredLikes.length - likedLimit)} Lieblingssongs anzeigen
+                      {s.showMoreLiked(Math.min(SOURCE_TRACK_PAGE_SIZE, filteredLikes.length - likedLimit))}
                     </button>
                   )}
                 </>
@@ -833,15 +838,15 @@ export default function KaraokeQueueManager({
                       type="search"
                       value={playlistListFilter}
                       onChange={(event) => setPlaylistListFilter(event.target.value)}
-                      placeholder="Playlists filtern…"
-                      aria-label="Playlists filtern"
+                      placeholder={s.playlists.placeholder}
+                      aria-label={s.playlists.label}
                       className={styles.drawerSearchInput}
                     />
                     {playlistListFilter && (
                       <button
                         type="button"
                         onClick={() => setPlaylistListFilter("")}
-                        aria-label="Filter leeren"
+                        aria-label={s.clearFilter}
                         className="text-muted hover:text-foreground"
                       >
                         <CloseIcon width={14} height={14} />
@@ -854,28 +859,28 @@ export default function KaraokeQueueManager({
                   {playlistsQuery.isLoading ? (
                     <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
                       <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                      Playlists werden geladen…
+                      {s.playlists.loading}
                     </div>
                   ) : playlistsQuery.isError ? (
                     <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-danger">
                       <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {errorMessage(playlistsQuery.error, "Playlists konnten nicht geladen werden.")}
+                        {errorMessage(playlistsQuery.error, s.playlists.failed)}
                       </span>
                       <button
                         type="button"
                         onClick={() => void playlistsQuery.refetch()}
                         className={styles.queueInlineRetry}
                       >
-                        Erneut
+                        {s.retryShort}
                       </button>
                     </div>
                   ) : (playlistsQuery.data?.length ?? 0) === 0 ? (
                     <p className="px-2.5 py-2 text-xs text-muted">
-                      Noch keine Playlists vorhanden.
+                      {s.playlists.empty}
                     </p>
                   ) : filteredPlaylists.length === 0 ? (
                     <p className="px-2.5 py-2 text-xs text-muted">
-                      Keine Playlist passt zu „{playlistListFilter.trim()}“.
+                      {s.playlists.noMatch(playlistListFilter.trim())}
                     </p>
                   ) : (
                     <ul className="flex flex-col gap-1">
@@ -899,12 +904,11 @@ export default function KaraokeQueueManager({
                                 {playlist.name}
                               </p>
                               <p className="truncate text-[11px] text-muted">
-                                {playlist.track_count}{" "}
-                                {playlist.track_count === 1 ? "Titel" : "Titel"}
+                                {s.playlists.trackCount(playlist.track_count)}
                               </p>
                             </div>
                             <span className="font-mono text-[10.5px] font-semibold text-accent">
-                              Öffnen →
+                              {s.playlists.open}
                             </span>
                           </button>
                         </li>
@@ -924,15 +928,15 @@ export default function KaraokeQueueManager({
                       setPlaylistTrackFilter(event.target.value);
                       setPlaylistTrackLimit(SOURCE_TRACK_PAGE_SIZE);
                     }}
-                    placeholder="In Playlist nach Titel oder Interpret filtern…"
-                    aria-label="In Playlist nach Titel oder Interpret filtern"
+                    placeholder={s.playlist.placeholder}
+                    aria-label={s.playlist.label}
                     className={styles.drawerSearchInput}
                   />
                   {playlistTrackFilter && (
                     <button
                       type="button"
                       onClick={() => setPlaylistTrackFilter("")}
-                      aria-label="Filter leeren"
+                      aria-label={s.clearFilter}
                       className="text-muted hover:text-foreground"
                     >
                       <CloseIcon width={14} height={14} />
@@ -948,7 +952,7 @@ export default function KaraokeQueueManager({
                       className={styles.artistBackBtn}
                     >
                       <ChevronLeftIcon width={13} height={13} />
-                      Playlists
+                      {s.tabs.playlists}
                     </button>
                     <span className="truncate text-xs font-semibold text-foreground">
                       {selectedPlaylist.name}
@@ -958,14 +962,14 @@ export default function KaraokeQueueManager({
                   {playlistDetailQuery.isLoading ? (
                     <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
                       <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                      Titel werden geladen…
+                      {s.playlist.loading}
                     </div>
                   ) : playlistDetailQuery.isError ? (
                     <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-danger">
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         {errorMessage(
                           playlistDetailQuery.error,
-                          "Playlist-Titel konnten nicht geladen werden.",
+                          s.playlist.failed,
                         )}
                       </span>
                       <button
@@ -973,16 +977,16 @@ export default function KaraokeQueueManager({
                         onClick={() => void playlistDetailQuery.refetch()}
                         className={styles.queueInlineRetry}
                       >
-                        Erneut
+                        {s.retryShort}
                       </button>
                     </div>
                   ) : (playlistDetailQuery.data?.tracks.length ?? 0) === 0 ? (
                     <p className="px-2.5 py-2 text-xs text-muted">
-                      Diese Playlist enthält noch keine Titel.
+                      {s.playlist.empty}
                     </p>
                   ) : filteredPlaylistTracks.length === 0 ? (
                     <p className="px-2.5 py-2 text-xs text-muted">
-                      Kein Titel passt zu „{playlistTrackFilter.trim()}“.
+                      {s.playlist.noMatch(playlistTrackFilter.trim())}
                     </p>
                   ) : (
                     <>
@@ -1004,7 +1008,7 @@ export default function KaraokeQueueManager({
                           }
                           className="mt-1.5 w-full rounded-md border border-hairline py-1.5 text-[11px] font-semibold text-muted hover:bg-white/[0.05] hover:text-foreground"
                         >
-                          Weitere {Math.min(SOURCE_TRACK_PAGE_SIZE, filteredPlaylistTracks.length - playlistTrackLimit)} Titel anzeigen
+                          {s.showMoreTracks(Math.min(SOURCE_TRACK_PAGE_SIZE, filteredPlaylistTracks.length - playlistTrackLimit))}
                         </button>
                       )}
                     </>
@@ -1024,13 +1028,13 @@ export default function KaraokeQueueManager({
               <MicrophoneIcon width={22} height={22} />
             </span>
             <p className="text-sm font-semibold text-foreground">
-              Deine Karaoke-Warteschlange ist leer
+              {s.empty}
             </p>
             <p className="max-w-[20rem] text-xs leading-relaxed text-muted">
-              Songs werden erst auf Anfrage vorbereitet, um Rechenleistung zu sparen.{" "}
+              {s.emptyHint}{" "}
               {showSourceTabs
-                ? "Wähle oben über Suche, Lieblingssongs oder Playlists einzelne Songs zum Einreihen."
-                : "Suche oben nach einem Song und reihe ihn ein."}
+                ? s.emptyPickHint
+                : s.emptySearchHint}
             </p>
           </div>
         ) : (
@@ -1079,12 +1083,12 @@ export default function KaraokeQueueManager({
                       }
                       title={
                         isReady
-                          ? `„${item.title}“ jetzt im Karaoke singen`
-                          : `„${item.title}“ auf der Karaoke-Bühne öffnen`
+                          ? s.row.singTitle(item.title)
+                          : s.row.openTitle(item.title)
                       }
                     >
                       <PlayIcon width={12} height={12} />
-                      Jetzt singen
+                      {s.row.sing}
                     </button>
 
                     <div className="flex items-center gap-0.5">
@@ -1092,8 +1096,8 @@ export default function KaraokeQueueManager({
                         type="button"
                         disabled={idx === 0}
                         onClick={() => void move(idx, idx - 1).catch(() => {})}
-                        aria-label={`${item.title} nach oben verschieben`}
-                        title="Nach oben"
+                        aria-label={s.row.moveUp(item.title)}
+                        title={s.row.up}
                         className={styles.drawerIconBtn}
                       >
                         <ChevronDownIcon width={14} height={14} className="rotate-180" />
@@ -1102,8 +1106,8 @@ export default function KaraokeQueueManager({
                         type="button"
                         disabled={idx === items.length - 1}
                         onClick={() => void move(idx, idx + 1).catch(() => {})}
-                        aria-label={`${item.title} nach unten verschieben`}
-                        title="Nach unten"
+                        aria-label={s.row.moveDown(item.title)}
+                        title={s.row.down}
                         className={styles.drawerIconBtn}
                       >
                         <ChevronDownIcon width={14} height={14} />
@@ -1112,11 +1116,11 @@ export default function KaraokeQueueManager({
                         type="button"
                         disabled={busyRemove}
                         onClick={() => void handleRemoveTrack(id)}
-                        aria-label={`${item.title} aus Karaoke-Warteschlange entfernen`}
+                        aria-label={s.row.remove(item.title)}
                         title={
                           willCancel
-                            ? "Entfernen & ausstehende Vorbereitung abbrechen"
-                            : "Aus Warteschlange entfernen"
+                            ? s.row.removeAndCancelTitle
+                            : s.row.removeTitle
                         }
                         className={`${styles.drawerIconBtn} hover:text-danger`}
                       >

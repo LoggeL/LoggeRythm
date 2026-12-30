@@ -1,6 +1,10 @@
+"use client";
+
 import type { ReactNode } from "react";
 import CacheMarker from "@/components/CacheMarker";
 import Cover from "@/components/ui/Cover";
+import { useStrings } from "@/hooks/useStrings";
+import { partyQueueStrings } from "./partyQueueStrings";
 
 const currentBand =
   "bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_13%,transparent),rgb(244_240_230/0.03)_62%)] shadow-[inset_3px_0_0_var(--accent)]";
@@ -49,6 +53,7 @@ export default function PartyTrackRow({
   /** Trailing controls (duration, actions). */
   children?: ReactNode;
 }) {
+  const s = useStrings(partyQueueStrings);
   const body = (
     <>
       {position !== undefined && (
@@ -64,7 +69,7 @@ export default function PartyTrackRow({
         {current && (
           <span className="mb-1 flex items-center gap-2 font-mono text-[0.625rem] font-medium uppercase leading-none tracking-[0.16em] text-accent">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent" />
-            Läuft jetzt
+            {s.playingNow}
           </span>
         )}
         <span

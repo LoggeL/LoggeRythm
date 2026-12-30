@@ -119,6 +119,6 @@ export function SearchProvider({ children }: { children: ReactNode }) {
 
 export function useSearchNavigation(): SearchNavigation {
   const context = useContext(Context);
-  if (!context) throw new Error("Suchnavigation benötigt den SearchProvider.");
+  if (!context) throw new Error("useSearchNavigation needs the SearchProvider.");
   return context;
 }

@@ -7,6 +7,7 @@ import { toast } from "@/store/toast";
 import { PlayIcon, SpinnerIcon } from "@/components/icons";
 import styles from "./cards.module.css";
 import { userMessage } from "@/lib/userMessage";
+import { cardStrings } from "./cardStrings";
 
 /**
  * Round play button floating on a card's artwork. `load` resolves the tracks
@@ -18,7 +19,7 @@ export default function CardPlayButton({
   load,
   onPlayed,
 }: {
-  /** Accessible name, e.g. "Discovery von Daft Punk abspielen". */
+  /** Accessible name, e.g. "Play Discovery". */
   label: string;
   load: () => Promise<{ tracks: Track[]; context: string }> | { tracks: Track[]; context: string };
   /** Called once the loaded tracks have started playing. */
@@ -34,11 +35,11 @@ export default function CardPlayButton({
     setBusy(true);
     try {
       const { tracks, context } = await load();
-      if (tracks.length === 0) throw new Error(`„${context}“ enthält keine abspielbaren Titel.`);
+      if (tracks.length === 0) throw new Error(cardStrings.nothingToPlay(context));
       playQueue(tracks, 0, context);
       onPlayed?.();
     } catch (error) {
-      toast.error(`Wiedergabe konnte nicht gestartet werden: ${userMessage(error)}`);
+      toast.error(cardStrings.playFailed(userMessage(error)));
     } finally {
       setBusy(false);
     }

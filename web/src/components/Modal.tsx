@@ -4,6 +4,8 @@ import { useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { CloseIcon } from "@/components/icons";
+import { frameStrings } from "@/components/frameStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 const WIDTHS = { sm: "sm:max-w-sm", md: "sm:max-w-md", lg: "sm:max-w-xl" } as const;
 
@@ -31,6 +33,7 @@ export default function Modal({
   size?: keyof typeof WIDTHS;
   children?: ReactNode;
 }) {
+  const s = useStrings(frameStrings);
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -64,7 +67,7 @@ export default function Modal({
               </p>
             )}
           </div>
-          <button type="button" onClick={onClose} aria-label="Schließen" className="action-icon -mr-2 -mt-1.5 h-10 min-h-10 w-10">
+          <button type="button" onClick={onClose} aria-label={s.close} className="action-icon -mr-2 -mt-1.5 h-10 min-h-10 w-10">
             <CloseIcon width={18} height={18} />
           </button>
         </div>

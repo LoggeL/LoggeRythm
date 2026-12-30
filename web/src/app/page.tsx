@@ -7,7 +7,8 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { usePlayerStore } from "@/store/player";
 import { useMe } from "@/hooks/useAuth";
-import { useRecentTracks, RECENT_QUEUE_CONTEXT } from "@/hooks/useRecentTracks";
+import { useRecentTracks } from "@/hooks/useRecentTracks";
+import { recentStrings } from "@/hooks/recentStrings";
 import { useReleaseRadar, useReleaseRadarSeen } from "@/hooks/useReleaseRadar";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { CompassIcon, RadioIcon } from "@/components/icons";
@@ -20,21 +21,26 @@ import QueryState from "@/components/browse/QueryState";
 import QueryError, { QueryErrors } from "@/components/ui/QueryError";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useStrings } from "@/hooks/useStrings";
+import { homeStrings } from "./homeStrings";
 import type { HomeShelf, Track } from "@/types";
 
 const EMPTY_TRACKS: Track[] = [];
 const QUICK_TILE_COUNT = 6;
 
-function greeting(hour: number): string {
-  if (hour < 5) return "Gute Nacht";
-  if (hour < 11) return "Guten Morgen";
-  if (hour < 18) return "Guten Tag";
-  return "Guten Abend";
+function greeting(hour: number): keyof typeof homeStrings.greeting {
+  if (hour < 5) return "night";
+  if (hour < 11) return "morning";
+  if (hour < 18) return "day";
+  return "evening";
 }
 
 const mixHref = (shelf: HomeShelf) => `/mix/${encodeURIComponent(shelf.key)}`;
 
 export default function HomePage() {
+  const s = useStrings(homeStrings);
+  const ui = useStrings(uiStrings);
   const meQuery = useMe();
   const { data: me } = meQuery;
   const playQueue = usePlayerStore((state) => state.playQueue);
@@ -73,15 +79,15 @@ export default function HomePage() {
       <header>
         {/* The hour differs between the server render and the visitor's clock. */}
         <h1 className="page-title" suppressHydrationWarning>
-          {greeting(new Date().getHours())}
+          {s.greeting[greeting(new Date().getHours())]}
           {me?.display_name ? `, ${me.display_name}` : ""}
         </h1>
-        <QueryError label="Deine Kontodaten" query={meQuery} className="mt-5" />
+        <QueryError label={ui.accountData} query={meQuery} className="mt-5" />
       </header>
 
       {recent.length > 0 ? (
         <section aria-labelledby="resume-heading">
-          <SectionHeader id="resume-heading" title="Weiterhören" href="/library?tab=recent" linkLabel="Verlauf öffnen" />
+          <SectionHeader id="resume-heading" title={s.resume} href="/library?tab=recent" linkLabel={s.openHistory} />
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
             {recent.slice(0, QUICK_TILE_COUNT).map((track, index) => (
               <QuickTile
@@ -89,7 +95,7 @@ export default function HomePage() {
                 title={track.title}
                 subtitle={trackArtistLabel(track)}
                 cover={track.cover}
-                onPlay={() => playQueue(recent, index, RECENT_QUEUE_CONTEXT)}
+                onPlay={() => playQueue(recent, index, recentStrings.tracks)}
               />
             ))}
           </div>
@@ -98,16 +104,16 @@ export default function HomePage() {
         <section aria-labelledby="start-heading" className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <h2 id="start-heading" className="text-xl font-bold tracking-tight">
-              Was möchtest du heute hören?
+              {s.start.title}
             </h2>
-            <p className="mt-1 text-sm text-muted">Sobald du Musik hörst, kannst du hier direkt weitermachen.</p>
+            <p className="mt-1 text-sm text-muted">{s.start.body}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link href="/search" className="action-primary">
-              Musik suchen
+              {s.start.search}
             </Link>
             <Link href="/library" className="action-secondary">
-              Meine Bibliothek
+              {s.start.library}
             </Link>
           </div>
         </section>
@@ -119,13 +125,13 @@ export default function HomePage() {
         <section aria-labelledby="personal-mixes-heading" aria-busy={personalMixes.isLoading}>
           <SectionHeader
             id="personal-mixes-heading"
-            title="Aus deinem Hörverlauf"
+            title={s.personalMixes.title}
             href="/account?tab=stats"
-            linkLabel="Hörprofil"
+            linkLabel={s.personalMixes.link}
           />
-          <QueryState query={personalMixes} label="Deine persönlichen Mixe" skeleton={<ShelfSkeleton />} empty={null}>
+          <QueryState query={personalMixes} label={s.personalMixes.label} skeleton={<ShelfSkeleton />} empty={null}>
             {(shelves) => (
-              <Shelf label="Aus deinem Hörverlauf">
+              <Shelf label={s.personalMixes.title}>
                 {shelves.map((shelf, index) => (
                   <ShelfCard key={shelf.key} href={mixHref(shelf)} shelf={shelf} index={index} />
                 ))}
@@ -139,46 +145,46 @@ export default function HomePage() {
         <section aria-labelledby="personal-heading" aria-busy={personalLoading}>
           <SectionHeader
             id="personal-heading"
-            title="Für dich zusammengestellt"
+            title={s.personal.title}
             href="/radar"
-            linkLabel="Release Radar"
+            linkLabel={s.personal.radarLink}
           />
           <QueryErrors
             className="mb-4"
             sources={[
-              { label: "Deine Mixe", query: mixes },
-              { label: "Dein Release Radar", query: radar },
+              { label: s.personal.mixes, query: mixes },
+              { label: s.personal.radar, query: radar },
             ]}
           />
           {personalLoading ? (
-            <div role="status" aria-label="Persönliche Musik wird geladen">
+            <div role="status" aria-label={s.personal.loading}>
               <ShelfSkeleton />
             </div>
           ) : personalEmpty ? (
             <EmptyState
               icon={<CompassIcon width={24} height={24} />}
-              title="Deine Mixe entstehen beim Hören"
+              title={s.personal.emptyTitle}
               action={
                 <Link href="/genre" className="action-secondary">
-                  Neue Musik entdecken
+                  {s.personal.discover}
                 </Link>
               }
             >
-              Höre Musik und folge Künstlern, dann stellen wir hier persönliche Mixe und dein Release Radar zusammen.
+              {s.personal.emptyBody}
             </EmptyState>
           ) : (
             hasPersonal && (
-              <Shelf label="Für dich zusammengestellt">
+              <Shelf label={s.personal.title}>
                 {radarTracks.length > 0 && (
                   <ShelfCard
                     key="release-radar"
                     href="/radar"
                     highlighted={unseenCount > 0}
-                    statusBadge={unseenCount > 0 ? `${unseenCount} neu` : undefined}
+                    statusBadge={unseenCount > 0 ? s.personal.newCount(unseenCount) : undefined}
                     shelf={{
                       key: "release-radar",
-                      title: "Dein Release Radar",
-                      subtitle: "Neue Titel von deinen Künstlern",
+                      title: s.personal.radar,
+                      subtitle: s.personal.radarSubtitle,
                       cover: radarTracks.find((track) => track.cover)?.cover,
                       tracks: radarTracks,
                     }}
@@ -196,10 +202,10 @@ export default function HomePage() {
       <div ref={discoveryArea} className="flex flex-col gap-9 md:gap-11">
         {me && (becauseYouListened.isLoading || becauseYouListened.isError || (becauseYouListened.data?.length ?? 0) > 0) && (
           <section aria-labelledby="listened-heading" aria-busy={becauseYouListened.isLoading}>
-            <SectionHeader id="listened-heading" title="Weil du es gern hörst" href="/genre#fuer-dich" linkLabel="Deine Radios" />
-            <QueryState query={becauseYouListened} label="Empfehlungen zu deiner Musik" skeleton={<ShelfSkeleton />} empty={null}>
+            <SectionHeader id="listened-heading" title={s.because.title} href="/genre#fuer-dich" linkLabel={s.because.link} />
+            <QueryState query={becauseYouListened} label={s.because.label} skeleton={<ShelfSkeleton />} empty={null}>
               {(shelves) => (
-                <Shelf label="Weil du es gern hörst">
+                <Shelf label={s.because.title}>
                   {shelves.map((shelf, index) => (
                     <ShelfCard key={shelf.key} href={mixHref(shelf)} shelf={shelf} index={index + 1} />
                   ))}
@@ -210,19 +216,19 @@ export default function HomePage() {
         )}
 
         <section aria-labelledby="more-heading">
-          <SectionHeader id="more-heading" title="Lust auf etwas Neues?" />
+          <SectionHeader id="more-heading" title={s.more.title} />
           <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
             <BrowseTile
               href="/genre"
-              title="Entdecken"
-              hint="Radios, Charts, Neuerscheinungen und Playlists."
+              title={s.more.discover}
+              hint={s.more.discoverHint}
               icon={<CompassIcon width={88} height={88} />}
               tone={3}
             />
             <BrowseTile
               href="/genre#stimmungen"
-              title="Stimmungs-Radios"
-              hint="Musik für Fokus, Chill, Workout und Party."
+              title={s.more.moods}
+              hint={s.more.moodsHint}
               icon={<RadioIcon width={88} height={88} />}
               tone={4}
             />

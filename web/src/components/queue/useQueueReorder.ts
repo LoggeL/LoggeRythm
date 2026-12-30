@@ -3,6 +3,7 @@
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
+import { queueStrings } from "./queueStrings";
 
 /** Where the dragged row will land relative to the row under the pointer. */
 export type DropEdge = "before" | "after";
@@ -68,7 +69,7 @@ export function useQueueReorder() {
       event.preventDefault();
       if (dragIndex !== null && dragIndex !== i) {
         if (origins[dragIndex] !== origins[i]) {
-          toast.error("Titel können nicht zwischen deinen nächsten Titeln und der Playlist-Reihenfolge verschoben werden.");
+          toast.error(queueStrings.moveAcrossSections);
         } else {
           reorderQueue(dragIndex, i);
         }

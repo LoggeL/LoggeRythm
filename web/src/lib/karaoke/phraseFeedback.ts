@@ -1,6 +1,7 @@
 import type { KaraokeLyricsData, KaraokePitchData, KaraokePitchNote } from "@/types";
 import { timedPhrases, type PracticePhrase } from "./practice";
 import { type KaraokeScorer, midiToNoteName, NOTE_COMPLETION_THRESHOLD } from "./scoring";
+import { singingStrings } from "./singingStrings";
 
 interface ScoredPhrase extends PracticePhrase {
   percent: number;
@@ -12,13 +13,12 @@ export interface PhraseFeedback {
 }
 
 function practiceTip(note: KaraokePitchNote, rap: boolean): string {
+  const { tips } = singingStrings;
   const words = note.text?.trim();
-  if (rap) {
-    return words ? `Sprich „${words}“ im Takt.` : "Sprich die Silben im Takt.";
-  }
+  if (rap) return words ? tips.speakWords(words) : tips.speakSyllables;
   const target = midiToNoteName(note.midi);
-  const action = note.end - note.start >= 0.5 ? "Halte" : "Triff";
-  return words ? `${action} ${target} bei „${words}“.` : `${action} den Ton ${target}.`;
+  if (note.end - note.start >= 0.5) return words ? tips.holdAt(target, words) : tips.hold(target);
+  return words ? tips.hitAt(target, words) : tips.hit(target);
 }
 
 /**
@@ -35,7 +35,7 @@ export function getPhraseFeedback(
   const { notes } = pitch;
   const snapshot = scorer.getSnapshot();
   if (notes.length !== snapshot.totalNotes) {
-    throw new Error("Die Noten der Karaoke-Auswertung passen nicht zum Song.");
+    throw new Error(singingStrings.tips.notesMismatch);
   }
   if (!lyrics.synced || !lyrics.lines.length || !notes.length || snapshot.accuracy === 0) {
     return null;

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { exitPartySession } from "@/lib/partyExit";
 import { patchPartyPlayback } from "@/lib/partySocket";
+import { partyStrings } from "@/lib/partyStrings";
 import { shouldBindPartyRoute } from "@/lib/partySync";
 import { usePartyStore } from "@/store/party";
 import type { PartySettingsUpdate, PartyState, Track } from "@/types";
@@ -139,7 +140,7 @@ export function useParty(code: string | null) {
   );
   const savePlaylist = useCallback(
     async (options: { name?: string; collaborative?: boolean }) => {
-      if (!normalizedCode) throw new Error("Kein aktiver Jam-Code.");
+      if (!normalizedCode) throw new Error(partyStrings.noActiveCode);
       const created = await api.partySavePlaylist(normalizedCode, options);
       void queryClient.invalidateQueries({ queryKey: ["playlists"] });
       return created;
@@ -173,7 +174,7 @@ export function useParty(code: string | null) {
   );
   const voteSkip = useCallback(
     async () => {
-      if (!normalizedCode) throw new Error("Kein aktiver Jam-Code.");
+      if (!normalizedCode) throw new Error(partyStrings.noActiveCode);
       const result = await api.partyVoteSkip(normalizedCode);
       if (result.state) applyPartyState(result.state);
       return result;

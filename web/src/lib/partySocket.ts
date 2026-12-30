@@ -3,6 +3,7 @@
 import { api } from "@/lib/api";
 import { createToastSlot } from "@/store/toast";
 import type { PartyState } from "@/types";
+import { partyStrings } from "./partyStrings";
 
 export type PartyLiveState = PartyState;
 
@@ -22,7 +23,7 @@ function parsePartyFrame(raw: string): PartyLiveState {
   try {
     parsed = JSON.parse(raw);
   } catch (cause) {
-    throw new Error("Die Jam hat eine ungültige Aktualisierung gesendet.", { cause });
+    throw new Error(partyStrings.updateInvalid, { cause });
   }
   if (
     !parsed ||
@@ -32,7 +33,7 @@ function parsePartyFrame(raw: string): PartyLiveState {
     !Array.isArray((parsed as Record<string, unknown>).tracks) ||
     !Array.isArray((parsed as Record<string, unknown>).members)
   ) {
-    throw new Error("In der Jam-Aktualisierung fehlen der Code, die Titel oder die Teilnehmer.");
+    throw new Error(partyStrings.updateIncomplete);
   }
   return parsed as PartyLiveState;
 }
@@ -63,7 +64,7 @@ export function openPartyStream(
     try {
       state = parsePartyFrame(ev.data);
       if (state.code.toUpperCase() !== code.toUpperCase()) {
-        throw new Error("Die Aktualisierung gehört zu einer anderen Jam.");
+        throw new Error(partyStrings.updateForeign);
       }
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error(String(cause));
@@ -78,15 +79,15 @@ export function openPartyStream(
     options?.onStatus?.("live", null);
     if (problem) {
       problem = null;
-      notice.show("Live-Verbindung zur Jam wiederhergestellt.", "success");
+      notice.show(partyStrings.streamRestored, "success");
     }
   };
 
   source.onerror = () => {
     const closed = source.readyState === EventSource.CLOSED;
     const message = closed
-      ? "Live-Verbindung zur Jam wurde beendet."
-      : "Live-Verbindung zur Jam unterbrochen. Neuer Versuch läuft…";
+      ? partyStrings.streamClosed
+      : partyStrings.streamInterrupted;
     options?.onStatus?.(closed ? "error" : "reconnecting", message);
     if (message !== problem) {
       problem = message;

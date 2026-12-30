@@ -3,6 +3,7 @@
  * `LoggeRythmWrappedGeometry.kt` one-to-one and are pinned by the parity vectors in
  * `tests/wrappedExhibition.test.mjs`, which the Kotlin test copies verbatim.
  */
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 
 export interface Rect {
   x: number;
@@ -108,10 +109,10 @@ function worstRatio(areas: number[], side: number): number {
 /** Squarified treemap (Bruls, Huizing, van Wijk) in input order. */
 export function squarify(values: number[], rect: Rect): Rect[] {
   const total = values.reduce((a, b) => a + b, 0);
-  if (!(total > 0)) throw new Error("Hörjahr-Geometrie: Treemap braucht positive Werte.");
+  if (!(total > 0)) throw new Error("Exhibition geometry: the treemap needs positive values.");
   const scale = (rect.w * rect.h) / total;
   const areas = values.map((v) => {
-    if (!(v > 0)) throw new Error(`Hörjahr-Geometrie: Treemap-Wert ${v} ist nicht positiv.`);
+    if (!(v > 0)) throw new Error(`Exhibition geometry: treemap value ${v} is not positive.`);
     return v * scale;
   });
   const out: Rect[] = new Array(values.length);
@@ -288,7 +289,7 @@ export const SALON_WIDE: SalonSlot[] = [
 export function salonFrame(art: Rect, rank: number, sec: number, maxSec: number): Rect {
   const table = art.w / art.h < 1.2 ? SALON_TALL : SALON_WIDE;
   const slot = table[rank - 1];
-  if (!slot) throw new Error(`Hörjahr-Geometrie: kein Salon-Platz für Rang ${rank}.`);
+  if (!slot) throw new Error(exhibitionErrorStrings.noSalonPlace(rank));
   const slotSide = slot[2] * Math.min(art.w, art.h);
   const side = rank === 1 ? slotSide : slotSide * (0.62 + 0.38 * Math.sqrt(maxSec > 0 ? sec / maxSec : 0));
   const cx = art.x + slot[0] * art.w;

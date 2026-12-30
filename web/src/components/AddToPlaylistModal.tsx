@@ -9,8 +9,10 @@ import {
   useCreatePlaylist,
 } from "@/hooks/useLibrary";
 import { useMe } from "@/hooks/useAuth";
+import { useStrings } from "@/hooks/useStrings";
 import { api } from "@/lib/api";
 import { canEditPlaylistTracks, isOwnedLibraryPlaylist } from "@/lib/playlistPermissions";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { isSameRecording } from "@/lib/trackIdentity";
 import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
@@ -19,10 +21,12 @@ import Cover from "@/components/ui/Cover";
 import QueryError from "@/components/ui/QueryError";
 import Modal from "@/components/Modal";
 import type { Playlist } from "@/types";
+import { addToPlaylistStrings } from "./addToPlaylistStrings";
 
 const FILTER_THRESHOLD = 4;
 
 export default function AddToPlaylistModal() {
+  const s = useStrings(addToPlaylistStrings);
   const track = useAddToPlaylistStore((s) => s.track);
   const session = useAddToPlaylistStore((s) => s.session);
   const close = useAddToPlaylistStore((s) => s.close);
@@ -98,7 +102,7 @@ export default function AddToPlaylistModal() {
       const duplicates = ids.filter((id, index) => {
         const check = checks[index];
         if (String(check?.playlist_id) !== id || check.checked !== 1 || ![0, 1].includes(check.duplicate_count)) {
-          throw new Error(`Ungültige Antwort für Playlist ${id}.`);
+          throw new Error(addToPlaylistStrings.invalidCheck(id));
         }
         return check.duplicate_count === 1;
       });
@@ -108,9 +112,7 @@ export default function AddToPlaylistModal() {
       }
     } catch (error) {
       if (current()) {
-        setActionError(
-          `Prüfung auf Duplikate fehlgeschlagen: ${userMessage(error)}`,
-        );
+        setActionError(addToPlaylistStrings.checkFailed(userMessage(error)));
       }
       return;
     } finally {
@@ -122,7 +124,7 @@ export default function AddToPlaylistModal() {
   function addToTargets(ids: string[], confirmed: string[]) {
     if (ids.length === 1) {
       const target = editable?.find((p) => String(p.id) === ids[0]);
-      if (!target) throw new Error(`Playlist ${ids[0]} ist nicht mehr bearbeitbar.`);
+      if (!target) throw new Error(addToPlaylistStrings.notEditable(ids[0]));
       addTo(ids[0], target.name, confirmed.includes(ids[0]));
     } else {
       void addToSelected(ids, confirmed);
@@ -136,7 +138,7 @@ export default function AddToPlaylistModal() {
     submitting.current = true;
     addToPlaylist.mutate({ id, track: submittedTrack, allowDuplicates }, {
       onSuccess: () => {
-        toast.success(`Zu „${name}“ hinzugefügt.`);
+        toast.success(addToPlaylistStrings.addedTo(name));
         if (useAddToPlaylistStore.getState().session === session) close();
       },
       onError: (error) => {
@@ -166,15 +168,11 @@ export default function AddToPlaylistModal() {
           .join("; ");
         if (useAddToPlaylistStore.getState().session === session) {
           select(targets.filter((_, index) => results[index].status === "rejected"));
-          setActionError(`${failures.length} von ${targets.length} fehlgeschlagen: ${msg}`);
+          setActionError(addToPlaylistStrings.partlyFailed(failures.length, targets.length, msg));
         }
         return;
       }
-      toast.success(
-        succeeded === 1
-          ? "Zu 1 Playlist hinzugefügt."
-          : `Zu ${succeeded} Playlists hinzugefügt.`,
-      );
+      toast.success(addToPlaylistStrings.addedToCount(succeeded));
       if (useAddToPlaylistStore.getState().session === session) close();
     } finally {
       submitting.current = false;
@@ -194,7 +192,7 @@ export default function AddToPlaylistModal() {
         if (useAddToPlaylistStore.getState().session === session) setCreating(false);
         addToPlaylist.mutate({ id: String(playlist.id), track: submittedTrack }, {
           onSuccess: () => {
-            toast.success(`Zu „${playlist.name}“ hinzugefügt.`);
+            toast.success(addToPlaylistStrings.addedTo(playlist.name));
             if (useAddToPlaylistStore.getState().session === session) close();
           },
           onError: (error) => {
@@ -228,13 +226,13 @@ export default function AddToPlaylistModal() {
     <Modal
       open
       onClose={close}
-      title="Zu Playlist hinzufügen"
+      title={s.title}
       description={<span className="block truncate">{track.title} · {track.artist}</span>}
       footer={
         selectedIds.length > 0 && duplicateIds.length === 0 && !selectionUnavailable ? (
           <>
             <button type="button" onClick={() => select([])} disabled={saving} className="action-secondary">
-              Auswahl aufheben
+              {s.clearSelection}
             </button>
             <button
               type="button"
@@ -243,12 +241,10 @@ export default function AddToPlaylistModal() {
               className="action-primary"
             >
               {checking
-                ? "Prüft…"
+                ? s.checking
                 : saving
-                  ? "Speichert…"
-                  : selectedIds.length === 1
-                    ? "Zu 1 Playlist hinzufügen"
-                    : `Zu ${selectedIds.length} Playlists hinzufügen`}
+                  ? s.saving
+                  : s.addTo(selectedIds.length)}
             </button>
           </>
         ) : undefined
@@ -258,15 +254,15 @@ export default function AddToPlaylistModal() {
         {creating ? (
           <form onSubmit={createAndAdd} className="flex flex-col gap-3 border-y border-hairline py-3">
             <label htmlFor="add-to-playlist-name" className="label-mono">
-              Neue Playlist
+              {s.newPlaylist}
             </label>
             <div className="flex items-center gap-2">
               <input
                 id="add-to-playlist-name"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="Name der neuen Playlist"
-                aria-label="Name der neuen Playlist"
+                placeholder={s.newPlaylistName}
+                aria-label={s.newPlaylistName}
                 maxLength={120}
                 disabled={busy}
                 autoFocus
@@ -274,7 +270,7 @@ export default function AddToPlaylistModal() {
                 className="field-input min-w-0 flex-1"
               />
               <button type="submit" disabled={busy || !newName.trim()} className="action-primary shrink-0">
-                {busy ? "Speichert…" : "Erstellen"}
+                {busy ? s.saving : s.create}
               </button>
             </div>
             <label className="flex cursor-pointer items-center gap-2.5 text-xs text-muted">
@@ -285,7 +281,7 @@ export default function AddToPlaylistModal() {
                 disabled={busy}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
-              <span>Als gemeinsame Playlist anlegen</span>
+              <span>{s.createCollaborative}</span>
             </label>
           </form>
         ) : (
@@ -294,37 +290,37 @@ export default function AddToPlaylistModal() {
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-art border border-dashed border-border text-muted transition-colors group-hover:border-foreground/40 group-hover:text-foreground">
                 <PlusIcon width={18} height={18} />
               </span>
-              <span className="font-display text-[15px] font-bold tracking-tight">Neue Playlist</span>
+              <span className="font-display text-[15px] font-bold tracking-tight">{s.newPlaylist}</span>
             </button>
           </div>
         )}
 
         {selectionUnavailable && (
           <div role="alert" className="error-panel mt-3">
-            Eine gewählte Playlist ist nicht mehr bearbeitbar. Bitte wähle die Ziele erneut.
-            <button type="button" onClick={() => select([])} className="action-secondary">Auswahl aufheben</button>
+            {s.selectionUnavailable}
+            <button type="button" onClick={() => select([])} className="action-secondary">{s.clearSelection}</button>
           </div>
         )}
         {duplicateIds.length > 0 && !selectionUnavailable && (
           <div role="alertdialog" aria-labelledby="duplicate-add-title" className="mt-3 flex flex-col gap-3 rounded-[var(--radius-control)] border border-hairline p-3">
             <p id="duplicate-add-title" className="font-display text-[15px] font-bold tracking-tight">
-              „{track.title}“ ist bereits enthalten
+              {s.duplicate(track.title)}
             </p>
-            <ul aria-label="Gewählte Playlists" className="space-y-2 text-sm">
+            <ul aria-label={s.selected} className="space-y-2 text-sm">
               {selected?.map((p) => (
                 <li key={p.id} className="flex flex-wrap justify-between gap-x-3">
                   <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {p.name}{p.is_collaborative && <span className="text-muted"> · Gemeinsam</span>}
+                    {p.name}{p.is_collaborative && <span className="text-muted"> · {playlistStrings.collaborative}</span>}
                   </span>
                   <span className="text-muted">
-                    {duplicateIds.includes(String(p.id)) ? "Noch einmal hinzufügen" : "Neu hinzufügen"}
+                    {duplicateIds.includes(String(p.id)) ? s.addAgain : s.addNew}
                   </span>
                 </li>
               ))}
             </ul>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => select([])} disabled={saving} className="mr-auto text-sm text-muted hover:text-foreground">
-                Auswahl aufheben
+                {s.clearSelection}
               </button>
               <button
                 type="button"
@@ -333,7 +329,7 @@ export default function AddToPlaylistModal() {
                 disabled={busy}
                 className="action-primary"
               >
-                Abbrechen
+                {s.cancel}
               </button>
               <button
                 type="button"
@@ -344,19 +340,19 @@ export default function AddToPlaylistModal() {
                 disabled={busy}
                 className="action-secondary"
               >
-                Trotzdem hinzufügen
+                {s.addAnyway}
               </button>
             </div>
           </div>
         )}
         {actionError && (
           <p role="alert" className="error-panel mt-3">
-            Titel konnte nicht hinzugefügt werden: {actionError}
+            {s.failed(actionError)}
           </p>
         )}
-        <QueryError label="Playlists" query={playlistQuery} className="mt-3" />
+        <QueryError label={s.playlists} query={playlistQuery} className="mt-3" />
         {playlistQuery.isPending && (
-          <div role="status" aria-label="Playlists werden geladen" className="pt-2">
+          <div role="status" aria-label={s.loading} className="pt-2">
             {[0, 1, 2, 3].map((row) => (
               <div key={row} className="flex items-center gap-3 py-2">
                 <span className="skeleton h-11 w-11 shrink-0 rounded-art" />
@@ -371,8 +367,8 @@ export default function AddToPlaylistModal() {
         {editable && !playlistQuery.isError && editable.length === 0 && (
           <p className="py-8 text-center text-sm leading-relaxed text-muted">
             {list && list.length > 0
-              ? "Derzeit ist keine deiner Playlists bearbeitbar. Lege oben mit „Neue Playlist“ eine neue an."
-              : "Du hast noch keine Playlist. Lege oben mit „Neue Playlist“ deine erste an."}
+              ? s.noneEditable
+              : s.none}
           </p>
         )}
         {editable && !playlistQuery.isError && editable.length > 0 && (
@@ -382,18 +378,18 @@ export default function AddToPlaylistModal() {
                 type="search"
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
-                placeholder="Playlists filtern…"
-                aria-label="Playlists filtern"
+                placeholder={s.filterPlaceholder}
+                aria-label={s.filter}
                 className="field-input mt-3 min-h-10 text-sm"
               />
             )}
             <p className="label-mono flex items-center justify-between pb-1 pt-4">
-              <span>Deine Playlists</span>
+              <span>{s.yourPlaylists}</span>
               <span className="tabular-nums">{visible?.length ?? 0}</span>
             </p>
             {visible && visible.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted">
-                Keine Playlist passt zu „{filter.trim()}“.
+                {s.noMatch(filter.trim())}
               </p>
             ) : (
               visible?.map((p) => {
@@ -403,10 +399,10 @@ export default function AddToPlaylistModal() {
                 const alreadyIn = isTrackInCachedPlaylist(pid);
                 const sublabel = !owned
                   ? p.owner_name
-                    ? `Gemeinsam · von ${p.owner_name}`
-                    : "Gemeinsam"
+                    ? `${playlistStrings.collaborative} · ${playlistStrings.by(p.owner_name)}`
+                    : playlistStrings.collaborative
                   : p.is_collaborative
-                    ? "Gemeinsam"
+                    ? playlistStrings.collaborative
                     : null;
                 return (
                   <div key={p.id} className="flex items-center gap-1.5">
@@ -415,7 +411,7 @@ export default function AddToPlaylistModal() {
                       checked={checked}
                       disabled={saving}
                       onChange={() => toggleSelected(pid)}
-                      aria-label={`„${p.name}“ für Mehrfachauswahl markieren`}
+                      aria-label={s.select(p.name)}
                       className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)]"
                     />
                     <button
@@ -433,12 +429,12 @@ export default function AddToPlaylistModal() {
                         <span className="flex items-center gap-1.5">
                           <span className="truncate text-[15px] font-medium">{p.name}</span>
                           {p.is_collaborative && (
-                            <UsersIcon width={14} height={14} aria-label="Gemeinsame Playlist" className="shrink-0 text-accent" />
+                            <UsersIcon width={14} height={14} aria-label={playlistStrings.collaborativePlaylist} className="shrink-0 text-accent" />
                           )}
                           {alreadyIn && (
                             <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-success/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-success">
                               <CheckIcon width={10} height={10} aria-hidden="true" />
-                              Enthalten
+                              {s.contained}
                             </span>
                           )}
                         </span>
@@ -446,7 +442,7 @@ export default function AddToPlaylistModal() {
                           <span className="mt-0.5 block truncate text-xs text-muted">{sublabel}</span>
                         )}
                       </span>
-                      <span className="label-mono shrink-0 tabular-nums">{p.track_count} Titel</span>
+                      <span className="label-mono shrink-0 tabular-nums">{playlistStrings.tracks(p.track_count)}</span>
                     </button>
                   </div>
                 );

@@ -1,19 +1,29 @@
+"use client";
+
 import type { ReactNode } from "react";
+import { useStrings } from "@/hooks/useStrings";
+import { formatDate, formatNumber } from "@/lib/i18n";
 import { userMessage } from "@/lib/userMessage";
+import { accountStrings } from "./accountStrings";
 
 export function formatBytes(bytes: number): string {
   if (!Number.isSafeInteger(bytes) || bytes < 0) {
-    throw new Error("Ungültiger Speicherwert: eine nicht-negative ganze Zahl wird erwartet.");
+    throw new Error(accountStrings.invalidBytes);
   }
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   const index = Math.floor(Math.log(bytes) / Math.log(1024));
-  if (index >= units.length) throw new Error("Ungültiger Speicherwert: der Wert muss kleiner als 1 PB sein.");
+  if (index >= units.length) throw new Error(accountStrings.bytesTooLarge);
   return `${(bytes / Math.pow(1024, index)).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
 export function formatCount(value: number): string {
-  return new Intl.NumberFormat("de-DE").format(value);
+  return formatNumber(value);
+}
+
+/** "4.1.2026" or "1/4/2026" */
+export function formatDay(iso: string): string {
+  return formatDate(iso, { day: "numeric", month: "numeric", year: "numeric" });
 }
 
 /** Small state label: a coloured dot plus text on a tinted pill. */
@@ -33,7 +43,8 @@ export function Badge({ tone, children }: { tone: "success" | "warning" | "accen
 }
 
 export function StatusBadge({ approved }: { approved: boolean }) {
-  return <Badge tone={approved ? "success" : "warning"}>{approved ? "Freigegeben" : "Wartet auf Freigabe"}</Badge>;
+  const s = useStrings(accountStrings);
+  return <Badge tone={approved ? "success" : "warning"}>{approved ? s.approved : s.awaitingApproval}</Badge>;
 }
 
 /** A titled group of settings. `action` sits opposite the title. */
@@ -127,15 +138,16 @@ export function Metric({
   );
 }
 
-/** Failed section load with the cause and a retry button. */
+/** Failed section load with the cause and a retry button. `label` is the plural subject of the message. */
 export function SectionError({ label, error, retrying, onRetry }: { label: string; error: Error; retrying: boolean; onRetry: () => void }) {
+  const s = useStrings(accountStrings);
   return (
     <div role="alert" className="error-panel flex flex-wrap items-center justify-between gap-3">
       <p className="min-w-0 [overflow-wrap:anywhere]">
-        {label} konnten nicht geladen werden: {userMessage(error)}
+        {s.sectionFailed(label, userMessage(error))}
       </p>
       <button type="button" onClick={onRetry} disabled={retrying} className="action-secondary min-h-9 px-4 text-xs">
-        {retrying ? "Wird geladen…" : "Erneut versuchen"}
+        {retrying ? s.retrying : s.retry}
       </button>
     </div>
   );

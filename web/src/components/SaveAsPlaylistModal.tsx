@@ -3,17 +3,21 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import { useStrings } from "@/hooks/useStrings";
 import { api } from "@/lib/api";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { playlistPath } from "@/lib/slugs";
 import { userMessage } from "@/lib/userMessage";
 import { useSaveAsPlaylistStore } from "@/store/saveAsPlaylist";
 import { toast } from "@/store/toast";
 import Modal from "@/components/Modal";
 import type { PlaylistSummary } from "@/types";
+import { addToPlaylistStrings } from "./addToPlaylistStrings";
 
 const FORM_ID = "save-as-playlist-form";
 
 export default function SaveAsPlaylistModal() {
+  const s = useStrings(addToPlaylistStrings);
   const draft = useSaveAsPlaylistStore((s) => s.draft);
   const session = useSaveAsPlaylistStore((s) => s.session);
   const close = useSaveAsPlaylistStore((s) => s.close);
@@ -55,12 +59,11 @@ export default function SaveAsPlaylistModal() {
       const result = await api.addTracksBulk(String(playlist.id), draft.tracks);
       void qc.invalidateQueries({ queryKey: ["playlists"] });
       void qc.invalidateQueries({ queryKey: ["playlist", String(playlist.id)] });
-      toast.success(`„${playlist.name}“ mit ${result.added} Titeln gespeichert.`);
+      toast.success(addToPlaylistStrings.save.saved(playlist.name, result.added));
       close();
       router.push(playlistPath(playlist));
     } catch (cause) {
-      const detail = userMessage(cause);
-      setError(`Playlist konnte nicht gespeichert werden: ${detail}`);
+      setError(addToPlaylistStrings.save.failed(userMessage(cause)));
     } finally {
       setSaving(false);
     }
@@ -72,22 +75,22 @@ export default function SaveAsPlaylistModal() {
       onClose={() => {
         if (!saving) close();
       }}
-      title="Als Playlist speichern"
-      description={`${draft.tracks.length} Titel`}
+      title={s.save.title}
+      description={playlistStrings.tracks(draft.tracks.length)}
       footer={
         <>
           <button type="button" onClick={close} disabled={saving} className="action-secondary">
-            Abbrechen
+            {s.cancel}
           </button>
           <button type="submit" form={FORM_ID} disabled={saving || !trimmed} className="action-primary">
-            {saving ? "Speichert…" : created ? "Titel erneut speichern" : "Playlist speichern"}
+            {saving ? s.saving : created ? s.save.retry : s.save.submit}
           </button>
         </>
       }
     >
       <form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4 pt-1">
         <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Name
+          {s.save.name}
           <input
             data-dialog-autofocus
             type="text"
@@ -96,19 +99,19 @@ export default function SaveAsPlaylistModal() {
             value={name}
             disabled={saving || Boolean(created)}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Name der Playlist"
+            placeholder={s.save.namePlaceholder}
             className="field-input font-normal"
           />
         </label>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Beschreibung (optional)
+          {s.save.description}
           <input
             type="text"
             maxLength={240}
             value={description}
             disabled={saving || Boolean(created)}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="Worum geht es in dieser Playlist?"
+            placeholder={s.save.descriptionPlaceholder}
             className="field-input font-normal"
           />
         </label>
@@ -120,7 +123,7 @@ export default function SaveAsPlaylistModal() {
             onChange={(event) => setCollaborative(event.target.checked)}
             className="h-4 w-4 accent-[var(--accent)]"
           />
-          <span>Als gemeinsame Playlist anlegen</span>
+          <span>{s.createCollaborative}</span>
         </label>
         {error && (
           <p role="alert" className="error-panel [overflow-wrap:anywhere]">

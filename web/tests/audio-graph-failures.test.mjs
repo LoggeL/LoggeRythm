@@ -16,6 +16,7 @@ async function player({ resume = async () => {}, construct = () => {}, source = 
   const contexts = [];
   page.setTimeout = setTimeout;
   page.clearTimeout = clearTimeout;
+  page.localStorage = { getItem: () => null }; // no language chosen: German
   page.AudioContext = class {
     constructor() {
       construct();

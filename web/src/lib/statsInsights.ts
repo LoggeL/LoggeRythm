@@ -10,48 +10,48 @@ import type {
   TimestampedPlay,
   UserStatsInsights,
 } from "@/types";
+import { formatNumber } from "./i18n";
+import { statsInsightsStrings } from "./statsInsightsStrings";
 
-export const INSIGHTS_RANGES: readonly { key: StatsInsightsRange; label: string }[] = [
-  { key: "7d", label: "7 Tage" },
-  { key: "30d", label: "30 Tage" },
-  { key: "90d", label: "90 Tage" },
-  { key: "year", label: "Jahr" },
-  { key: "all", label: "Gesamt" },
-];
+export const INSIGHTS_RANGES: readonly StatsInsightsRange[] = ["7d", "30d", "90d", "year", "all"];
 
-const VALID_RANGES = new Set<string>(INSIGHTS_RANGES.map((r) => r.key));
+const VALID_RANGES = new Set<string>(INSIGHTS_RANGES);
+
+function invalid(path: string, expectation: string): Error {
+  return new Error(statsInsightsStrings.invalid(path, expectation));
+}
 
 function expectObject(value: unknown, path: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Hörprofil-Einblicke (${path}): Ein Objekt wurde erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.object);
   }
   return value as Record<string, unknown>;
 }
 
 function expectNonNegativeInt(value: unknown, path: string): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new Error(`Hörprofil-Einblicke (${path}): Eine nicht-negative Ganzzahl wurde erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.integer);
   }
   return value;
 }
 
 function expectNonNegativeNumber(value: unknown, path: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    throw new Error(`Hörprofil-Einblicke (${path}): Eine nicht-negative Zahl wurde erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.number);
   }
   return value;
 }
 
 function expectString(value: unknown, path: string): string {
   if (typeof value !== "string") {
-    throw new Error(`Hörprofil-Einblicke (${path}): Eine Zeichenkette wurde erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.text);
   }
   return value;
 }
 
 function decodeStatEntries(value: unknown, path: string): StatEntry[] {
   if (!Array.isArray(value)) {
-    throw new Error(`Hörprofil-Einblicke (${path}): Ein Array wurde erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.list);
   }
   return value.map((raw, idx) => {
     const obj = expectObject(raw, `${path}[${idx}]`);
@@ -68,13 +68,13 @@ function decodeStatEntries(value: unknown, path: string): StatEntry[] {
 function decodeArtistRefs(value: unknown, path: string): ArtistRef[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) {
-    throw new Error(`Hörprofil-Einblicke (${path}): Ein Array wurde erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.list);
   }
   return value.map((raw, idx) => {
     const obj = expectObject(raw, `${path}[${idx}]`);
     const id = obj.id;
     if (typeof id !== "string" && typeof id !== "number") {
-      throw new Error(`Hörprofil-Einblicke (${path}[${idx}].id): Ungültige Künstler-ID.`);
+      throw invalid(`${path}[${idx}].id`, statsInsightsStrings.expected.artistId);
     }
     return { id, name: expectString(obj.name, `${path}[${idx}].name`) };
   });
@@ -82,7 +82,7 @@ function decodeArtistRefs(value: unknown, path: string): ArtistRef[] {
 
 function decodeRecentPlays(value: unknown, path: string): TimestampedPlay[] {
   if (!Array.isArray(value)) {
-    throw new Error(`Hörprofil-Einblicke (${path}): Ein Array wurde erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.list);
   }
   return value.map((raw, idx) => {
     const obj = expectObject(raw, `${path}[${idx}]`);
@@ -103,7 +103,7 @@ function decodeRecentPlays(value: unknown, path: string): TimestampedPlay[] {
 
 function decodeIntHistogram(value: unknown, expectedLength: number, path: string): number[] {
   if (!Array.isArray(value) || value.length !== expectedLength) {
-    throw new Error(`Hörprofil-Einblicke (${path}): Genau ${expectedLength} Werte wurden erwartet.`);
+    throw invalid(path, statsInsightsStrings.expected.values(expectedLength));
   }
   return value.map((entry, idx) => expectNonNegativeInt(entry, `${path}[${idx}]`));
 }
@@ -112,7 +112,7 @@ export function decodeUserStatsInsights(raw: unknown): UserStatsInsights {
   const obj = expectObject(raw, "root");
   const range = expectString(obj.range, "range");
   if (!VALID_RANGES.has(range)) {
-    throw new Error(`Hörprofil-Einblicke (range): Unbekannter Zeitraum ${JSON.stringify(range)}.`);
+    throw invalid("range", statsInsightsStrings.expected.range(JSON.stringify(range)));
   }
   return {
     range: range as StatsInsightsRange,
@@ -133,39 +133,35 @@ export function decodeUserStatsInsights(raw: unknown): UserStatsInsights {
 }
 
 export function formatListeningHours(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)} Sek.`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} Min.`;
+  if (seconds < 60) return statsInsightsStrings.seconds(Math.round(seconds));
+  if (seconds < 3600) return statsInsightsStrings.minutes(Math.round(seconds / 60));
   const hours = seconds / 3600;
-  return `${hours.toLocaleString("de-DE", { maximumFractionDigits: hours >= 100 ? 0 : 1 })} Std.`;
+  return statsInsightsStrings.hours(formatNumber(hours, { maximumFractionDigits: hours >= 100 ? 0 : 1 }));
 }
 
 export function formatInsightsSummaryText(
   insights: UserStatsInsights,
   displayName?: string | null,
 ): string {
-  const rangeLabel =
-    INSIGHTS_RANGES.find((r) => r.key === insights.range)?.label ?? insights.range;
-  const header = displayName
-    ? `LoggeRythm Rückblick (${rangeLabel}) – ${displayName}`
-    : `LoggeRythm Rückblick (${rangeLabel})`;
+  const text = statsInsightsStrings.summary;
+  const rangeLabel = statsInsightsStrings.ranges[insights.range];
+  const header = displayName ? text.titleFor(rangeLabel, displayName) : text.title(rangeLabel);
   const lines = [
     header,
-    `• ${formatListeningHours(insights.listening_sec)} gehört · ${insights.play_count} Wiedergaben`,
-    `• ${insights.unique_tracks} Titel · ${insights.unique_artists} Künstler (${insights.new_artists_count} neu entdeckt)`,
+    text.listened(formatListeningHours(insights.listening_sec), insights.play_count),
+    text.variety(insights.unique_tracks, insights.unique_artists, insights.new_artists_count),
   ];
   if (insights.longest_streak_days > 0) {
-    lines.push(
-      `• Serie: ${insights.current_streak_days} Tage aktuell · ${insights.longest_streak_days} Tage Rekord`,
-    );
+    lines.push(text.streak(insights.current_streak_days, insights.longest_streak_days));
   }
   if (insights.top_artists.length > 0) {
     lines.push(
-      `• Top-Künstler: ${insights.top_artists.slice(0, 3).map((a) => a.label).join(", ")}`,
+      text.topArtists(insights.top_artists.slice(0, 3).map((a) => a.label).join(", ")),
     );
   }
   if (insights.top_tracks.length > 0) {
     lines.push(
-      `• Top-Titel: ${insights.top_tracks.slice(0, 3).map((t) => `${t.label}${t.sublabel ? ` (${t.sublabel})` : ""}`).join(" · ")}`,
+      text.topTracks(insights.top_tracks.slice(0, 3).map((t) => `${t.label}${t.sublabel ? ` (${t.sublabel})` : ""}`).join(" · ")),
     );
   }
   return lines.join("\n");

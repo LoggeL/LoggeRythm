@@ -4,12 +4,10 @@ import { useMe } from "@/hooks/useAuth";
 import { accountStorageKey } from "@/lib/accountStorage";
 import { useLocalJson } from "@/hooks/useLocalJson";
 import type { Track } from "@/types";
+import { recentStrings } from "./recentStrings";
 
 const RECENT_TRACKS_KEY = "sf_recent_tracks";
 const EMPTY_TRACKS: Track[] = [];
-
-/** Label of the queue that plays the local listening history. */
-export const RECENT_QUEUE_CONTEXT = "Zuletzt gehört";
 
 /**
  * The listening history the player keeps on this device, newest first.
@@ -20,7 +18,7 @@ export function useRecentTracks(): Track[] {
   const key = me ? accountStorageKey(RECENT_TRACKS_KEY, me.id) : null;
   const [recent] = useLocalJson<Track[]>(key, EMPTY_TRACKS);
   if (!Array.isArray(recent)) {
-    throw new Error(`Der gespeicherte Hörverlauf in localStorage "${RECENT_TRACKS_KEY}" enthält keine gültige Titelliste.`);
+    throw new Error(recentStrings.invalidTracks(RECENT_TRACKS_KEY));
   }
   return recent;
 }

@@ -20,10 +20,16 @@ const fuenf = await import("../src/lib/exhibition/painters/dieFuenf.ts");
 const poster = await import("../src/lib/exhibition/poster.ts");
 const layout = await import("../src/lib/exhibition/layout.ts");
 const finLayout = await import("../src/lib/exhibition/finissageLayout.ts");
+const { setLocale, stringsFor } = await import("../src/lib/i18n.ts");
 resolver.deregister();
 
 const fixtureText = await readFile(new URL("./fixtures/wrapped-exhibition.json", import.meta.url), "utf8");
 const fixture = () => JSON.parse(fixtureText);
+
+const inEnglish = (run) => {
+  setLocale("en");
+  try { return run(); } finally { setLocale("de"); }
+};
 
 test("the exhibition loads every required font style without requiring local Arial", async () => {
   const families = {
@@ -179,7 +185,7 @@ test("wrapping keeps a number with the word it counts", () => {
 });
 
 test("every picture has a plain label beside its museum title", () => {
-  for (const id of Object.keys(strings.EXHIBIT_TITLES)) {
+  for (const id of contract.EXHIBIT_IDS) {
     assert.ok(strings.EXHIBIT_PLAIN[id]?.length > 0, `${id}: plain label`);
   }
   assert.equal(strings.EXHIBIT_PLAIN.bohrkern, "Deine Hörzeit");
@@ -503,7 +509,7 @@ test("strings: placeholders are checked, umlauts are real", () => {
   for (const [key, value] of Object.entries(strings.STRINGS)) {
     assert.ok(!/\b(ae|oe|ue)[a-z]*\b/i.test(value) || /Abstrakt|Queue/.test(value), `${key}: umlaut substitute in „${value}“`);
   }
-  assert.equal(Object.keys(strings.EXHIBIT_TITLES).length, 16);
+  assert.equal(contract.EXHIBIT_IDS.filter((id) => strings.EXHIBIT_TITLES[id]).length, 16);
 });
 
 test("strings: count templates use the singular for 1", () => {
@@ -532,6 +538,37 @@ test("strings: count templates use the singular for 1", () => {
       `${key}: singular uses only placeholders of the plural`,
     );
   }
+});
+
+test("strings: both languages have the same keys and placeholders", () => {
+  const placeholders = (text) => [...new Set([...text.matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1]))].sort();
+  for (const [name, catalog, german] of [
+    ["STRINGS", strings.templateStrings, strings.STRINGS],
+    ["SINGULAR", strings.singularStrings, strings.SINGULAR],
+  ]) {
+    const english = stringsFor(catalog, "en");
+    assert.equal(stringsFor(catalog, "de"), german);
+    assert.deepEqual(Object.keys(english).sort(), Object.keys(german).sort(), name);
+    // "once" needs no count, so an English singular may leave a placeholder out, but never adds one.
+    for (const key of Object.keys(german)) {
+      if (name === "STRINGS") assert.deepEqual(placeholders(english[key]), placeholders(german[key]), key);
+      else assert.ok(placeholders(english[key]).every((it) => strings.placeholdersOf(key).includes(it)), `${name} ${key}`);
+    }
+  }
+});
+
+test("the exhibition speaks English: copy, numbers and dates", () => {
+  inEnglish(() => {
+    assert.equal(strings.tn("count.times", 1, { n: 1 }), "once");
+    assert.equal(format.fmtInt(12345), "12,345");
+    assert.equal(format.quote("Song"), "“Song”");
+    assert.equal(format.serverText({ plain_de: "Rot", plain_en: "Red" }, "plain"), "Red");
+    // Without names nothing in the copy comes from the listener's library.
+    for (const { id, text } of copies({ abstrakt: true }).out) {
+      assert.doesNotMatch(text, /[äöüß„]|\b(der|das|und|nicht|kein|im|von|mit|für|Uhr|Std|Stunden?|Minuten?|Titel|Wiedergaben?|Tage?)\b/i, `${id}: ${text}`);
+    }
+  });
+  assert.equal(format.serverText({ plain_de: "Rot", plain_en: "Red" }, "plain"), "Rot");
 });
 
 /** Story scene and env for `format` (fixture data, optionally edited). */
@@ -652,25 +689,29 @@ test("layout: every shown picture fits every format with fixture text (no overfl
   const s = { data, images: images.failedImageBank(images.collectImageUrls(data), "test: keine Bilder"), fonts: { display: "D", sans: "S", mono: "M" } };
   const m = { width: (text, f) => Array.from(text).length * 0.55 * f.size, metrics: (f) => ({ ascent: 0.8 * f.size, descent: 0.2 * f.size }) };
   const variants = [{}, { werkschild: true }, { zahlen: false }, { abstrakt: true }, { name: false }];
-  for (const format of ["story", "quadrat", "hochformat", "a4"]) {
-    for (const id of timeline.availableExhibits(data)) {
-      if (id === "finissage") continue;
-      for (let step = 0; step < timeline.stepsOf(data, id); step++) {
-        for (const v of variants) {
-          const opts = scene.defaultOptions(data, { mode: format === "story" ? "story" : "poster", step, ...v });
-          const comp = poster.compose(s, id, format, grid.FORMAT_SIZE[format][0], opts, m);
-          const { runs } = layout.layoutExhibit(comp.copy, comp.frame, data, comp.env.opts, comp.env.colors, m);
-          assert.ok(runs.length > 0, `${format}/${id}/${step}: no text`);
-          // Vernissage and Pigment explain their art in a note, the Erster Ton needs no key; every chart has a legend.
-          const explained = id === "vernissage" || id === "pigment"
-            ? comp.copy.notes.length > 0
-            : id === "erster_ton" || fuenf.isGuessBoard(comp.env) || runs.some((r) => r.role === "legend");
-          assert.ok(explained, `${format}/${id}/${step}: the art is not explained`);
-          for (const r of runs) {
-            if (r.role === "legend") assert.ok(r.font.size >= 22 * comp.frame.u - 1e-6, `${format}/${id}: legend at ${r.font.size / comp.frame.u}u`);
+  const fits = () => {
+    for (const format of ["story", "quadrat", "hochformat", "a4"]) {
+      for (const id of timeline.availableExhibits(data)) {
+        if (id === "finissage") continue;
+        for (let step = 0; step < timeline.stepsOf(data, id); step++) {
+          for (const v of variants) {
+            const opts = scene.defaultOptions(data, { mode: format === "story" ? "story" : "poster", step, ...v });
+            const comp = poster.compose(s, id, format, grid.FORMAT_SIZE[format][0], opts, m);
+            const { runs } = layout.layoutExhibit(comp.copy, comp.frame, data, comp.env.opts, comp.env.colors, m);
+            assert.ok(runs.length > 0, `${format}/${id}/${step}: no text`);
+            // Vernissage and Pigment explain their art in a note, the Erster Ton needs no key; every chart has a legend.
+            const explained = id === "vernissage" || id === "pigment"
+              ? comp.copy.notes.length > 0
+              : id === "erster_ton" || fuenf.isGuessBoard(comp.env) || runs.some((r) => r.role === "legend");
+            assert.ok(explained, `${format}/${id}/${step}: the art is not explained`);
+            for (const r of runs) {
+              if (r.role === "legend") assert.ok(r.font.size >= 22 * comp.frame.u - 1e-6, `${format}/${id}: legend at ${r.font.size / comp.frame.u}u`);
+            }
           }
         }
       }
     }
-  }
+  };
+  fits();
+  inEnglish(fits);
 });

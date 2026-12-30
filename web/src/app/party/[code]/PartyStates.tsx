@@ -1,10 +1,15 @@
+"use client";
+
 import Link from "next/link";
+import { useStrings } from "@/hooks/useStrings";
+import { partyPageStrings } from "./partyPageStrings";
 
 /** Full-page states shown before the party itself can be rendered or after it ended. */
 
 export function PartySkeleton() {
+  const s = useStrings(partyPageStrings);
   return (
-    <div role="status" aria-label="Party wird geladen" className="animate-in">
+    <div role="status" aria-label={s.loadingParty} className="animate-in">
       <div className="mb-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="space-y-4">
           <div className="skeleton h-3 w-36 rounded-sm" />
@@ -52,9 +57,10 @@ export function PartyBlocked({
   busy: boolean;
   onRetry: () => void;
 }) {
+  const s = useStrings(partyPageStrings);
   return (
     <div className="animate-in max-w-2xl py-6 sm:py-10">
-      <p className="page-eyebrow">Jam</p>
+      <p className="page-eyebrow">{s.jam}</p>
       <h1 className="font-display text-[clamp(2rem,5vw,3.25rem)] font-extrabold leading-none tracking-[-0.04em] text-balance">{title}</h1>
       <p role="alert" className="error-panel mt-6">
         {message}
@@ -69,22 +75,23 @@ export function PartyBlocked({
 export function PartyEnded({
   reason,
   homeHref = "/",
-  homeLabel = "Zur Startseite",
+  homeLabel,
 }: {
   reason: string;
   homeHref?: string;
   homeLabel?: string;
 }) {
+  const s = useStrings(partyPageStrings);
   return (
     <div className="animate-in max-w-2xl py-6 sm:py-10">
       <h1 className="font-display text-[clamp(2rem,5vw,3.25rem)] font-extrabold leading-none tracking-[-0.04em] text-balance">
-        Jam beendet
+        {s.endedTitle}
       </h1>
       <p role="status" className="mt-5 text-[15px] leading-relaxed text-muted">
         {reason}
       </p>
       <Link href={homeHref} className="action-primary mt-6 inline-flex">
-        {homeLabel}
+        {homeLabel ?? s.toHome}
       </Link>
     </div>
   );

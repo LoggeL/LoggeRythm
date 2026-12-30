@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  formatLabelList,
   formatRateLimitNotice,
   isRateLimitError,
   partitionRateLimitFailures,
@@ -11,6 +12,7 @@ import {
   shouldRetryQuery,
   subscribeCountdown,
 } from "../src/lib/rateLimit.ts";
+import { setLocale } from "../src/lib/i18n.ts";
 import { compileSource } from "./support/compile.mjs";
 
 const { needsTrackCreditsHydration, mergeHydratedTrack, reportTrackHydrationError, useHydratedTrack } = await import(
@@ -87,6 +89,16 @@ test("rate-limit helpers compute countdowns, format German notices, and partitio
   assert.match(formatRateLimitNotice(["Titel"], 120), /bitte in 120 Sekunden/, "explicit upstream Retry-After is never clamped");
   assert.match(formatRateLimitNotice(["Titel", "Alben", "Künstler"], 0), /Titel, Alben und Künstler: Anfragelimit war vorübergehend erreicht/);
   assert.match(formatRateLimitNotice(["Titel"], null), /bitte kurz warten/);
+  assert.deepEqual([[], ["Titel"], ["Titel", "Alben"], ["Titel", "Alben", "Künstler"]].map(formatLabelList),
+    ["Suche", "Titel", "Titel und Alben", "Titel, Alben und Künstler"]);
+  setLocale("en");
+  try {
+    assert.deepEqual([[], ["Tracks"], ["Tracks", "Albums"], ["Tracks", "Albums", "Artists"]].map(formatLabelList),
+      ["Search", "Tracks", "Tracks and Albums", "Tracks, Albums, and Artists"]);
+    assert.equal(formatRateLimitNotice(["Tracks", "Albums"], 1), "Tracks and Albums: request limit reached. Try again in 1 second.");
+  } finally {
+    setLocale("de");
+  }
 
   const retried = [];
   const grouped = partitionRateLimitFailures([

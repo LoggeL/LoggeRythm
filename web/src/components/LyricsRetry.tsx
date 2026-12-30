@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
+import { lyricsStrings } from "@/components/lyricsStrings";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
 import { retryAfterSeconds, subscribeCountdown, type RateLimitErrorLike } from "@/lib/rateLimit";
 import { userMessage } from "@/lib/userMessage";
@@ -24,8 +26,9 @@ export default function LyricsRetry({
   lyrics: Pick<LyricsData, "error" | "retry" | "isFetching">;
   buttonClassName?: string;
 }) {
+  const s = useStrings(lyricsStrings);
   const wait = useLyricsWait(lyrics.error);
-  if (!lyrics.error) throw new Error("Songtext-Anfrage fehlgeschlagen, aber die Fehlerursache fehlt.");
+  if (!lyrics.error) throw new Error("The lyrics request failed, but its cause is missing.");
 
   return (
     <>
@@ -36,7 +39,7 @@ export default function LyricsRetry({
         onClick={lyrics.retry}
         disabled={lyrics.isFetching || !!wait}
       >
-        {lyrics.isFetching ? "Wird geladen…" : wait ? `Erneut in ${wait}` : "Erneut versuchen"}
+        {lyrics.isFetching ? s.busy : wait ? s.retryIn(wait) : s.retry}
       </button>
     </>
   );

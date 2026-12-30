@@ -66,7 +66,7 @@ export const plattenregal: Painter = {
           : t("regal.countPlain", { albums_count: fmtInt(r.albums_count) }),
       );
     }
-    if (r.durchgehoert && !opts.abstrakt) notes.push(t("regal.run", { album: r.albums[r.durchgehoert.album].title, runs: r.durchgehoert.runs }));
+    if (r.durchgehoert && !opts.abstrakt) notes.push(tn("regal.run", r.durchgehoert.runs, { album: r.albums[r.durchgehoert.album].title, runs: r.durchgehoert.runs }));
     const foot = imageFailureFootnote(env, [{ url: top.cover, label: top.title }]);
     const metaFails = data.diagnostics.album_meta_failed;
     const footnotes = foot ? [foot] : [];

@@ -7,6 +7,7 @@ import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import type { PlaybackSettings } from "@/types";
 import { userMessage } from "@/lib/userMessage";
+import { playbackHookStrings } from "@/hooks/playbackHookStrings";
 
 /**
  * Persists the account's Auto-Radio preference (`PATCH /api/me/settings`) and
@@ -22,12 +23,12 @@ export function useToggleAutoRadio() {
       usePlayerStore.getState().syncAutoRadioEnabled(enabled);
       toast.success(
         enabled
-          ? "Auto-Radio aktiviert – am Ende der Warteschlange laufen ähnliche Titel weiter."
-          : "Auto-Radio deaktiviert – die Wiedergabe stoppt nach dem letzten Titel.",
+          ? playbackHookStrings.autoRadioOn
+          : playbackHookStrings.autoRadioOff,
       );
     },
     onError: (err) => {
-      toast.error(`Auto-Radio konnte nicht geändert werden: ${userMessage(err)}`);
+      toast.error(playbackHookStrings.autoRadioFailed(userMessage(err)));
     },
   });
 }

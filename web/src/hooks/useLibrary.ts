@@ -8,6 +8,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { playlistMutationStrings } from "@/hooks/playlistMutationStrings";
 import { usePlaylistFoldersKey } from "@/hooks/usePlaylistFolders";
 import { api } from "@/lib/api";
 import { LIKE_MUTATION_ROOT, pendingLikes } from "@/lib/pendingLikes";
@@ -87,7 +88,8 @@ function toggleLikeOptions(qc: QueryClient, identity: string) {
     },
     onError: (error: Error, { liked }: ToggleLike, ctx: { prev: Track[] | undefined } | undefined) => {
       if (ctx?.prev) qc.setQueryData(["likes"], ctx.prev);
-      toast.error(`${liked ? "Like konnte nicht entfernt werden" : "Like konnte nicht gespeichert werden"}: ${userMessage(error)}`);
+      const cause = userMessage(error);
+      toast.error(liked ? playlistMutationStrings.likeRemoveFailed(cause) : playlistMutationStrings.likeSaveFailed(cause));
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["likes"] });
@@ -136,9 +138,9 @@ export function useCreatePlaylist() {
     }) => api.createPlaylist(name, description, is_collaborative),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["playlists"] });
-      toast.success("Playlist erstellt.");
+      toast.success(playlistMutationStrings.created);
     },
-    onError: (err) => toast.error(`Playlist konnte nicht erstellt werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.createFailed(userMessage(err))),
   });
 }
 
@@ -155,9 +157,9 @@ export function useUpdatePlaylist() {
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ["playlists"] });
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
-      toast.success("Playlist aktualisiert.");
+      toast.success(playlistMutationStrings.updated);
     },
-    onError: (err) => toast.error(`Aktualisierung fehlgeschlagen: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.updateFailed(userMessage(err))),
   });
 }
 
@@ -182,9 +184,9 @@ export function useDeletePlaylist() {
       qc.invalidateQueries({ queryKey: ["playlists"] });
       detachFromFolders(qc, id, foldersKey);
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
-      toast.success("Playlist gelöscht.");
+      toast.success(playlistMutationStrings.deleted);
     },
-    onError: (err) => toast.error(`Löschen fehlgeschlagen: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.deleteFailed(userMessage(err))),
   });
 }
 
@@ -207,7 +209,7 @@ export function useAddToPlaylist() {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
     },
-    onError: (err) => toast.error(`Zur Playlist hinzufügen fehlgeschlagen: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.addFailed(userMessage(err))),
   });
 }
 
@@ -225,7 +227,7 @@ async function editPlaylistTracks(
   await qc.cancelQueries({ queryKey: key });
   const prev = qc.getQueryData<Playlist>(key);
   if (!prev || prev.revision !== revision) {
-    throw new Error("Die Playlist hat sich geändert. Bitte versuche es erneut.");
+    throw new Error(playlistMutationStrings.changed);
   }
   const updated = qc.setQueryData<Playlist>(key, { ...prev, tracks: edit(prev.tracks) });
   return () => {
@@ -242,13 +244,13 @@ export function useRemoveFromPlaylist() {
     onMutate: (vars) => editPlaylistTracks(qc, vars, (tracks) => {
       const remaining = tracks.filter((t) => t.playlist_entry_id !== vars.entryId);
       if (!Number.isSafeInteger(vars.entryId) || remaining.length !== tracks.length - 1) {
-        throw new Error("Der gewählte Playlist-Eintrag fehlt oder ist nicht eindeutig.");
+        throw new Error(playlistMutationStrings.entryUnclear);
       }
       return remaining;
     }),
     onError: (err, _vars, rollback) => {
       rollback?.();
-      toast.error(`Entfernen fehlgeschlagen: ${userMessage(err)}`);
+      toast.error(playlistMutationStrings.removeFailed(userMessage(err)));
     },
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
@@ -265,17 +267,17 @@ export function useReorderPlaylist() {
     onMutate: (vars) => editPlaylistTracks(qc, vars, (tracks) => {
       const byEntryId = new Map(tracks.map((t) => [t.playlist_entry_id, t]));
       if (vars.entryIds.length !== tracks.length || new Set(vars.entryIds).size !== tracks.length) {
-        throw new Error("Die neue Reihenfolge enthält nicht alle Playlist-Einträge genau einmal.");
+        throw new Error(playlistMutationStrings.orderIncomplete);
       }
       return vars.entryIds.map((id) => {
         const track = byEntryId.get(id);
-        if (!Number.isSafeInteger(id) || !track) throw new Error(`Playlist-Eintrag ${id} fehlt.`);
+        if (!Number.isSafeInteger(id) || !track) throw new Error(playlistMutationStrings.entryMissing(id));
         return track;
       });
     }),
     onError: (err, _vars, rollback) => {
       rollback?.();
-      toast.error(`Sortieren fehlgeschlagen: ${userMessage(err)}`);
+      toast.error(playlistMutationStrings.sortFailed(userMessage(err)));
     },
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
@@ -297,13 +299,13 @@ export function useSetPlaylistCollaborative(id: string) {
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
       toast.success(
         isCollaborative
-          ? "Gemeinsame Bearbeitung aktiviert."
-          : "Gemeinsame Bearbeitung deaktiviert.",
+          ? playlistMutationStrings.collaborationOn
+          : playlistMutationStrings.collaborationOff,
       );
     },
     onError: (err) =>
       toast.error(
-        `Gemeinsame Bearbeitung konnte nicht geändert werden: ${userMessage(err)}`,
+        playlistMutationStrings.collaborationFailed(userMessage(err)),
       ),
   });
 }
@@ -343,7 +345,7 @@ export function useInviteToPlaylist(id: string) {
     onSuccess: (_invitation, vars) => {
       qc.invalidateQueries({ queryKey: ["playlist-invitations", id] });
       qc.invalidateQueries({ queryKey: ["playlist-invite-candidates", id] });
-      toast.success(`${vars.name} wurde eingeladen.`);
+      toast.success(playlistMutationStrings.invited(vars.name));
     },
   });
 }
@@ -355,7 +357,7 @@ export function useWithdrawPlaylistInvitation(id: string) {
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ["playlist-invitations", id] });
       qc.invalidateQueries({ queryKey: ["playlist-invite-candidates", id] });
-      toast.success(`Einladung an ${vars.name} zurückgezogen.`);
+      toast.success(playlistMutationStrings.inviteWithdrawn(vars.name));
     },
   });
 }
@@ -368,12 +370,10 @@ export function useRemovePlaylistCollaborator(id: string) {
       qc.invalidateQueries({ queryKey: ["playlist", id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
       qc.invalidateQueries({ queryKey: ["playlist-invite-candidates", id] });
-      toast.success(
-        `${vars.name || "Mitwirkende:r"} wurde entfernt.`,
-      );
+      toast.success(playlistMutationStrings.collaboratorRemoved(vars.name));
     },
     onError: (err) =>
-      toast.error(`Entfernen fehlgeschlagen: ${userMessage(err)}`),
+      toast.error(playlistMutationStrings.removeFailed(userMessage(err))),
   });
 }
 
@@ -387,10 +387,10 @@ export function useLeavePlaylist() {
       qc.invalidateQueries({ queryKey: ["playlists"] });
       detachFromFolders(qc, id, foldersKey);
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
-      toast.success("Playlist verlassen.");
+      toast.success(playlistMutationStrings.left);
     },
     onError: (err) =>
-      toast.error(`Playlist konnte nicht verlassen werden: ${userMessage(err)}`),
+      toast.error(playlistMutationStrings.leaveFailed(userMessage(err))),
   });
 }
 
@@ -425,7 +425,7 @@ export function useDeclinePlaylistInvitation() {
     mutationFn: ({ invitationId }) => api.declinePlaylistInvitation(invitationId),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ["my-playlist-invitations"] });
-      toast.success(`Einladung zu „${vars.playlistName}“ abgelehnt.`);
+      toast.success(playlistMutationStrings.inviteDeclined(vars.playlistName));
     },
   });
 }

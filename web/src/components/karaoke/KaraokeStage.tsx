@@ -32,7 +32,9 @@ import {
   type SessionDiagnostics,
   type SessionTelemetryFrame,
 } from "@/lib/karaoke/sessionRecorder";
+import { useStrings } from "@/hooks/useStrings";
 import { formatTime } from "@/lib/format";
+import { formatNumber } from "@/lib/i18n";
 import { userMessage } from "@/lib/userMessage";
 import {
   CloseIcon,
@@ -53,6 +55,7 @@ import StageConsole from "./StageConsole";
 import StageResults from "./StageResults";
 import StageSettings from "./StageSettings";
 import StageStatus from "./StageStatus";
+import { stageStrings } from "./stageStrings";
 import styles from "./karaoke.module.css";
 
 const STORAGE_HEADPHONE_MODE = "loggerythm:karaoke:headphoneMode";
@@ -66,7 +69,7 @@ function readStoredBool(key: string, initial: boolean): boolean {
   const raw = window.localStorage.getItem(key);
   if (raw === null) return initial;
   if (raw === "true" || raw === "false") return raw === "true";
-  throw new Error(`Ungültiger Wert für Karaoke-Einstellung ${key}.`);
+  throw new Error(stageStrings.mic.invalidSetting(key));
 }
 
 function readStoredLatency(initial: number): number {
@@ -75,7 +78,7 @@ function readStoredLatency(initial: number): number {
   if (raw === null) return initial;
   const value = Number(raw);
   if (!raw.trim() || !Number.isFinite(value) || Math.abs(value) > 300) {
-    throw new Error("Ungültige gespeicherte Mikrofonlatenz.");
+    throw new Error(stageStrings.mic.invalidLatency);
   }
   return Math.round(value);
 }
@@ -113,6 +116,7 @@ export interface KaraokeStageHandle {
 }
 
 export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<KaraokeStageHandle> }) {
+  const s = useStrings(stageStrings);
   const karaoke = useKaraoke(track);
   const setKaraokeAudioOwned = usePlayerStore((s) => s.setKaraokeAudioOwned);
   const initialMasterVol = usePlayerStore.getState().volume;
@@ -283,7 +287,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       } catch (cause) {
         if (!current()) return false;
         const message =
-          cause instanceof Error ? cause.message : "Mikrofon konnte nicht gestartet werden.";
+          cause instanceof Error ? cause.message : stageStrings.mic.startFailed;
         setMicActive(false);
         // A denied permission needs an explicit mic action. Playing the
         // backing track must still work without another permission prompt.
@@ -351,7 +355,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       micAttempt.current = null;
       practiceRef.current?.dispose();
       practiceRef.current = null;
-      void mic.stop().catch((cause: unknown) => toast.error(`Mikrofon konnte nicht beendet werden. ${String(cause)}`));
+      void mic.stop().catch((cause: unknown) => toast.error(stageStrings.mic.stopFailed(String(cause))));
       engine.dispose();
       recorderRef.current?.clear();
       recorderRef.current = null;
@@ -391,7 +395,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     engine
       .load(payload.stems.instrumental_url, payload.stems.vocals_url)
       .catch(() => {
-        // Engine records the explicit German error in engineState.error; surfaced loudly in UI.
+        // Engine records the explicit error in engineState.error; surfaced loudly in UI.
         if (cancelled) return;
       });
 
@@ -541,7 +545,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
         }
 
         const snap = scorer.getSnapshot();
-        const scoreText = loop ? String(snap.notesHit) : snap.score.toLocaleString("de-DE");
+        const scoreText = loop ? String(snap.notesHit) : formatNumber(snap.score);
         if (scoreText !== lastScoreText && scoreValueRef.current) {
           scoreValueRef.current.textContent = scoreText;
           lastScoreText = scoreText;
@@ -564,12 +568,12 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
           let label: string;
           let voiced = false;
           if (!micActiveRef.current) {
-            label = "Mikrofon aus";
+            label = stageStrings.mic.off;
           } else if (sungMidi !== null) {
             label = formatPitchNotePill(sungMidi).label;
             voiced = true;
           } else {
-            label = "Hört zu…";
+            label = stageStrings.mic.listening;
           }
           notePillRef.current.dataset.voiced = voiced ? "true" : "false";
           if (label !== lastNoteText) {
@@ -598,7 +602,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   const choosePractice = useCallback((lineIndex?: number) => {
     const engine = engineRef.current;
     if (!engine || !phrases.length) {
-      setMicError("Für diesen Song gibt es keine zeitlich zugeordneten Zeilen.");
+      setMicError(stageStrings.noTimedLines);
       return;
     }
     if (practiceRef.current) practiceRef.current.pause();
@@ -617,7 +621,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   const beginPractice = useCallback((range: PracticeRange, demonstrate: boolean) => {
     const engine = engineRef.current;
     if (!payload || !engine || engine.getState().status !== "ready") {
-      throw new Error("Die Übung benötigt zwei geladene Tonspuren.");
+      throw new Error("Practice needs two loaded audio tracks.");
     }
     if (practiceRef.current) exitPractice();
     const session = new PracticeSession(engine, payload.pitch.notes, octaveTolerantRef.current,
@@ -724,7 +728,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       try {
         await mic.stop();
       } catch (cause) {
-        setMicError(`Mikrofon konnte nicht beendet werden. ${String(cause)}`);
+        setMicError(stageStrings.mic.stopFailed(String(cause)));
       }
       return;
     }
@@ -745,7 +749,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   const handleEnableHeadphoneMode = useCallback(async () => {
     if (headphoneModeRef.current) return;
     if (!await handleToggleHeadphoneMode()) return;
-    toast.success("Kopfhörer-Modus aktiviert (Echo-Unterdrückung aus).");
+    toast.success(stageStrings.mic.headphonesOn);
   }, [handleToggleHeadphoneMode]);
 
   const handleToggleRecordingEnabled = useCallback(() => {
@@ -762,7 +766,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     engine?.pause();
     const recording = recorder.getAudioData();
     if (!recording || recording.recordedSec < MIN_RECORDING_FOR_REVIEW_SEC) {
-      setMicError("Die Aufnahme ist zu kurz. Singe mindestens eine Sekunde bei eingeschaltetem Mikrofon.");
+      setMicError(stageStrings.recording.tooShort);
       return;
     }
     const telemetry = recorder.getTelemetry().slice();
@@ -774,7 +778,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       latencyOffsetMsRef.current,
     );
     const scoreSnapshot = scorerRef.current?.getSnapshot();
-    if (!scoreSnapshot) throw new Error("Die Bewertung der Aufnahme fehlt.");
+    if (!scoreSnapshot) throw new Error("The score of the recording is missing.");
     setReviewModalState({
       trackId: trackIdRef.current,
       recording,
@@ -800,7 +804,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
           }
         : null,
     );
-    toast.success(`Verzögerung auf ${clamped > 0 ? `+${clamped}` : clamped} ms gesetzt.`);
+    toast.success(stageStrings.mic.latencySet(clamped > 0 ? `+${clamped}` : String(clamped)));
   }, []);
 
   const handleCalibrationTone = useCallback(async () => {
@@ -813,7 +817,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       setToneCheck(check);
     } catch (cause) {
       setToneError(
-        cause instanceof Error ? cause.message : "Testton konnte nicht abgespielt werden.",
+        cause instanceof Error ? cause.message : stageStrings.mic.toneFailed,
       );
     } finally {
       setTestingTone(false);
@@ -849,7 +853,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
             toast.error(
               cause instanceof Error
                 ? userMessage(cause)
-                : `Priorität für „${nextTrack.title}“ konnte nicht aktualisiert werden.`,
+                : stageStrings.priorityFailed(nextTrack.title),
             );
           });
       }
@@ -910,12 +914,12 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       }}
       aria-expanded={drawerOpen}
       aria-haspopup="dialog"
-      aria-label="Karaoke-Warteschlange"
+      aria-label={s.queue}
       className={styles.queueBtn}
-      title="Persönliche Karaoke-Warteschlange öffnen"
+      title={s.queueTitle}
     >
       <QueueIcon width={15} height={15} />
-      <span>Warteschlange{queueItems.length > 0 ? ` (${queueItems.length})` : ""}</span>
+      <span>{s.queueButton(queueItems.length)}</span>
       {(hasPreparingInQueue || hasReadyInQueue) && (
         <span
           className={styles.queueBtnDot}
@@ -974,29 +978,29 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       <div className={styles.hudBar}>
         <div className={styles.hudLeft}>
           <button type="button" className={styles.toolBtn} onClick={() => setLyricsOnly(value => !value)}
-            aria-pressed={lyricsOnly} aria-label="Nur Songtext" title="Großen Songtext ohne Tonspur anzeigen">
-            <LyricsIcon width={16} height={16} /><span>Nur Text</span>
+            aria-pressed={lyricsOnly} aria-label={s.lyricsOnlyLabel} title={s.lyricsOnlyTitle}>
+            <LyricsIcon width={16} height={16} /><span>{s.lyricsOnly}</span>
           </button>
           <button type="button" className={styles.practiceBtn} onClick={() => choosePractice()}
-            disabled={!phrases.length} aria-haspopup="dialog" aria-label="Abschnitt üben"
-            title={phrases.length ? "Eine oder mehrere Zeilen wiederholen" : "Dieser Song hat keine synchronisierten Textzeilen"}>
-            <RepeatIcon width={16} height={16} /> Üben
+            disabled={!phrases.length} aria-haspopup="dialog" aria-label={s.practiceLabel}
+            title={phrases.length ? s.practiceTitle : s.practiceUnavailable}>
+            <RepeatIcon width={16} height={16} /> {s.practice}
           </button>
         </div>
 
         <div className={styles.hudCenter}>
-          <div className={styles.scoreCluster} aria-label="Karaoke-Punktestand">
+          <div className={styles.scoreCluster} aria-label={s.score}>
             <div className={styles.scoreMetric}>
-              <span className={styles.scoreLabel}>{practice ? "Noten" : "Punkte"}</span>
+              <span className={styles.scoreLabel}>{practice ? s.notes : s.points}</span>
               <span ref={scoreValueRef} className={`${styles.scoreValue} ${styles.scoreValueAccent}`}>
                 0
               </span>
             </div>
-            <span ref={comboPillRef} data-hot="false" className={styles.comboPill} title="Combo-Multiplikator">
+            <span ref={comboPillRef} data-hot="false" className={styles.comboPill} title={s.combo}>
               ×1
             </span>
             <div className={styles.scoreMetric}>
-              <span className={styles.scoreLabel}>Treffer</span>
+              <span className={styles.scoreLabel}>{s.accuracy}</span>
               <span ref={accuracyValueRef} className={styles.scoreValue}>
                 0%
               </span>
@@ -1007,9 +1011,9 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
             ref={notePillRef}
             data-voiced="false"
             className={styles.notePill}
-            title="Live erkannte Tonhöhe & Eingangspegel"
+            title={s.livePitch}
           >
-            <span ref={noteLabelRef}>Mikrofon aus</span>
+            <span ref={noteLabelRef}>{s.mic.off}</span>
             <span className={styles.rmsTrack} aria-hidden="true">
               <span ref={rmsFillRef} className={styles.rmsFill} />
             </span>
@@ -1022,19 +1026,19 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
               type="button"
               onClick={handleOpenReview}
               className={styles.reviewBtn}
-              title="Aufnahme anhören und auswerten"
-              aria-label="Aufnahme anhören"
+              title={s.recording.listenTitle}
+              aria-label={s.recording.listen}
             >
               <StatusIcon width={14} height={14} />
-              <span>Aufnahme</span>
+              <span>{s.recording.short}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => void handleToggleMic()}
-            aria-label={micStarting ? "Mikrofonstart abbrechen" : micActive ? "Mikrofon ausschalten" : "Mikrofon einschalten"}
-            title={micStarting ? "Start abbrechen" : micActive ? `Mikrofon ausschalten${recording ? " (Aufnahme läuft)" : ""}` : "Mikrofon einschalten"}
+            aria-label={micStarting ? s.mic.cancelStart : micActive ? s.mic.turnOff : s.mic.turnOn}
+            title={micStarting ? s.mic.cancelStartTitle : micActive ? (recording ? s.mic.turnOffRecording : s.mic.turnOff) : s.mic.turnOn}
             aria-pressed={micActive}
             data-recording={recording || undefined}
             className={styles.micBtn}
@@ -1047,7 +1051,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
               <MicrophoneOffIcon width={15} height={15} />
             )}
             {recording && <i className={styles.recDot} aria-hidden="true" />}
-            <span>{micStarting ? "Abbrechen" : micActive ? "Mikro an" : "Mikro aus"}</span>
+            <span>{micStarting ? s.cancel : micActive ? s.mic.shortOn : s.mic.shortOff}</span>
           </button>
 
           <div className={styles.popoverAnchor}>
@@ -1057,11 +1061,11 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
               aria-expanded={calibrationOpen}
               aria-haspopup="dialog"
               className={styles.toolBtn}
-              title="Karaoke-Einstellungen"
-              aria-label="Karaoke-Einstellungen"
+              title={s.settingsLabel}
+              aria-label={s.settingsLabel}
             >
               <SlidersIcon width={15} height={15} />
-              <span>Einstellungen</span>
+              <span>{s.settings}</span>
             </button>
 
             {calibrationOpen && (
@@ -1109,7 +1113,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
               micRetryOnPlayRef.current = false;
               setMicError(null);
             }}
-            aria-label="Fehlermeldung schließen"
+            aria-label={s.dismissError}
             className="shrink-0 text-danger hover:text-foreground"
           >
             <CloseIcon width={15} height={15} />
@@ -1194,21 +1198,21 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       )}
 
       <Modal open={pendingAction !== null} onClose={() => setPendingAction(null)}
-        title="Aufnahme verwerfen?"
-        description="Die Aufnahme ist nur in dieser Sitzung verfügbar. Beim Fortfahren geht sie verloren."
+        title={s.recording.discardTitle}
+        description={s.recording.discardBody}
         footer={<>
-          <button type="button" className="action-secondary min-h-11 px-4" data-dialog-autofocus onClick={() => setPendingAction(null)}>Zurück</button>
+          <button type="button" className="action-secondary min-h-11 px-4" data-dialog-autofocus onClick={() => setPendingAction(null)}>{s.recording.back}</button>
           {hasRecording && !practice && <button type="button" className="action-primary min-h-11 px-4" onClick={() => {
             setPendingAction(null);
             setResultsState(null);
             setDrawerOpen(false);
             handleOpenReview();
-          }}>Aufnahme anhören</button>}
+          }}>{s.recording.listen}</button>}
           <button type="button" className="action-secondary min-h-11 px-4 text-danger" onClick={() => {
-            if (!pendingAction) throw new Error("Die vorgemerkte Karaoke-Aktion fehlt.");
+            if (!pendingAction) throw new Error("The pending karaoke action is missing.");
             setPendingAction(null);
             pendingAction.run();
-          }}>Verwerfen</button>
+          }}>{s.recording.discard}</button>
         </>}
       />
 

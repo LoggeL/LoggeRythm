@@ -9,10 +9,11 @@ import {
   EQ_BANDS,
   EQ_MAX_DB,
   EQ_MIN_DB,
-  EQ_PRESET_LABELS,
+  eqBandLabel,
   isAudioEffectsActive,
   type EqPresetKey,
 } from "@/lib/audioEffects";
+import { audioStrings } from "@/lib/audioStrings";
 import { AUDIO_QUALITY_META, AUDIO_QUALITY_ORDER } from "@/lib/audioIntelligence";
 import { privateSessionRemainingLabel, privateSessionRemainingMs } from "@/lib/privateSession";
 import { useMe } from "@/hooks/useAuth";
@@ -20,7 +21,9 @@ import { useAudioEffectsStore } from "@/store/audioEffects";
 import { toast } from "@/store/toast";
 import { useUiModalsStore } from "@/store/uiModals";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useStrings } from "@/hooks/useStrings";
 import { SleepTimerSection, useSleepTimerStatus } from "@/components/player/SleepTimerControl";
+import { soundStrings } from "@/components/player/soundStrings";
 import Tooltip from "@/components/ui/Tooltip";
 import { AudioQualityIcon, CloseIcon, SlidersIcon } from "@/components/icons";
 import type { AudioQuality, PlaybackSettings } from "@/types";
@@ -34,6 +37,7 @@ const PRESET_ORDER: Exclude<EqPresetKey, "custom">[] = ["flat", "bass", "vocal",
  * hides the account from friends activity. Ends on its own after 6 hours (server-side expiry).
  */
 function PrivateSessionSection({ settings, owner }: { settings: PlaybackSettings; owner: string }) {
+  const strings = useStrings(soundStrings);
   const saveSettings = playbackSettingsWriter(useQueryClient());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const until = settings.private_session_until;
@@ -48,24 +52,24 @@ function PrivateSessionSection({ settings, owner }: { settings: PlaybackSettings
     onSuccess: (next) => {
       if (!saveSettings(next)) return;
       setNowMs(Date.now());
-      toast.success(next.private_session_until ? "Private Sitzung gestartet" : "Private Sitzung beendet");
+      toast.success(next.private_session_until ? soundStrings.privateSessionStarted : soundStrings.privateSessionEnded);
     },
     onError: (cause) =>
-      toast.error(`Private Sitzung konnte nicht geändert werden: ${userMessage(cause)}`),
+      toast.error(soundStrings.privateSessionFailed(userMessage(cause))),
   });
   const remainingMs = privateSessionRemainingMs(until, nowMs);
   const active = remainingMs !== null;
   return (
     <div className="flex items-center justify-between gap-3 border-t border-hairline pt-2.5">
       <div className="min-w-0">
-        <p className="text-sm font-semibold text-foreground">Private Sitzung</p>
+        <p className="text-sm font-semibold text-foreground">{strings.privateSession}</p>
         <p className={`text-xs ${active ? "text-accent" : "text-muted"}`}>
           {active
-            ? `Aktiv · ${privateSessionRemainingLabel(remainingMs)}`
-            : "Wiedergaben landen nicht im Verlauf, in Statistiken oder Mixen; Freunde sehen nicht, was du hörst. Endet nach 6 Stunden."}
+            ? strings.privateSessionActive(privateSessionRemainingLabel(remainingMs))
+            : strings.privateSessionHint}
         </p>
       </div>
-      <Switch label="Private Sitzung" checked={active} disabled={toggle.isPending} onChange={(checked) => toggle.mutate(checked)} />
+      <Switch label={strings.privateSession} checked={active} disabled={toggle.isPending} onChange={(checked) => toggle.mutate(checked)} />
     </div>
   );
 }
@@ -130,6 +134,7 @@ export function AudioEffectsTrigger({
   compact?: boolean;
   className?: string;
 }) {
+  const strings = useStrings(soundStrings);
   const eqEnabled = useAudioEffectsStore((s) => s.eqEnabled);
   const preset = useAudioEffectsStore((s) => s.preset);
   const bands = useAudioEffectsStore((s) => s.bands);
@@ -140,8 +145,10 @@ export function AudioEffectsTrigger({
 
   const active = isAudioEffectsActive({ eqEnabled, preset, bands, compressorEnabled });
   const label = active
-    ? `Klang aktiv (${[eqEnabled ? EQ_PRESET_LABELS[preset] : "", compressorEnabled ? "Kompressor" : ""].filter(Boolean).join(", ")})`
-    : "Equalizer & Klang";
+    ? strings.triggerActive(
+        [eqEnabled ? audioStrings.eqPresets[preset] : "", compressorEnabled ? strings.compressor : ""].filter(Boolean).join(", "),
+      )
+    : strings.trigger;
 
   return (
     <button
@@ -184,6 +191,7 @@ function AudioEffectsPopover({
   anchorElement: HTMLElement | null;
   onClose: () => void;
 }) {
+  const strings = useStrings(soundStrings);
   const eqEnabled = useAudioEffectsStore((s) => s.eqEnabled);
   const preset = useAudioEffectsStore((s) => s.preset);
   const bands = useAudioEffectsStore((s) => s.bands);
@@ -207,10 +215,10 @@ function AudioEffectsPopover({
     mutationFn: (preferred_quality: AudioQuality) => api.updateSettings({ preferred_quality }),
     onSuccess: (next) => {
       if (!saveSettings(next)) return;
-      toast.success(`Audioqualität: ${AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label}`);
+      toast.success(soundStrings.qualityIs(AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label));
     },
     onError: (cause) =>
-      toast.error(`Audioqualität konnte nicht geändert werden: ${userMessage(cause)}`),
+      toast.error(soundStrings.qualityFailed(userMessage(cause))),
   });
   const panelRef = useRef<HTMLDivElement>(null);
   const sleep = useSleepTimerStatus();
@@ -266,18 +274,18 @@ function AudioEffectsPopover({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Klang & Sleep-Timer"
+        aria-label={strings.dialog}
         className="pop-in scroll-area fixed inset-x-0 bottom-0 z-[130] flex max-h-[84dvh] flex-col gap-3 overflow-y-auto rounded-t-[var(--radius-panel)] border border-hairline bg-panel p-4 shadow-[0_24px_60px_rgb(0_0_0/0.65)] sm:inset-auto sm:w-[23rem] sm:rounded-[var(--radius-panel)]"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-base font-extrabold tracking-tight text-foreground">Klang & Wiedergabe</h2>
+          <h2 className="font-display text-base font-extrabold tracking-tight text-foreground">{strings.title}</h2>
           <div className="flex items-center gap-1">
             {active && (
               <button type="button" onClick={reset} className="action-secondary min-h-8 px-2.5 text-xs">
-                Zurücksetzen
+                {strings.reset}
               </button>
             )}
-            <button data-dialog-autofocus type="button" onClick={onClose} aria-label="Klang-Einstellungen schließen" className="action-icon h-9 w-9">
+            <button data-dialog-autofocus type="button" onClick={onClose} aria-label={strings.close} className="action-icon h-9 w-9">
               <CloseIcon width={18} height={18} />
             </button>
           </div>
@@ -286,11 +294,11 @@ function AudioEffectsPopover({
         {/* EQ enable switch + presets */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-foreground">Equalizer</span>
-            <Switch label="Equalizer" checked={eqEnabled} onChange={setEqEnabled} />
+            <span className="text-sm font-semibold text-foreground">{strings.equalizer}</span>
+            <Switch label={strings.equalizer} checked={eqEnabled} onChange={setEqEnabled} />
           </div>
 
-          <div role="group" aria-label="EQ-Presets" className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label={strings.presets} className="flex flex-wrap gap-1.5">
             {PRESET_ORDER.map((key) => (
               <button
                 key={key}
@@ -299,12 +307,12 @@ function AudioEffectsPopover({
                 onClick={() => applyPreset(key)}
                 className="filter-chip min-h-8 px-2.5 text-xs"
               >
-                {EQ_PRESET_LABELS[key]}
+                {audioStrings.eqPresets[key]}
               </button>
             ))}
             {preset === "custom" && eqEnabled && (
               <span className="filter-chip min-h-8 px-2.5 text-xs" data-active="true">
-                {EQ_PRESET_LABELS.custom}
+                {audioStrings.eqPresets.custom}
               </span>
             )}
           </div>
@@ -312,10 +320,11 @@ function AudioEffectsPopover({
           <div className={`space-y-2 rounded-[var(--radius-card)] border border-hairline bg-white/[0.025] p-2.5 ${eqEnabled ? "" : "opacity-55"}`}>
             {EQ_BANDS.map((band, idx) => {
               const value = bands[idx];
+              const label = eqBandLabel(band.freq);
               const pct = ((value - EQ_MIN_DB) / (EQ_MAX_DB - EQ_MIN_DB)) * 100;
               return (
                 <label key={band.id} className="grid grid-cols-[3.6rem_minmax(0,1fr)_3.2rem] items-center gap-2.5 text-xs">
-                  <span className="font-mono text-[11px] text-muted">{band.label}</span>
+                  <span className="font-mono text-[11px] text-muted">{label}</span>
                   <input
                     type="range"
                     min={EQ_MIN_DB}
@@ -323,8 +332,8 @@ function AudioEffectsPopover({
                     step={0.5}
                     value={value}
                     onChange={(event) => setBandGain(idx, Number(event.target.value))}
-                    aria-label={`Equalizer ${band.label}`}
-                    aria-valuetext={`${value > 0 ? "+" : ""}${value} Dezibel`}
+                    aria-label={strings.band(label)}
+                    aria-valuetext={strings.decibels(`${value > 0 ? "+" : ""}${value}`)}
                     style={{
                       background: `linear-gradient(to right, var(--accent-soft) ${pct}%, rgb(244 240 230 / 0.16) ${pct}%)`,
                     }}
@@ -341,10 +350,10 @@ function AudioEffectsPopover({
         {/* Late-Night Compressor */}
         <div className="flex items-center justify-between gap-3 border-t border-hairline pt-2.5">
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">Nachtmodus-Kompressor</p>
-            <p className="text-xs text-muted">Gleicht laute Spitzen und leise Passagen sanft an.</p>
+            <p className="text-sm font-semibold text-foreground">{strings.nightCompressor}</p>
+            <p className="text-xs text-muted">{strings.nightCompressorHint}</p>
           </div>
-          <Switch label="Nachtmodus-Kompressor" checked={compressorEnabled} onChange={setCompressorEnabled} />
+          <Switch label={strings.nightCompressor} checked={compressorEnabled} onChange={setCompressorEnabled} />
         </div>
 
         {me?.is_approved && settingsQuery.data && settingsQuery.data.private_session_until !== undefined && (
@@ -355,7 +364,7 @@ function AudioEffectsPopover({
         {me?.is_approved && settingsQuery.data && (
           <div className="space-y-2 border-t border-hairline pt-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-foreground">Audioqualität</span>
+              <span className="text-sm font-semibold text-foreground">{strings.quality}</span>
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted">
                 <AudioQualityIcon
                   quality={settingsQuery.data.preferred_quality ?? "high"}
@@ -366,7 +375,7 @@ function AudioEffectsPopover({
                 {AUDIO_QUALITY_META[settingsQuery.data.preferred_quality ?? "high"].badge}
               </span>
             </div>
-            <div role="group" aria-label="Audioqualität wählen" className="grid grid-cols-3 gap-1.5">
+            <div role="group" aria-label={strings.chooseQuality} className="grid grid-cols-3 gap-1.5">
               {AUDIO_QUALITY_ORDER.map((tier) => {
                 const selected = (settingsQuery.data?.preferred_quality ?? "high") === tier;
                 return (

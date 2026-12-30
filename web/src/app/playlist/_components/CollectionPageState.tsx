@@ -8,6 +8,8 @@ import { HeroEntrance, useMorphSeed } from "@/components/motion/Morph";
 import CollectionHero from "./CollectionHero";
 import QueryError, { type RetryableQuery } from "@/components/ui/QueryError";
 import EmptyState from "@/components/ui/EmptyState";
+import { useStrings } from "@/hooks/useStrings";
+import { collectionStrings } from "./collectionStrings";
 
 /**
  * Loading placeholder with the shape of a collection page. Opened from a card,
@@ -15,11 +17,12 @@ import EmptyState from "@/components/ui/EmptyState";
  * can travel over from the card and stay in place once the data arrives.
  */
 export function CollectionSkeleton({ pageTitle, round = false }: { pageTitle: string; round?: boolean }) {
+  const s = useStrings(collectionStrings);
   const seed = useMorphSeed();
   return (
     <div>
       {seed ? (
-        <div role="status" aria-label="Wird geladen">
+        <div role="status" aria-label={s.loading}>
           <CollectionHero
             eyebrow={<span className="skeleton inline-block h-3 w-16 rounded" />}
             title={seed.title}
@@ -91,6 +94,7 @@ export default function CollectionPageState<T>({
   skeleton?: ReactNode;
   children: (data: T) => ReactNode;
 }) {
+  const s = useStrings(collectionStrings);
   const loading = useLoadingPlaceholder(query.isLoading);
   // A hero that replaces the placeholder's must not rise in a second time.
   const [placeholderShown, setPlaceholderShown] = useState(loading);
@@ -109,14 +113,14 @@ export default function CollectionPageState<T>({
     if (query.fetchStatus === "paused") {
       return (
         <EmptyState
-          title="Keine Verbindung" heading
+          title={s.noConnection} heading
           action={
             <button type="button" className="action-secondary" onClick={() => void query.refetch()}>
-              Erneut versuchen
+              {s.retry}
             </button>
           }
         >
-          {label} werden geladen, sobald du wieder online bist.
+          {s.loadsWhenOnline(label)}
         </EmptyState>
       );
     }
@@ -125,11 +129,11 @@ export default function CollectionPageState<T>({
         title={missing} heading
         action={
           <Link href="/" className="action-secondary">
-            Zur Startseite
+            {s.home}
           </Link>
         }
       >
-        Der Link ist möglicherweise veraltet oder der Inhalt wurde entfernt.
+        {s.missing}
       </EmptyState>
     );
   }

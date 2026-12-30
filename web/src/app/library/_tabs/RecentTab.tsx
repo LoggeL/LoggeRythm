@@ -3,30 +3,33 @@
 import Link from "next/link";
 import EmptyState from "@/components/ui/EmptyState";
 import { ClockIcon } from "@/components/icons";
-import { useRecentTracks, RECENT_QUEUE_CONTEXT } from "@/hooks/useRecentTracks";
+import { useRecentTracks } from "@/hooks/useRecentTracks";
+import { useStrings } from "@/hooks/useStrings";
+import { libraryStrings } from "../libraryStrings";
 import TabHeader from "./TabHeader";
 import TrackCollection from "./TrackCollection";
 
 /** The listening history kept on this device; it needs no request. */
 export default function RecentTab() {
+  const s = useStrings(libraryStrings).recent;
   const recent = useRecentTracks();
   return (
     <section aria-labelledby="recent-heading">
-      <TabHeader id="recent-heading" title={RECENT_QUEUE_CONTEXT} meta={`${recent.length} Titel auf diesem Gerät`} />
+      <TabHeader id="recent-heading" title={s.title} meta={s.onDevice(recent.length)} />
       {recent.length === 0 ? (
         <EmptyState
           icon={<ClockIcon width={24} height={24} />}
-          title="Noch kein Verlauf"
+          title={s.empty}
           action={
             <Link href="/genre" className="action-secondary">
-              Musik entdecken
+              {s.discover}
             </Link>
           }
         >
-          Hier erscheinen die Titel, die du auf diesem Gerät hörst.
+          {s.emptyBody}
         </EmptyState>
       ) : (
-        <TrackCollection tracks={recent} context={RECENT_QUEUE_CONTEXT} filterLabel="Im Verlauf suchen" />
+        <TrackCollection tracks={recent} context={s.title} filterLabel={s.search} />
       )}
     </section>
   );

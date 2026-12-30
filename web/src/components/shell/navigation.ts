@@ -1,9 +1,11 @@
 import type { ComponentType, SVGProps } from "react";
 import { HomeIcon, SearchIcon, CompassIcon, LibraryIcon, MicrophoneIcon } from "@/components/icons";
+import type { shellStrings } from "@/components/shell/shellStrings";
 
 export interface NavItem {
   href: string;
-  label: string;
+  /** Its label is `shellStrings.nav[name]`. */
+  name: keyof typeof shellStrings.nav;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** Extra path prefixes that should light this item up. */
   also?: string[];
@@ -15,11 +17,11 @@ export interface NavItem {
 
 /** The app's primary destinations, shared by the sidebar and the tab bar. */
 export const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "Start", icon: HomeIcon, also: ["/mix", "/radar"] },
-  { href: "/search", label: "Suchen", icon: SearchIcon },
-  { href: "/genre", label: "Entdecken", icon: CompassIcon },
-  { href: "/karaoke", label: "Karaoke", icon: MicrophoneIcon, badge: "Beta" },
-  { href: "/library", label: "Bibliothek", icon: LibraryIcon, also: ["/playlist"], mobileOnly: true },
+  { href: "/", name: "home", icon: HomeIcon, also: ["/mix", "/radar"] },
+  { href: "/search", name: "search", icon: SearchIcon },
+  { href: "/genre", name: "discover", icon: CompassIcon },
+  { href: "/karaoke", name: "karaoke", icon: MicrophoneIcon, badge: "Beta" },
+  { href: "/library", name: "library", icon: LibraryIcon, also: ["/playlist"], mobileOnly: true },
 ];
 
 export function isNavItemActive(item: NavItem, pathname: string): boolean {

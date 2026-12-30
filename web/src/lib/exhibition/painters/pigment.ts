@@ -1,6 +1,7 @@
 import { EASE, win } from "../timeline";
 import { t } from "../strings";
-import { monthName } from "../format";
+import { formatNumber, getLocale } from "../../i18n";
+import { monthName, quote, serverText } from "../format";
 import { hashFract, squarify, type Rect } from "../geometry";
 import { drawImageSlot, fitMono, mono, typed } from "../draw";
 import { inkOn } from "../color";
@@ -58,8 +59,9 @@ export const pigment: Painter = {
     const tiles = need(data.pigment, "pigment").tiles;
     const clientFoot = imageFailureFootnote(env, tiles.map((tile) => ({ url: data.tracks[tile.track].cover, label: data.tracks[tile.track].title })));
     if (clientFoot) footnotes.push(clientFoot);
-    const title = t("pigment.title", { plain: p1.plain_de });
-    const lead = t("pigment.lead", { share_pct: p1.share_pct, plain: p1.plain_de });
+    const plain = serverText(p1, "plain");
+    const title = t("pigment.title", { plain });
+    const lead = t("pigment.lead", { share_pct: p1.share_pct, plain: getLocale() === "en" ? plain.toLowerCase() : plain });
     const howto = t("pigment.howto");
     return {
       ...baseCopy("pigment"),
@@ -69,11 +71,11 @@ export const pigment: Painter = {
       displayColor: env.colors.pigText(0),
       lead,
       notes: [howto],
-      material: t("pigment.material", { covers: data.palette.covers_sampled, pixels: new Intl.NumberFormat("de-DE").format(data.palette.covers_sampled * 144) }),
+      material: t("pigment.material", { covers: data.palette.covers_sampled, pixels: formatNumber(data.palette.covers_sampled * 144) }),
       masse: t("pigment.masse"),
       footnotes,
       windows: { eyebrow: [0.55, 0.75], title: [0.6, 0.85], lead: [0.8, 1], notes: [0.85, 1], werk: [0.85, 1] },
-      alt: altText("pigment", [`${title}.`, lead, howto, ...data.palette.pigments.map((p) => `${p.plain_de} ${p.share_pct} %.`)]),
+      alt: altText("pigment", [`${title}.`, lead, howto, ...data.palette.pigments.map((p) => t("pigment.altField", { plain: serverText(p, "plain"), share_pct: p.share_pct }))]),
     };
   },
   paint(ctx, env, p) {
@@ -150,7 +152,7 @@ export const pigment: Painter = {
       fields.forEach((f, i) => {
         const pig = data.palette.pigments[i];
         const ink = inkOn(colors.pigSolid(i));
-        const line1 = t("pigment.field", { plain: pig.plain_de.toUpperCase(), share_pct: pig.share_pct });
+        const line1 = t("pigment.field", { plain: serverText(pig, "plain").toUpperCase(), share_pct: pig.share_pct });
         const size = f.w < 80 * u ? 24 : 26;
         ctx.save();
         ctx.translate(f.x + Math.min(f.w * 0.5, 30 * u), A.y + A.h - 26 * u);
@@ -198,8 +200,8 @@ export const pigment: Painter = {
     return {
       key: `field-${i}`,
       lines: [
-        `${pig.plain_de} · ${pig.share_pct} %`,
-        ...(env.opts.abstrakt ? [] : tracks.map((ti) => `„${env.data.tracks[ti].title}“ – ${env.data.tracks[ti].artist}`)),
+        t("pigment.field", { plain: serverText(pig, "plain"), share_pct: pig.share_pct }),
+        ...(env.opts.abstrakt ? [] : tracks.map((ti) => `${quote(env.data.tracks[ti].title)} – ${env.data.tracks[ti].artist}`)),
       ],
       x: fields[i].x + fields[i].w / 2,
       y: env.A.y + env.A.h * 0.4,

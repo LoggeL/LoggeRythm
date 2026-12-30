@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
 import { releaseLocalPartyOwnership } from "@/lib/partyExit";
 import { openPartyStream } from "@/lib/partySocket";
+import { partyStrings } from "@/lib/partyStrings";
 import {
   canSendRemotePartyPlayback,
   detectMemberRemoval,
@@ -20,6 +21,7 @@ import { usePlayerStore } from "@/store/player";
 import { useConnectStore } from "@/store/connect";
 import { toast } from "@/store/toast";
 import type { PartyState, PartyTrack, Track } from "@/types";
+import { partyActionStrings } from "@/app/party/partyActionStrings";
 import { partyFailureMessage } from "@/app/party/requests";
 
 /** Seconds a listening guest may drift from the host before seeking. */
@@ -72,7 +74,7 @@ export default function PartySessionManager() {
     mutationKey: ["party-auto-dj", code],
     mutationFn: ({ code, seed }: { code: string; seed: number }) => api.partyAutoDjFill(code, 5, seed),
     onError: (error, request) => {
-      if (usePartyStore.getState().code === request.code) toast.error(partyFailureMessage("Auto-DJ konnte keine Titel nachladen", error));
+      if (usePartyStore.getState().code === request.code) toast.error(partyFailureMessage(partyActionStrings.autoDjRefillFailed, error));
     },
   });
   useEffect(() => {
@@ -106,7 +108,7 @@ export default function PartySessionManager() {
       })
       .catch((cause: unknown) => {
         if (!mounted) return;
-        const message = partyFailureMessage("Aktive Jam konnte nicht geprüft werden", cause);
+        const message = partyFailureMessage(partyActionStrings.restoreFailed, cause);
         usePartyStore.getState().setStreamStatus("error", message);
         toast.error(message);
       });
@@ -145,8 +147,8 @@ export default function PartySessionManager() {
 
       if (next.ended) {
         releaseLocalPartyOwnership();
-        usePartyStore.getState().markEnded("Die Jam wurde vom Host beendet.", next.code);
-        toast.info("Die Jam wurde vom Host beendet.");
+        usePartyStore.getState().markEnded(partyStrings.endedByHost, next.code);
+        toast.info(partyStrings.endedByHost);
         return;
       }
 
@@ -156,14 +158,14 @@ export default function PartySessionManager() {
       const removal = detectMemberRemoval(next, wasMemberRef.current);
       if (removal === "kicked") {
         releaseLocalPartyOwnership();
-        usePartyStore.getState().markEnded("Du wurdest vom Host aus der Jam entfernt.", next.code);
-        toast.error("Du wurdest vom Host aus der Jam entfernt.");
+        usePartyStore.getState().markEnded(partyStrings.removedByHost, next.code);
+        toast.error(partyStrings.removedByHost);
         return;
       }
       if (removal === "left_elsewhere") {
         releaseLocalPartyOwnership();
-        usePartyStore.getState().markEnded("Du hast die Jam verlassen.", next.code);
-        toast.info("Du hast die Jam verlassen.");
+        usePartyStore.getState().markEnded(partyStrings.left, next.code);
+        toast.info(partyStrings.left);
         return;
       }
 
@@ -217,14 +219,14 @@ export default function PartySessionManager() {
           if (cause instanceof ApiError && (cause.status === 403 || cause.status === 404)) {
             const reason =
               cause.status === 404
-                ? "Diese Jam wurde beendet."
-                : "Du bist nicht mehr Teil dieser Jam.";
+                ? partyStrings.ended
+                : partyStrings.notMember;
             releaseLocalPartyOwnership();
             usePartyStore.getState().markEnded(reason, code);
             toast.error(reason);
             return;
           }
-          const message = partyFailureMessage("Jam-Status konnte nicht aktualisiert werden", cause);
+          const message = partyFailureMessage(partyActionStrings.refreshFailed, cause);
           usePartyStore.getState().setStreamStatus("error", message);
         });
     };
@@ -303,32 +305,32 @@ export default function PartySessionManager() {
 
     const sendRemotePlayback = (nextPlaying: boolean, nextPos?: number) => {
       if (!canControl) {
-        toast.info(`${party.host_name} steuert die Wiedergabe dieser Jam.`);
+        toast.info(partyActionStrings.hostControls(party.host_name));
         return;
       }
       if (!canSendRemotePartyPlayback(usePartyStore.getState().party)) return;
       const pos = nextPos ?? usePlayerStore.getState().currentTime;
       api.partyPatchPlayback(code, nextPlaying, pos).catch((error: unknown) => {
-        toast.error(partyFailureMessage("Wiedergabe-Update fehlgeschlagen", error));
+        toast.error(partyFailureMessage(partyActionStrings.playbackUpdateFailed, error));
       });
     };
 
     usePlayerStore.getState().setPartyBridge({
       addToQueue: (t) => {
         api.partyAddTrack(code, t, "end").catch((error: unknown) => {
-          toast.error(partyFailureMessage(`"${t.title}" konnte nicht hinzugefügt werden`, error));
+          toast.error(partyFailureMessage(partyActionStrings.addFailed(t.title), error));
         });
       },
       playNext: (t) => {
         api.partyAddTrack(code, t, "next").catch((error: unknown) => {
-          toast.error(partyFailureMessage(`"${t.title}" konnte nicht als Nächstes eingereiht werden`, error));
+          toast.error(partyFailureMessage(partyActionStrings.addNextFailed(t.title), error));
         });
       },
       removeAt: (i) => {
         const item = items[i];
         if (!item) return;
         api.partyRemoveTrack(code, item.id).catch((error: unknown) => {
-          toast.error(partyFailureMessage(`"${item.title}" konnte nicht entfernt werden`, error));
+          toast.error(partyFailureMessage(partyActionStrings.removeFailed(item.title), error));
         });
       },
       reorder: (from, to) => {
@@ -337,16 +339,16 @@ export default function PartySessionManager() {
         const [moved] = ids.splice(from, 1);
         ids.splice(to, 0, moved);
         api.partyReorder(code, ids).catch((error: unknown) => {
-          toast.error(partyFailureMessage("Reihenfolge konnte nicht geändert werden", error));
+          toast.error(partyFailureMessage(partyActionStrings.reorderFailed, error));
         });
       },
       setCurrent: (i) => {
         if (!canControl) {
-          toast.info(`${party.host_name} steuert die Wiedergabe dieser Jam.`);
+          toast.info(partyActionStrings.hostControls(party.host_name));
           return;
         }
         api.partySetCurrent(code, i).catch((error: unknown) => {
-          toast.error(partyFailureMessage("Titelwechsel fehlgeschlagen", error));
+          toast.error(partyFailureMessage(partyActionStrings.changeTrackFailed, error));
         });
       },
       // Host controls local audio directly and broadcasts below; non-hosts either
@@ -381,7 +383,7 @@ export default function PartySessionManager() {
       }
       const pos = Math.max(0, posOverride ?? player.currentTime);
       api.partyPatchPlayback(code, player.isPlaying, pos).catch((error: unknown) => {
-        toast.error(partyFailureMessage("Wiedergabe konnte nicht an die Jam gesendet werden", error));
+        toast.error(partyFailureMessage(partyActionStrings.sendPlaybackFailed, error));
       });
     };
 
@@ -407,7 +409,7 @@ export default function PartySessionManager() {
         const advanceIdx = findHostTrackAdvanceIndex(partyStore.party, state);
         if (advanceIdx !== null) {
           api.partySetCurrent(code, advanceIdx).catch((error: unknown) => {
-            toast.error(partyFailureMessage("Titelwechsel konnte nicht an die Jam gesendet werden", error));
+            toast.error(partyFailureMessage(partyActionStrings.sendTrackChangeFailed, error));
           });
           return;
         }

@@ -12,6 +12,8 @@ const reactUrl = import.meta.resolve("react");
 const stubs = {
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "@/store/downloads": moduleUrl(`export const useTrackCacheState = () => globalThis.__cacheMarkerFixture.state; export const useTrackCacheError = () => globalThis.__cacheMarkerFixture.error; export const retryTrackCacheStatus = async () => {}; export const reportTrackCacheFailure = () => {};`),
+  "@/hooks/useStrings": moduleUrl("export const useStrings = (strings) => strings;"),
+  "@/lib/offlineStrings": new URL("../src/lib/offlineStrings.ts", import.meta.url).href,
   "@/components/icons": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export const DownloadedIcon = (props) => createElement("svg", props);`),
   "@/components/ui/Tooltip": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function Tooltip({label, children}) { return createElement("span", {"data-tooltip": label}, children); }`),
 };

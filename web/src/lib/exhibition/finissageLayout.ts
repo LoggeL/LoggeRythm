@@ -13,6 +13,7 @@
  * finished year with every picture loaded) the card has no small-print block and no gap for it.
  */
 import type { Format, Rect } from "./geometry";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 
 export interface FinissageLayoutInput {
   format: Format;
@@ -123,16 +124,16 @@ const STEP = 0.95;
 const MAX_STEPS = 60;
 
 function fitError(format: Format, need: number, avail: number, u: number): Error {
-  return new Error(`Hörjahr: Finissage passt nicht ins Format ${format} (${Math.round(need / u)}u > ${Math.round(avail / u)}u).`);
+  return new Error(exhibitionErrorStrings.summaryDoesNotFit(format, Math.round(need / u), Math.round(avail / u)));
 }
 
 function checkInput(i: FinissageLayoutInput): void {
-  if (!(i.u > 0)) throw new Error(`Hörjahr: Finissage-Layout mit ungültigem u ${i.u}.`);
-  if (i.tileCount < 1 || i.tileCount > 6) throw new Error(`Hörjahr: Finissage mit ${i.tileCount} Kacheln (1–6 erwartet).`);
+  if (!(i.u > 0)) throw new Error(`Exhibition: finissage layout with invalid u ${i.u}.`);
+  if (i.tileCount < 1 || i.tileCount > 6) throw new Error(exhibitionErrorStrings.summaryTiles(i.tileCount));
   if (i.artistRows < 1 || i.artistRows > 5 || i.trackRows < 1 || i.trackRows > 5) {
-    throw new Error(`Hörjahr: Finissage-Listen mit ${i.artistRows}/${i.trackRows} Zeilen (1–5 erwartet).`);
+    throw new Error(`Exhibition: finissage lists with ${i.artistRows}/${i.trackRows} rows (1–5 expected).`);
   }
-  if (!Number.isInteger(i.smallPrintLines) || i.smallPrintLines < 0) throw new Error(`Hörjahr: Finissage mit ${i.smallPrintLines} Zeilen Kleingedrucktem.`);
+  if (!Number.isInteger(i.smallPrintLines) || i.smallPrintLines < 0) throw new Error(exhibitionErrorStrings.summarySmallPrint(i.smallPrintLines));
 }
 
 export function finissageLayout(input: FinissageLayoutInput): FinissageLayout {

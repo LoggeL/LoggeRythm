@@ -24,6 +24,8 @@ const stubs = {
     export function useToggleLike() { const f = globalThis.__likeCelebrationFixture; return {isPending: f.mutationPending, mutate: (variables, callbacks) => f.requests.push({variables, callbacks})}; }
   `),
   "@/components/icons": moduleUrl("export function HeartIcon() { return null; }"),
+  "@/hooks/useStrings": moduleUrl("export const useStrings = (strings) => strings;"),
+  "./trackStrings": new URL("../src/components/trackStrings.ts", import.meta.url).href,
   "./LikeButton.motion": new URL("../src/components/LikeButton.motion.ts", import.meta.url).href,
   "./LikeButton.module.css": moduleUrl("export default new Proxy({}, {get: (_target, property) => String(property)});"),
 };

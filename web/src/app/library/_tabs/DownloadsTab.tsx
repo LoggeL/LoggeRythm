@@ -7,17 +7,22 @@ import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import { DownloadIcon, DownloadedIcon, PlayIcon, ShuffleIcon } from "@/components/icons";
 import { useDownloads } from "@/hooks/useDownloads";
-import { legacyPlaylistTracks, type DownloadEntry, type DownloadKind } from "@/lib/offlineDownloads";
+import { useStrings } from "@/hooks/useStrings";
+import { legacyPlaylistTracks, type DownloadEntry } from "@/lib/offlineDownloads";
 import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
+import { libraryStrings } from "../libraryStrings";
 import TabHeader from "./TabHeader";
 
-const KIND_LABELS: Record<DownloadKind, string> = {
-  playlist: "Playlist",
-  liked: "Lieblingssongs",
-  album: "Album",
-};
+/** Liked Songs were stored under their name in the language of that time. */
+function entryName(id: string, info: DownloadEntry): string {
+  return info.kind === "liked" || id === "liked" ? libraryStrings.likedSongs : info.name;
+}
+
+function kindLabel(info: DownloadEntry): string {
+  return info.kind === "liked" ? libraryStrings.likedSongs : libraryStrings.downloads.kinds[info.kind ?? "playlist"];
+}
 
 function entryHref(id: string, info: DownloadEntry): string {
   if (info.kind === "liked" || id === "liked") return "/library?tab=liked";
@@ -27,13 +32,13 @@ function entryHref(id: string, info: DownloadEntry): string {
   return `/playlist/${encodeURIComponent(id)}`;
 }
 
-function playOfflineEntry(info: DownloadEntry, shuffled: boolean) {
+function playOfflineEntry(id: string, info: DownloadEntry, shuffled: boolean) {
   const tracks = info.tracks;
   if (!tracks || tracks.length === 0) {
-    toast.info("Lade diese Sammlung einmal neu herunter, um sie direkt im Offline-Modus abzuspielen.");
+    toast.info(libraryStrings.downloads.reloadNeeded);
     return;
   }
-  usePlayerStore.getState().playQueue(tracks, shuffled ? "shuffle" : 0, info.name);
+  usePlayerStore.getState().playQueue(tracks, shuffled ? "shuffle" : 0, entryName(id, info));
 }
 
 /** Collections stored for offline listening on this device (playable with zero network). */
@@ -44,6 +49,7 @@ export default function DownloadsTab({
   playlistsHref: string;
   offlineOnly?: boolean;
 }) {
+  const s = useStrings(libraryStrings);
   const { downloads, removeDownload, clearAllDownloads, supported } = useDownloads();
   const [removing, setRemoving] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -63,9 +69,9 @@ export default function DownloadsTab({
       } else {
         await removeDownload(id, await legacyPlaylistTracks(id, downloads[id].name));
       }
-      toast.info("Offline-Download entfernt.");
+      toast.info(libraryStrings.downloads.removed);
     } catch (error) {
-      toast.error(`Download konnte nicht entfernt werden: ${userMessage(error)}`);
+      toast.error(libraryStrings.downloads.removeFailed(userMessage(error)));
     } finally {
       removeRequest.current = null;
       setRemoving(null);
@@ -80,9 +86,9 @@ export default function DownloadsTab({
     try {
       await clearAllDownloads();
       setConfirmClear(false);
-      toast.info("Alle Offline-Downloads auf diesem Gerät wurden gelöscht.");
+      toast.info(libraryStrings.downloads.cleared);
     } catch (error) {
-      setClearError(`Offline-Downloads konnten nicht gelöscht werden: ${userMessage(error)}`);
+      setClearError(libraryStrings.downloads.clearFailed(userMessage(error)));
     } finally {
       removeRequest.current = null;
       setRemoving(null);
@@ -91,36 +97,36 @@ export default function DownloadsTab({
 
   return (
     <section aria-labelledby="download-heading" className="@container/downloads">
-      <TabHeader id="download-heading" title="Offline hören" meta="Nur auf diesem Gerät gespeichert." />
+      <TabHeader id="download-heading" title={s.downloads.title} meta={s.downloads.deviceOnly} />
 
       {!supported ? (
-        <EmptyState icon={<DownloadIcon width={24} height={24} />} title="Offline-Downloads sind hier nicht verfügbar">
-          Dieser Browser unterstützt keinen Offline-Speicher. In einem aktuellen Browser oder der installierten App kannst du Playlists herunterladen.
+        <EmptyState icon={<DownloadIcon width={24} height={24} />} title={s.downloads.unsupported}>
+          {s.downloads.unsupportedBody}
         </EmptyState>
       ) : entries.length === 0 ? (
         <EmptyState
           icon={<DownloadIcon width={24} height={24} />}
-          title="Noch keine Downloads"
+          title={s.downloads.empty}
           action={
             !offlineOnly && (
               <Link href={playlistsHref} scroll={false} className="action-secondary">
-                Deine Playlists öffnen
+                {s.downloads.openPlaylists}
               </Link>
             )
           }
         >
-          Öffne eine Playlist, ein Album oder deine Lieblingssongs und wähle „Offline verfügbar machen“.
+          {s.downloads.emptyBody}
         </EmptyState>
       ) : (
         <ul className="flex flex-col divide-y divide-hairline">
           {entries.map(([id, info]) => {
             const hasSnapshot = Array.isArray(info.tracks) && info.tracks.length > 0;
-            const kindLabel = KIND_LABELS[info.kind ?? "playlist"];
+            const name = entryName(id, info);
             const titleBlock = (
               <>
-                <span className="block text-sm font-semibold [overflow-wrap:anywhere] group-hover:underline">{info.name}</span>
+                <span className="block text-sm font-semibold [overflow-wrap:anywhere] group-hover:underline">{name}</span>
                 <span className="mt-0.5 block text-xs text-muted">
-                  {kindLabel} · {info.total} Titel offline
+                  {s.downloads.summary(kindLabel(info), info.total)}
                 </span>
               </>
             );
@@ -145,18 +151,18 @@ export default function DownloadsTab({
                     <>
                       <button
                         type="button"
-                        onClick={() => playOffline(info, false)}
-                        aria-label={`${info.name} offline abspielen`}
-                        title="Offline abspielen"
+                        onClick={() => playOffline(id, info, false)}
+                        aria-label={s.downloads.play(name)}
+                        title={s.downloads.playShort}
                         className="play-fab h-11 w-11 shadow-none"
                       >
                         <PlayIcon width={17} height={17} />
                       </button>
                       <button
                         type="button"
-                        onClick={() => playOffline(info, true)}
-                        aria-label={`${info.name} zufällig offline abspielen`}
-                        title="Zufällig offline abspielen"
+                        onClick={() => playOffline(id, info, true)}
+                        aria-label={s.downloads.shuffle(name)}
+                        title={s.downloads.shuffleShort}
                         className="action-icon h-11 w-11"
                       >
                         <ShuffleIcon width={17} height={17} />
@@ -167,10 +173,10 @@ export default function DownloadsTab({
                     type="button"
                     onClick={() => void handleRemove(id)}
                     disabled={removing !== null}
-                    aria-label={`Download entfernen: ${info.name}`}
+                    aria-label={s.downloads.removeLabel(name)}
                     className="action-secondary ml-auto min-h-11 shrink-0 px-4 text-xs sm:min-h-9"
                   >
-                    {removing === id ? "Entfernt…" : "Entfernen"}
+                    {removing === id ? s.downloads.removing : s.downloads.remove}
                   </button>
                 </div>
               </li>
@@ -190,25 +196,25 @@ export default function DownloadsTab({
               setConfirmClear(true);
             }}
           >
-            Alle Offline-Downloads löschen
+            {s.downloads.clearAll}
           </button>
         </div>
       )}
 
       <Modal
         open={confirmClear}
-        title="Alle Offline-Downloads löschen"
-        description="Die gespeicherte Musik dieser Sammlungen wird auf diesem Gerät gelöscht. Deine Playlists und Likes bleiben in deiner Bibliothek erhalten und können erneut heruntergeladen werden."
+        title={s.downloads.clearAll}
+        description={s.downloads.clearBody}
         onClose={() => {
           if (removing !== "all") setConfirmClear(false);
         }}
         footer={
           <>
             <button type="button" data-dialog-autofocus className="action-secondary" disabled={removing === "all"} onClick={() => setConfirmClear(false)}>
-              Abbrechen
+              {s.cancel}
             </button>
             <button type="button" className="action-secondary action-danger" disabled={removing === "all"} onClick={() => void handleClear()}>
-              {removing === "all" ? "Wird gelöscht…" : "Offline-Downloads löschen"}
+              {removing === "all" ? s.downloads.clearing : s.downloads.clear}
             </button>
           </>
         }
@@ -216,7 +222,7 @@ export default function DownloadsTab({
         <ul className="flex flex-col gap-2 text-sm">
           {entries.map(([id, info]) => (
             <li key={id} className="truncate">
-              {info.name} <span className="text-muted">({info.total} Titel)</span>
+              {entryName(id, info)} <span className="text-muted">{s.downloads.tracks(info.total)}</span>
             </li>
           ))}
         </ul>

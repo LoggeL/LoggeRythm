@@ -1,3 +1,4 @@
+import { localeTag } from "../../lib/i18n";
 import type { Track } from "../../types";
 
 export type SearchTab = "all" | "track" | "album" | "artist" | "playlist" | "profile";
@@ -7,7 +8,7 @@ export function sortSearchTracks(tracks: Track[], sort: SearchSort): Track[] {
   if (sort === "relevance") return tracks;
   const sorted = [...tracks];
   if (sort === "title")
-    sorted.sort((a, b) => a.title.localeCompare(b.title, "de"));
+    sorted.sort((a, b) => a.title.localeCompare(b.title, localeTag()));
   if (sort === "dur-asc")
     sorted.sort((a, b) => a.duration_sec - b.duration_sec);
   if (sort === "dur-desc")
@@ -18,7 +19,7 @@ export function sortSearchTracks(tracks: Track[], sort: SearchSort): Track[] {
 export type TopHit<T, A> = { kind: "artist"; artist: A } | { kind: "track"; track: T; index: number };
 
 function comparable(value: string): string {
-  return value.trim().toLocaleLowerCase("de");
+  return value.trim().toLowerCase();
 }
 
 /**

@@ -2,6 +2,7 @@ import type { KaraokePitchNote } from "@/types";
 import type { KaraokeStemEngine } from "./stemEngine";
 import { KaraokeScorer } from "./scoring";
 import { recordAttempt, type PracticeRange, type PracticeResult } from "./practice";
+import { singingStrings } from "./singingStrings";
 
 export interface PracticeView extends PracticeResult {
   range: PracticeRange;
@@ -89,7 +90,7 @@ export class PracticeSession {
     void this.engine.play().catch((cause: unknown) => {
       if (this.closed || this.generation !== generation) return;
       this.pause();
-      this.reportError(`Die Übung konnte nicht starten. ${cause instanceof Error ? cause.message : String(cause)}`);
+      this.reportError(singingStrings.practice.startFailed(cause instanceof Error ? cause.message : String(cause)));
     });
   }
 

@@ -17,17 +17,17 @@ import { googleOAuthErrorMessage } from "@/lib/googleAuth";
 import { passkeyErrorMessage, signUpWithPasskey } from "@/lib/passkeys";
 import { shouldRemoveQueryForUserChange } from "@/lib/queryPersistence";
 import { userMessage } from "@/lib/userMessage";
+import { authStrings } from "@/components/authStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 const PASSWORD_MIN = 8;
 type FieldErrors = { displayName: string | null; email: string | null; password: string | null };
 const NO_ERRORS: FieldErrors = { displayName: null, email: null, password: null };
 type Method = "password" | "passkey";
-const METHODS: { value: Method; label: string }[] = [
-  { value: "password", label: "Passwort" },
-  { value: "passkey", label: "Passkey" },
-];
+const METHODS: Method[] = ["password", "passkey"];
 
 function RegisterForm() {
+  const s = useStrings(authStrings);
   const router = useRouter();
   const qc = useQueryClient();
   const searchParams = useSearchParams();
@@ -52,12 +52,12 @@ function RegisterForm() {
     e.preventDefault();
     if (inFlight.current) return;
     const invalid: FieldErrors = {
-      displayName: displayName.trim() ? null : "Bitte gib einen Anzeigenamen ein.",
+      displayName: displayName.trim() ? null : s.register.displayNameMissing,
       email: emailError(email),
       password:
         method === "passkey" || password.length >= PASSWORD_MIN
           ? null
-          : `Das Passwort braucht mindestens ${PASSWORD_MIN} Zeichen.`,
+          : s.passwordTooShort(PASSWORD_MIN),
     };
     setFieldErrors(invalid);
     setError(null);
@@ -80,15 +80,16 @@ function RegisterForm() {
     }
   }
 
+  const shownError = error ?? oauthError;
   return (
     <AuthCard
-      title="Konto erstellen"
-      subtitle={invite ? undefined : "Nach der Registrierung gibt ein Admin dein Konto frei."}
+      title={s.createAccount}
+      subtitle={invite ? undefined : s.register.subtitle}
       footer={
         <>
-          <span>Bereits ein Konto?</span>
+          <span>{s.register.hasAccount}</span>
           <Link href={buildAuthHref("/login", nextPath)} className="action-secondary min-h-11">
-            Anmelden
+            {s.signIn}
           </Link>
         </>
       }
@@ -96,12 +97,12 @@ function RegisterForm() {
       {invite && (
         <p className="mb-7 flex items-start gap-2.5 border-l-2 border-success pl-3.5 text-sm leading-relaxed">
           <CheckCircleIcon aria-hidden className="mt-0.5 shrink-0 text-success" />
-          Du wurdest eingeladen – dein Konto ist sofort freigeschaltet.
+          {s.register.invited}
         </p>
       )}
       <form onSubmit={submit} noValidate aria-busy={loading} className="flex flex-col gap-5">
         <TextField
-          label="Anzeigename"
+          label={s.register.displayName}
           type="text"
           name="display_name"
           autoComplete="nickname"
@@ -111,14 +112,14 @@ function RegisterForm() {
           required
           value={displayName}
           error={fieldErrors.displayName}
-          hint="So sehen dich andere, z. B. in Partys."
+          hint={s.register.displayNameHint}
           onChange={(e) => {
             setDisplayName(e.target.value);
             clearError("displayName");
           }}
         />
         <TextField
-          label="E-Mail"
+          label={s.email}
           type="email"
           name="email"
           autoComplete="email"
@@ -137,30 +138,30 @@ function RegisterForm() {
         />
         {passkeysOffered && (
           <fieldset className="flex flex-col gap-2">
-            <legend className="label-mono mb-2">Anmeldung</legend>
+            <legend className="label-mono mb-2">{s.register.method}</legend>
             <div className="grid grid-cols-2 gap-1 rounded-full bg-white/[0.06] p-1">
               {METHODS.map((option) => (
                 <label
-                  key={option.value}
+                  key={option}
                   className={`flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full text-sm font-semibold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-soft ${
-                    method === option.value ? "bg-foreground text-background" : "text-muted hover:text-foreground"
+                    method === option ? "bg-foreground text-background" : "text-muted hover:text-foreground"
                   }`}
                 >
                   <input
                     type="radio"
                     name="method"
-                    value={option.value}
-                    checked={method === option.value}
+                    value={option}
+                    checked={method === option}
                     disabled={loading}
                     onChange={() => {
-                      setMethod(option.value);
+                      setMethod(option);
                       clearError("password");
                       setError(null);
                     }}
                     className="sr-only"
                   />
-                  {option.value === "passkey" && <PasskeyIcon width={16} height={16} aria-hidden />}
-                  {option.label}
+                  {option === "passkey" && <PasskeyIcon width={16} height={16} aria-hidden />}
+                  {s.register.methods[option]}
                 </label>
               ))}
             </div>
@@ -168,7 +169,7 @@ function RegisterForm() {
         )}
         {method === "password" ? (
           <PasswordField
-            label="Passwort"
+            label={s.password}
             name="password"
             autoComplete="new-password"
             enterKeyHint="go"
@@ -178,7 +179,7 @@ function RegisterForm() {
             maxLength={128}
             value={password}
             error={fieldErrors.password}
-            hint={`Mindestens ${PASSWORD_MIN} Zeichen.`}
+            hint={s.passwordHint(PASSWORD_MIN)}
             onChange={(e) => {
               setPassword(e.target.value);
               clearError("password");
@@ -186,17 +187,16 @@ function RegisterForm() {
           />
         ) : (
           <p className="text-[13px] leading-relaxed text-muted">
-            Ohne Passwort: Dein Gerät oder Passwortmanager speichert einen Passkey. Du meldest dich dann mit
-            Fingerabdruck, Gesicht oder Geräte-PIN an.
+            {s.register.passkeyBody}
           </p>
         )}
-        {(error ?? oauthError) && (
+        {shownError && (
           <p role="alert" className="error-panel">
-            Registrierung fehlgeschlagen: {error ?? oauthError}
+            {s.register.failed(shownError)}
           </p>
         )}
-        <SubmitButton loading={loading} loadingLabel={method === "passkey" ? "Passkey wird erstellt…" : "Konto wird erstellt…"}>
-          {method === "passkey" ? "Mit Passkey registrieren" : "Registrieren"}
+        <SubmitButton loading={loading} loadingLabel={method === "passkey" ? s.register.passkeyBusy : s.register.busy}>
+          {method === "passkey" ? s.register.passkeySubmit : s.signUp}
         </SubmitButton>
       </form>
       <GoogleAuthButton

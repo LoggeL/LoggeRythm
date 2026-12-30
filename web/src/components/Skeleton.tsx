@@ -1,3 +1,9 @@
+"use client";
+
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useStrings } from "@/hooks/useStrings";
+import { trackStrings } from "./trackStrings";
+
 const DEFAULT_GRID = "grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-2 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6";
 
 /**
@@ -5,8 +11,9 @@ const DEFAULT_GRID = "grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-2 lg:grid-col
  * `grid` takes the grid classes of the list that replaces it when they differ from the default.
  */
 export function CardGridSkeleton({ count = 10, grid = DEFAULT_GRID }: { count?: number; grid?: string }) {
+  const ui = useStrings(uiStrings);
   return (
-    <div role="status" aria-label="Wird geladen" className={grid}>
+    <div role="status" aria-label={ui.loading} className={grid}>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="min-w-0 p-1.5 sm:p-2">
           <div className="skeleton mb-3 aspect-square w-full rounded-art" />
@@ -20,8 +27,9 @@ export function CardGridSkeleton({ count = 10, grid = DEFAULT_GRID }: { count?: 
 
 /** Placeholder rows with the height and rhythm of TrackRow. */
 export function RowListSkeleton({ count = 8 }: { count?: number }) {
+  const s = useStrings(trackStrings);
   return (
-    <div role="status" aria-label="Titel werden geladen" className="flex flex-col">
+    <div role="status" aria-label={s.loading} className="flex flex-col">
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="flex min-h-14 items-center gap-3 px-2 py-1.5 sm:px-3">
           <div className="skeleton hidden h-3 w-4 shrink-0 rounded sm:mx-2.5 sm:block" />
@@ -39,8 +47,9 @@ export function RowListSkeleton({ count = 8 }: { count?: number }) {
 
 /** Placeholder with the proportions of CollectionHero (artwork, title, actions). */
 export function DetailHeaderSkeleton({ round = false }: { round?: boolean }) {
+  const ui = useStrings(uiStrings);
   return (
-    <div role="status" aria-label="Wird geladen" className="pb-4 pt-2 sm:pb-6">
+    <div role="status" aria-label={ui.loading} className="pb-4 pt-2 sm:pb-6">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:gap-[clamp(1.25rem,3vw,2.25rem)]">
         <div className={`skeleton aspect-square w-[min(58vw,14rem)] shrink-0 max-sm:mx-auto sm:w-[clamp(11rem,22vw,17rem)] ${round ? "rounded-full" : "rounded-[var(--radius-card)]"}`} />
         <div className="min-w-0 flex-1 pb-1">

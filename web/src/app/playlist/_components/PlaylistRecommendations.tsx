@@ -7,15 +7,14 @@ import { newRecommendationSeed } from "@/lib/smartShuffle";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { formatTime } from "@/lib/format";
 import { useAddToPlaylist } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import Cover from "@/components/ui/Cover";
 import QueryError from "@/components/ui/QueryError";
 import { PlusIcon, RefreshIcon, SpinnerIcon } from "@/components/icons";
 import type { Track } from "@/types";
-
-const TITLE = "Passende Titel";
-
+import { playlistToolsStrings } from "./playlistToolsStrings";
 
 /**
  * "Passende Titel" under an editable playlist: Deezer songs that fit it and
@@ -29,6 +28,8 @@ export default function PlaylistRecommendations({
   playlistId: string;
   existingTrackIds: ReadonlySet<string>;
 }) {
+  const s = useStrings(playlistToolsStrings);
+  const title = s.recommendations.title;
   const [seed, setSeed] = useState(() => newRecommendationSeed());
   const [addingId, setAddingId] = useState<string | null>(null);
   const addToPlaylist = useAddToPlaylist();
@@ -53,18 +54,18 @@ export default function PlaylistRecommendations({
     addToPlaylist.mutate(
       { id: playlistId, track },
       {
-        onSuccess: () => toast.success(`„${track.title}“ hinzugefügt.`),
+        onSuccess: () => toast.success(playlistToolsStrings.trackAdded(track.title)),
         onSettled: () => setAddingId(null),
       },
     );
   }
 
   return (
-    <section aria-label={TITLE} className="mt-8 border-t border-hairline pt-6">
+    <section aria-label={title} className="mt-8 border-t border-hairline pt-6">
       <div className="flex items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold tracking-tight">{TITLE}</h2>
-          <p className="text-sm text-muted">Basierend auf den Titeln in dieser Playlist</p>
+          <h2 className="font-display text-lg font-bold tracking-tight">{title}</h2>
+          <p className="text-sm text-muted">{s.recommendations.subtitle}</p>
         </div>
         <button
           type="button"
@@ -73,14 +74,14 @@ export default function PlaylistRecommendations({
           onClick={() => setSeed(newRecommendationSeed())}
         >
           <RefreshIcon width={14} height={14} />
-          Neu laden
+          {s.recommendations.reload}
         </button>
       </div>
 
-      <QueryError label={TITLE} query={query} className="mt-3" />
+      <QueryError label={title} query={query} className="mt-3" />
 
       {query.isPending && !query.isError && (
-        <div role="status" aria-label="Vorschläge werden geladen" className="mt-3 flex flex-col gap-1">
+        <div role="status" aria-label={s.recommendations.loading} className="mt-3 flex flex-col gap-1">
           {[0, 1, 2].map((row) => (
             <div key={row} className="flex items-center gap-3 py-2">
               <span className="skeleton h-10 w-10 shrink-0 rounded-md" />
@@ -95,7 +96,7 @@ export default function PlaylistRecommendations({
 
       {query.isSuccess && tracks.length === 0 && (
         <p role="status" className="mt-3 text-sm text-muted">
-          Gerade keine neuen Vorschläge. Lade später neu.
+          {s.recommendations.empty}
         </p>
       )}
 
@@ -107,8 +108,8 @@ export default function PlaylistRecommendations({
               <li key={id} className="flex items-center gap-3 py-2">
                 <button
                   type="button"
-                  onClick={() => playQueue(tracks, index, TITLE)}
-                  aria-label={`${track.title} abspielen`}
+                  onClick={() => playQueue(tracks, index, title)}
+                  aria-label={s.recommendations.play(track.title)}
                   className="flex min-w-0 flex-1 items-center gap-3 text-left"
                 >
                   <Cover src={track.cover} className="h-10 w-10 shrink-0 rounded-md" />
@@ -127,7 +128,7 @@ export default function PlaylistRecommendations({
                   type="button"
                   disabled={addingId !== null}
                   onClick={() => handleAdd(track)}
-                  aria-label={`${track.title} zur Playlist hinzufügen`}
+                  aria-label={s.addTrack(track.title)}
                   className="action-secondary min-h-9 shrink-0 px-3 text-xs"
                 >
                   {addingId === id ? (

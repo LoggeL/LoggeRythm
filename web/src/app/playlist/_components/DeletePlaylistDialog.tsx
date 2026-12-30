@@ -2,11 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useDeletePlaylist } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import Modal from "@/components/Modal";
 import { userMessage } from "@/lib/userMessage";
+import { playlistPageStrings } from "./playlistPageStrings";
 
 /** Confirms deleting a playlist, then returns to the library. */
 export default function DeletePlaylistDialog({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
+  const s = useStrings(playlistPageStrings);
   const router = useRouter();
   const remove = useDeletePlaylist();
 
@@ -17,12 +20,12 @@ export default function DeletePlaylistDialog({ id, name, onClose }: { id: string
       onClose={() => {
         if (!remove.isPending) onClose();
       }}
-      title="Playlist löschen?"
-      description={<>„{name}“ wird endgültig gelöscht. Das kann nicht rückgängig gemacht werden.</>}
+      title={s.delete.title}
+      description={s.delete.body(name)}
       footer={
         <>
           <button type="button" data-dialog-autofocus onClick={onClose} disabled={remove.isPending} className="action-secondary">
-            Abbrechen
+            {s.cancel}
           </button>
           <button
             type="button"
@@ -32,14 +35,14 @@ export default function DeletePlaylistDialog({ id, name, onClose }: { id: string
             disabled={remove.isPending}
             className="action-secondary action-danger border-danger/40 hover:border-danger/70"
           >
-            {remove.isPending ? "Wird gelöscht…" : "Löschen"}
+            {remove.isPending ? s.delete.busy : s.delete.confirm}
           </button>
         </>
       }
     >
       {remove.isError ? (
         <p role="alert" className="error-panel">
-          Playlist konnte nicht gelöscht werden: {userMessage(remove.error)}
+          {s.delete.failed(userMessage(remove.error))}
         </p>
       ) : null}
     </Modal>

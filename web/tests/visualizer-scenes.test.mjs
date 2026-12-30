@@ -5,6 +5,7 @@ import { resolveSourceImports } from "./support/resolve.mjs";
 // genreListener imports "./visualizerScenes" without an extension, like the app's bundler expects.
 const resolver = resolveSourceImports();
 const scenes = await import("../src/lib/visualizerScenes.ts");
+const { visualizerStrings } = await import("../src/lib/visualizerStrings.ts");
 const { classifyFeatures, createGenreListener, SCENE_REFERENCES } = await import("../src/lib/genreListener.ts");
 resolver.deregister();
 
@@ -30,7 +31,7 @@ test("Deezer genres map onto genre scenes; the first genre with a scene wins", (
   assert.deepEqual(metadataScene([{ id: "116", name: "Rap/Hip Hop" }, { id: "132", name: "Pop" }]), { scene: "monolith", genre: "Rap/Hip Hop" });
   assert.equal(metadataScene([{ id: "466", name: "Folk" }]), null);
   assert.equal(metadataScene([]), null);
-  for (const key of SCENE_KEYS) assert.equal(typeof scenes.SCENE_LABELS[key], "string");
+  for (const key of SCENE_KEYS) assert.equal(typeof visualizerStrings.scenes[key], "string");
 });
 
 const guess = (scene, p) => [{ scene, p }, ...GENRE_SCENES.filter((s) => s !== scene).map((s) => ({ scene: s, p: (1 - p) / 5 }))];

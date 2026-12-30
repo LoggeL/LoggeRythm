@@ -1,4 +1,8 @@
+"use client";
+
 import { ClockIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
+import { trackStrings } from "./trackStrings";
 import styles from "./trackList.module.css";
 
 /**
@@ -18,13 +22,14 @@ export function TrackListHeader({
   /** Heading of the note column, for lists whose rows carry a `note`. */
   noteLabel?: string;
 }) {
+  const { columns } = useStrings(trackStrings);
   return (
     <div className={styles.header} data-album={showAlbum} data-popularity={showPopularity} data-handle={reorderable} data-note={noteLabel !== undefined} aria-hidden="true">
       <span className={styles.headerIndex}>#</span>
-      <span>Titel</span>
-      {showAlbum && <span className={styles.headerAlbum}>Album</span>}
+      <span>{columns.title}</span>
+      {showAlbum && <span className={styles.headerAlbum}>{columns.album}</span>}
       {noteLabel !== undefined && <span className={styles.headerNote}>{noteLabel}</span>}
-      <span className={styles.headerDuration} title="Dauer">
+      <span className={styles.headerDuration} title={columns.duration}>
         <ClockIcon width={15} height={15} className="ml-auto" />
       </span>
     </div>

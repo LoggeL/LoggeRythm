@@ -2,6 +2,8 @@
 
 import { DownloadedIcon } from "@/components/icons";
 import Tooltip from "@/components/ui/Tooltip";
+import { useStrings } from "@/hooks/useStrings";
+import { offlineStrings } from "@/lib/offlineStrings";
 import { reportTrackCacheFailure, retryTrackCacheStatus, useTrackCacheError, useTrackCacheState } from "@/store/downloads";
 
 /**
@@ -28,6 +30,7 @@ export default function CacheMarker({
   externalError?: string | null;
   onRetryExternal?: () => void | Promise<void>;
 }) {
+  const s = useStrings(offlineStrings).marker;
   const storeState = useTrackCacheState(trackId, !skipStoreFetch);
   const storeError = useTrackCacheError();
   const state = skipStoreFetch
@@ -43,17 +46,17 @@ export default function CacheMarker({
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 ${className}`}>
       {state && (
-        <Tooltip label={local ? "Offline auf diesem Gerät verfügbar" : "Auf dem Server gespeichert"}>
+        <Tooltip label={local ? s.onDevice : s.onServer}>
           <span className={`inline-flex ${local ? "text-success" : "text-subtle"}`}>
-            <DownloadedIcon aria-label={local ? "Offline verfügbar" : "Auf dem Server gespeichert"} />
+            <DownloadedIcon aria-label={local ? s.onDeviceShort : s.onServer} />
           </span>
         </Tooltip>
       )}
       {error && (
         <button
           type="button"
-          title={`${error} Erneut versuchen.`}
-          aria-label={`Cache-Status fehlgeschlagen: ${error}. Erneut versuchen.`}
+          title={s.retry(error)}
+          aria-label={s.failed(error)}
           className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-danger/40 text-xs font-semibold text-danger"
           onClick={(event) => {
             event.stopPropagation();

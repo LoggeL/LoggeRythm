@@ -12,6 +12,7 @@ import {
   buildConnectPlaybackSnapshot,
   executeLocalConnectCommand,
 } from "@/lib/connectCommands";
+import { connectStrings } from "@/lib/connectStrings";
 import {
   activeRemoteDevice,
   canControlActiveVolume,
@@ -42,14 +43,14 @@ export function createConnectRemoteBridge(
   const guardRemoteVolume = (): boolean => {
     const connect = useConnectStore.getState();
     if (connect.status !== "connected") {
-      toast.error("Die Lautstärke kann erst nach dem Wiederverbinden geändert werden.");
+      toast.error(connectStrings.volumeAfterReconnect);
       return false;
     }
     if (canControlActiveVolume(connect)) return true;
     const remote = activeRemoteDevice(connect);
-    const name = remote?.name ?? "dem Zielgerät";
+    const name = remote?.name ?? connectStrings.targetDevice;
     if (onVolumeUnsupported) onVolumeUnsupported(name);
-    else toast.info(`Lautstärke wird direkt auf „${name}“ geregelt.`);
+    else toast.info(connectStrings.volumeOnDevice(name));
     return false;
   };
 
@@ -65,7 +66,7 @@ export function createConnectRemoteBridge(
     playQueue: (tracks, startIndex = 0, context) =>
       dispatch("play_tracks", playTracksPayload(tracks, startIndex, context)),
     playShuffledQueue: (tracks, context) => {
-      if (!dispatchSequence) throw new Error("Connect kann die Zufallswiedergabe ohne Befehlsbestätigung nicht starten.");
+      if (!dispatchSequence) throw new Error(connectStrings.shuffleNeedsAck);
       dispatchSequence([
         { action: "play_tracks", payload: playTracksPayload(tracks, 0, context) },
         { action: "set_shuffle", payload: { shuffle: true } },
@@ -114,19 +115,19 @@ async function sendToCurrentDevice(commands: readonly RemoteCommand[]) {
   const { activeDeviceId, actions } = useConnectStore.getState();
   const bridge = usePlayerStore.getState().remoteBridge;
   if (!activeDeviceId || !actions || !bridge) {
-    throw new Error("Connect ist nicht mit dem Zielgerät verbunden.");
+    throw new Error(connectStrings.targetNotConnected);
   }
   for (const { action, payload } of commands) {
     const current = useConnectStore.getState();
     if (!isControllingRemoteDevice(current)) {
-      throw new Error("Connect ist nicht mit dem Zielgerät verbunden.");
+      throw new Error(connectStrings.targetNotConnected);
     }
     if (
       current.actions !== actions ||
       current.activeDeviceId !== activeDeviceId ||
       usePlayerStore.getState().remoteBridge !== bridge
     ) {
-      throw new Error("Der Connect-Befehl wurde abgebrochen, weil sich das Zielgerät geändert hat.");
+      throw new Error(connectStrings.commandAborted);
     }
     await actions.sendCommand(action, payload, activeDeviceId);
   }
@@ -269,7 +270,7 @@ export default function ConnectEngine() {
           state: snapshot,
         });
       } catch (cause) {
-        toast.error(`Connect-Status konnte nicht gesendet werden: ${cause instanceof Error ? cause.message : String(cause)}`);
+        toast.error(connectStrings.stateNotSent(cause instanceof Error ? cause.message : String(cause)));
       }
     };
 
@@ -279,7 +280,7 @@ export default function ConnectEngine() {
       targetDeviceId?: string | null,
     ) => {
       const sock = socketRef.current;
-      if (!sock) throw new Error("Connect-WebSocket ist nicht aktiv.");
+      if (!sock) throw new Error(connectStrings.notActive);
       await sock.sendWithAck(
         (requestId) => ({
           type: "command",
@@ -288,7 +289,7 @@ export default function ConnectEngine() {
           action,
           payload,
         }),
-        `Connect-Befehl "${action}"`,
+        connectStrings.commandLabel(action),
       );
     };
 
@@ -357,7 +358,7 @@ export default function ConnectEngine() {
         case "activate": {
           const party = usePartyStore.getState();
           if (party.active && !party.detached) {
-            toast.info("Wiedergabe-Übertragung ignoriert, solange eine Jam aktiv ist.");
+            toast.info(connectStrings.ignoredInJam);
             return;
           }
           runWhileApplyingRemote(() => {
@@ -374,7 +375,7 @@ export default function ConnectEngine() {
             player.setRemoteBridge(buildRemoteBridge());
           }
           if (msg.reason === "transferred") {
-            toast.info("Wiedergabe wurde auf ein anderes Gerät übertragen.");
+            toast.info(connectStrings.movedAway);
           }
           return;
         }
@@ -386,7 +387,7 @@ export default function ConnectEngine() {
               type: "command_ack",
               command_id: msg.command_id,
               ok: false,
-              error: `Dieses Gerät folgt gerade einer Jam – ${party.hostName} steuert die Wiedergabe.`,
+              error: connectStrings.refusedFollowingJam(party.hostName),
             });
             return;
           }
@@ -398,7 +399,7 @@ export default function ConnectEngine() {
               type: "command_ack",
               command_id: msg.command_id,
               ok: false,
-              error: "Dieses Gerät steuert aktuell ein anderes Gerät und kann den Befehl nicht lokal ausführen.",
+              error: connectStrings.refusedControlling,
             });
             return;
           }
@@ -426,18 +427,18 @@ export default function ConnectEngine() {
               ok: false,
               error: detail,
             });
-            toast.error(`Remote-Befehl fehlgeschlagen: ${detail}`);
+            toast.error(connectStrings.remoteFailedBecause(detail));
           }
           return;
         }
         case "command_result":
           if (!msg.ok && !msg.request_id) {
-            toast.error(msg.error || "Remote-Befehl fehlgeschlagen.");
+            toast.error(msg.error || connectStrings.remoteFailed);
           }
           return;
         case "error":
           if (!msg.request_id) {
-            toast.error(`Connect-Fehler (${msg.code}): ${msg.detail}`);
+            toast.error(connectStrings.serverError(msg.code, msg.detail));
           }
           return;
       }

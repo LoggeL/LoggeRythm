@@ -5,6 +5,9 @@ import { useMe } from "@/hooks/useAuth";
 import { useFollowing, useToggleFollow } from "@/hooks/useFollows";
 import { CheckIcon, PlusIcon } from "@/components/icons";
 import QueryError from "@/components/ui/QueryError";
+import { artistStrings } from "@/components/artistStrings";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useStrings } from "@/hooks/useStrings";
 import type { ArtistSummary } from "@/types";
 
 const BUTTON = "action-secondary min-w-[7.75rem] px-4";
@@ -16,6 +19,7 @@ const FOLLOWING = "border-foreground/30 bg-foreground/[0.08]";
  * disabled instead of guessing a state.
  */
 export function FollowButton({ artist }: { artist: ArtistSummary }) {
+  const s = useStrings(artistStrings).follow;
   const account = useMe();
   const me = account.data;
   const follows = useFollowing(!!me);
@@ -23,7 +27,7 @@ export function FollowButton({ artist }: { artist: ArtistSummary }) {
   const idle = (
     <>
       <PlusIcon aria-hidden="true" width={16} height={16} />
-      Folgen
+      {s.follow}
     </>
   );
 
@@ -36,11 +40,11 @@ export function FollowButton({ artist }: { artist: ArtistSummary }) {
   }
   if (!me) {
     return account.isError ? (
-      <button type="button" disabled className={BUTTON} title="Dein Konto konnte nicht geladen werden.">
+      <button type="button" disabled className={BUTTON} title={s.accountFailed}>
         {idle}
       </button>
     ) : (
-      <Link href="/login" className={BUTTON} title="Melde dich an, um Künstlern zu folgen.">
+      <Link href="/login" className={BUTTON} title={s.signIn}>
         {idle}
       </Link>
     );
@@ -55,13 +59,13 @@ export function FollowButton({ artist }: { artist: ArtistSummary }) {
       disabled={unknown || toggleFollow.isPending}
       aria-pressed={following}
       aria-busy={follows.isLoading || toggleFollow.isPending}
-      title={follows.isError ? "Folgestatus unbekannt" : following ? "Nicht mehr folgen" : undefined}
+      title={follows.isError ? s.unknown : following ? s.unfollow : undefined}
       className={`${BUTTON} ${following ? FOLLOWING : ""}`}
     >
       {following ? (
         <>
           <CheckIcon aria-hidden="true" width={16} height={16} />
-          Gefolgt
+          {s.following}
         </>
       ) : (
         idle
@@ -72,12 +76,14 @@ export function FollowButton({ artist }: { artist: ArtistSummary }) {
 
 /** Reports account / follow-list failures that leave the follow state unknown. */
 export function FollowErrors() {
+  const s = useStrings(artistStrings).follow;
+  const ui = useStrings(uiStrings);
   const account = useMe();
   const follows = useFollowing(!!account.data);
   return (
     <>
-      <QueryError label="Deine Kontodaten" query={account} className="mb-4" />
-      {account.data && <QueryError label="Deine gefolgten Künstler" query={follows} className="mb-4" />}
+      <QueryError label={ui.accountData} query={account} className="mb-4" />
+      {account.data && <QueryError label={s.followedArtists} query={follows} className="mb-4" />}
     </>
   );
 }

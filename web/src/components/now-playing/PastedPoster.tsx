@@ -11,6 +11,8 @@ import {
   type TransitionDisplayState,
 } from "@/components/player/transitionDisplay";
 import Cover from "@/components/ui/Cover";
+import { useStrings } from "@/hooks/useStrings";
+import { nowPlayingStrings } from "./nowPlayingStrings";
 import PosterType from "./PosterType";
 import styles from "./fullscreen.module.css";
 
@@ -19,6 +21,7 @@ import styles from "./fullscreen.module.css";
  * rolled on exactly as far as the fade has come (`--transition-p`).
  */
 export default function PastedPoster({ display, night }: { display: TransitionDisplayState; night: boolean }) {
+  const s = useStrings(nowPlayingStrings);
   const incoming = display.phase === "idle" ? null : display.incoming;
   const palette = useCoverColors(incoming?.cover);
   if (display.phase === "idle" || !incoming) return null;
@@ -39,7 +42,7 @@ export default function PastedPoster({ display, night }: { display: TransitionDi
           </div>
           <div className={styles.copy}>
             <p className={styles.pasteLabel}>
-              Gleich · {transitionKindLabel(display.kind)}
+              {s.comingUp(transitionKindLabel(display.kind))}
               {display.phase === "active" ? ` ${formatTransitionRemaining(display.remainingSec)}` : ""}
             </p>
             <PosterType words={incoming.title.split(/\s+/).filter(Boolean)} maxRows={4} />

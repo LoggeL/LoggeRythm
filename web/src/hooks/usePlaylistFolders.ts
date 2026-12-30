@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { playlistMutationStrings } from "@/hooks/playlistMutationStrings";
 import { api } from "@/lib/api";
 import { useMe } from "@/hooks/useAuth";
 import { toast } from "@/store/toast";
@@ -43,9 +44,9 @@ export function useCreatePlaylistFolder() {
     onSuccess: (folder) => {
       if (!current()) return;
       qc.invalidateQueries({ queryKey: key });
-      toast.success(`Ordner „${folder.name}“ erstellt.`);
+      toast.success(playlistMutationStrings.folder.created(folder.name));
     },
-    onError: (err) => toast.error(`Ordner konnte nicht erstellt werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.folder.createFailed(userMessage(err))),
   });
 }
 
@@ -57,9 +58,9 @@ export function useRenamePlaylistFolder() {
     onSuccess: () => {
       if (!current()) return;
       qc.invalidateQueries({ queryKey: key });
-      toast.success("Ordner umbenannt.");
+      toast.success(playlistMutationStrings.folder.renamed);
     },
-    onError: (err) => toast.error(`Ordner konnte nicht umbenannt werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.folder.renameFailed(userMessage(err))),
   });
 }
 
@@ -71,9 +72,9 @@ export function useDeletePlaylistFolder() {
     onSuccess: () => {
       if (!current()) return;
       qc.invalidateQueries({ queryKey: key });
-      toast.success("Ordner gelöscht. Seine Playlists liegen wieder in der Mediathek.");
+      toast.success(playlistMutationStrings.folder.deleted);
     },
-    onError: (err) => toast.error(`Ordner konnte nicht gelöscht werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.folder.deleteFailed(userMessage(err))),
   });
 }
 
@@ -99,15 +100,15 @@ export function useMovePlaylistToFolder() {
         return;
       }
       if (fromFolderId === null) {
-        throw new Error("Die Playlist liegt in keinem Ordner, aus dem sie entfernt werden könnte.");
+        throw new Error(playlistMutationStrings.folder.notInFolder);
       }
       await api.removePlaylistFromFolder(fromFolderId, playlistId);
     },
     onSuccess: (_data, { folderId, targetName }) => {
       if (!current()) return;
       qc.invalidateQueries({ queryKey: key });
-      toast.success(folderId === null ? "Playlist liegt wieder in der Mediathek." : `In „${targetName}“ verschoben.`);
+      toast.success(folderId === null ? playlistMutationStrings.folder.movedOut : playlistMutationStrings.folder.moved(targetName));
     },
-    onError: (err) => toast.error(`Playlist konnte nicht verschoben werden: ${userMessage(err)}`),
+    onError: (err) => toast.error(playlistMutationStrings.folder.moveFailed(userMessage(err))),
   });
 }

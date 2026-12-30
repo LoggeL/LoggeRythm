@@ -16,13 +16,16 @@ import {
   useWrappedExhibition,
   useWrappedYears,
 } from "@/components/wrapped/exhibition/useExhibition";
+import { wrappedStrings } from "@/components/wrapped/exhibition/wrappedStrings";
 import { useMe } from "@/hooks/useAuth";
+import { useLocale, useStrings } from "@/hooks/useStrings";
 import { ApiError } from "@/lib/api";
 import { EXHIBIT_IDS, type ExhibitId, type WrappedExhibition } from "@/lib/exhibition/contract";
-import { dateOfLocal, editionLabel, exhibitNo, fmtDateMono, fmtInt, fmtListening } from "@/lib/exhibition/format";
+import { dateOfLocal, editionLabel, exhibitNo, fmtDateMono, fmtInt, fmtListening, serverText } from "@/lib/exhibition/format";
 import { availableExhibits, displayNumber, isShown, SHOWN_HALLS } from "@/lib/exhibition/timeline";
 import type { Scene } from "@/lib/exhibition/scene";
 import { EXHIBIT_PLAIN, EXHIBIT_TITLES, t, tn } from "@/lib/exhibition/strings";
+import type { AppLocale } from "@/lib/i18n";
 import { userMessage } from "@/lib/userMessage";
 
 type Mode = "story" | "rundgang" | "studio";
@@ -46,31 +49,32 @@ interface ParsedParams {
   problem: string | null;
 }
 
-function parseParams(params: URLSearchParams, currentYear: number | null): ParsedParams {
+function parseParams(params: URLSearchParams, currentYear: number | null, s: typeof wrappedStrings): ParsedParams {
   const out: ParsedParams = { year: currentYear, mode: null, exhibit: null, freeze: params.get("freeze") === "1", problem: null };
   const rawYear = params.get("year");
   if (rawYear !== null) {
     const year = Number(rawYear);
-    if (!/^\d{4}$/.test(rawYear) || !Number.isInteger(year)) out.problem = `Ungültiges Jahr „${rawYear}“ in der Adresse.`;
+    if (!/^\d{4}$/.test(rawYear) || !Number.isInteger(year)) out.problem = s.invalidYear(rawYear);
     else out.year = year;
   }
   const rawMode = params.get("mode");
   if (rawMode !== null) {
     if ((MODES as readonly string[]).includes(rawMode)) out.mode = rawMode as Mode;
-    else out.problem = `Unbekannte Ansicht „${rawMode}“ in der Adresse.`;
+    else out.problem = s.unknownView(rawMode);
   }
   const rawExhibit = params.get("exponat");
   if (rawExhibit !== null) {
-    if (!(EXHIBIT_IDS as readonly string[]).includes(rawExhibit)) out.problem = `Unbekanntes Bild „${rawExhibit}“ in der Adresse.`;
-    else if (!isShown(rawExhibit as ExhibitId)) out.problem = `Das Bild „${rawExhibit}“ wird nicht mehr ausgestellt.`;
+    if (!(EXHIBIT_IDS as readonly string[]).includes(rawExhibit)) out.problem = s.unknownPicture(rawExhibit);
+    else if (!isShown(rawExhibit as ExhibitId)) out.problem = s.pictureRetired(rawExhibit);
     else out.exhibit = rawExhibit as ExhibitId;
   }
   return out;
 }
 
 function PageSkeleton() {
+  const s = useStrings(wrappedStrings);
   return (
-    <div role="status" aria-label="Hörjahr wird geladen" className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+    <div role="status" aria-label={s.pageLoading} className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <div className="flex flex-col gap-3">
         <span className="skeleton h-3 w-44 rounded" />
         <span className="skeleton h-12 w-72 rounded-lg" />
@@ -88,13 +92,14 @@ function PageSkeleton() {
 }
 
 function ErrorPanel({ title, message, onRetry, retrying }: { title: string; message: string; onRetry?: () => void; retrying?: boolean }) {
+  const s = useStrings(wrappedStrings);
   return (
     <section role="alert" className="error-panel mx-auto flex w-full max-w-2xl flex-col items-start gap-3">
       <h2 className="text-lg font-semibold text-foreground">{title}</h2>
       <p className="[overflow-wrap:anywhere]">{message}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} disabled={retrying} className="action-secondary">
-          {retrying ? "Wird geladen…" : "Erneut versuchen"}
+          {retrying ? s.loading : s.retry}
         </button>
       )}
     </section>
@@ -102,23 +107,25 @@ function ErrorPanel({ title, message, onRetry, retrying }: { title: string; mess
 }
 
 function HeroPoster({ scene }: { scene: Scene }) {
-  const [state, setState] = useState<{ scene: Scene; url: string } | { scene: Scene; error: string } | null>(null);
+  const s = useStrings(wrappedStrings);
+  const locale = useLocale();
+  const [state, setState] = useState<({ scene: Scene; locale: AppLocale } & ({ url: string } | { error: string })) | null>(null);
   useEffect(() => {
     let cancelled = false;
     storyPosterUrl(scene, "finissage", 840).then(
       (url) => {
-        if (!cancelled) setState({ scene, url });
+        if (!cancelled) setState({ scene, locale, url });
       },
       (error: unknown) => {
         console.error("Hörjahr: Übersichts-Poster konnte nicht gerendert werden:", error);
-        if (!cancelled) setState({ scene, error: userMessage(error) });
+        if (!cancelled) setState({ scene, locale, error: userMessage(error) });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [scene]);
-  const current = state && state.scene === scene ? state : null;
+  }, [scene, locale]);
+  const current = state && state.scene === scene && state.locale === locale ? state : null;
   const colors = scene.data.palette.walls[scene.data.palette.default_wall];
   return (
     <div
@@ -130,13 +137,13 @@ function HeroPoster({ scene }: { scene: Scene }) {
           // eslint-disable-next-line @next/next/no-img-element -- generated object URL
           <img
             src={current.url}
-            alt={`Dein Hörjahr ${scene.data.year} auf einen Blick.`}
+            alt={s.overviewAlt(scene.data.year)}
             className="h-full w-full"
             draggable={false}
           />
         ) : current && "error" in current ? (
           <p role="alert" className="error-panel absolute inset-0 m-0 text-sm">
-            Übersicht nicht darstellbar: {current.error}
+            {s.overviewFailed(current.error)}
           </p>
         ) : (
           <span className="skeleton block h-full w-full" />
@@ -147,6 +154,7 @@ function HeroPoster({ scene }: { scene: Scene }) {
 }
 
 function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: ExhibitId) => void }) {
+  const s = useStrings(wrappedStrings);
   return (
     <ol className="grid gap-x-8 gap-y-5 sm:grid-cols-3">
       {SHOWN_HALLS.map(({ hall, ids }) => {
@@ -158,8 +166,8 @@ function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: Exh
             </p>
             <ul className="flex flex-col">
               {ids.map((id) => {
-                const state = data.exhibits.find((s) => s.id === id);
-                if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Antwort.`);
+                const state = data.exhibits.find((exhibit) => exhibit.id === id);
+                if (!state) throw new Error(`Exhibition: exhibit ${id} is missing in the response.`);
                 return (
                   <li key={id}>
                     <button
@@ -172,7 +180,7 @@ function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: Exh
                         <span className={state.available ? "text-foreground group-hover:underline" : "text-muted line-through decoration-hairline"}>{EXHIBIT_PLAIN[id]}</span>
                         <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">{EXHIBIT_TITLES[id]}</span>
                       </span>
-                      {!state.available && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-muted">Fehlt</span>}
+                      {!state.available && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-muted">{s.missing}</span>}
                     </button>
                   </li>
                 );
@@ -186,13 +194,15 @@ function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: Exh
 }
 
 function HoerjahrContent() {
+  const s = useStrings(wrappedStrings);
+  const locale = useLocale();
   const router = useRouter();
   const searchParams = useSearchParams();
   const tz = useTimeZone();
   const currentYear = useCurrentYear();
   const prefersReduced = usePrefersReducedMotion();
   const { data: me, isLoading: meLoading, error: meError, refetch: refetchMe, isFetching: meFetching } = useMe();
-  const params = useMemo(() => parseParams(new URLSearchParams(searchParams.toString()), currentYear), [searchParams, currentYear]);
+  const params = useMemo(() => parseParams(new URLSearchParams(searchParams.toString()), currentYear, s), [searchParams, currentYear, s]);
   const year = params.year;
   const ready = Boolean(me && tz && year !== null && params.problem === null);
 
@@ -220,30 +230,30 @@ function HoerjahrContent() {
 
   if (meLoading || tz === null || currentYear === null) return <PageSkeleton />;
   if (meError && !me) {
-    return <ErrorPanel title="Konto konnte nicht geladen werden" message={userMessage(meError)} onRetry={() => void refetchMe()} retrying={meFetching} />;
+    return <ErrorPanel title={s.accountFailed} message={userMessage(meError)} onRetry={() => void refetchMe()} retrying={meFetching} />;
   }
   if (!me) {
     return (
       <EmptyState
         className="mx-auto max-w-xl"
         icon={<UserIcon />}
-        title="Du bist nicht angemeldet"
+        title={s.signedOut}
         action={
           <Link href="/login?next=/wrapped" className="action-primary">
-            Anmelden
+            {s.signIn}
           </Link>
         }
       >
-        Melde dich an, um dein Hörjahr zu öffnen.
+        {s.signInHint}
       </EmptyState>
     );
   }
   if (params.problem || year === null) {
     return (
       <div className="flex flex-col items-start gap-4">
-        <ErrorPanel title="Diese Adresse passt nicht" message={params.problem ?? "Kein Jahr gewählt."} />
+        <ErrorPanel title={s.badAddress} message={params.problem ?? s.noYear} />
         <Link href="/wrapped" className="action-secondary">
-          Zum aktuellen Hörjahr
+          {s.toCurrentYear}
         </Link>
       </div>
     );
@@ -258,7 +268,7 @@ function HoerjahrContent() {
   const reduced = prefersReduced || params.freeze;
 
   const yearChips = (
-    <div role="group" aria-label="Jahr wählen" className="flex flex-wrap items-center gap-1.5">
+    <div role="group" aria-label={s.chooseYear} className="flex flex-wrap items-center gap-1.5">
       {chipYears.map((y) => (
         <button
           key={y}
@@ -272,9 +282,9 @@ function HoerjahrContent() {
       ))}
       {yearsQuery.isError && (
         <span role="alert" className="text-xs text-danger [overflow-wrap:anywhere]">
-          Jahre nicht ladbar: {userMessage(yearsQuery.error)}{" "}
+          {s.yearsFailed(userMessage(yearsQuery.error))}{" "}
           <button type="button" className="underline" onClick={() => void yearsQuery.refetch()}>
-            Erneut versuchen
+            {s.retry}
           </button>
         </span>
       )}
@@ -285,9 +295,9 @@ function HoerjahrContent() {
     <header className="page-header mb-0 items-end">
       <div className="min-w-0">
         <p className="page-eyebrow font-mono tracking-[0.16em]">
-          Die Ausstellung{edition ? ` · ${edition}` : ""}
+          {s.theExhibition}{edition ? ` · ${edition}` : ""}
         </p>
-        <h1 className="page-title">Dein Hörjahr {year}</h1>
+        <h1 className="page-title">{s.title(year)}</h1>
       </div>
       {yearChips}
     </header>
@@ -302,17 +312,17 @@ function HoerjahrContent() {
         title={userMessage(error)}
         action={
           <Link href="/search" className="action-primary">
-            Musik entdecken
+            {s.discoverMusic}
           </Link>
         }
       >
-        Sobald du in diesem Jahr Musik hörst, entsteht hier deine Ausstellung.
+        {s.emptyYear}
       </EmptyState>
     );
   } else if (error) {
-    body = <ErrorPanel title="Die Ausstellung konnte nicht geladen werden" message={userMessage(error)} onRetry={() => void exhibitionQuery.refetch()} retrying={exhibitionQuery.isFetching} />;
+    body = <ErrorPanel title={s.loadFailed} message={userMessage(error)} onRetry={() => void exhibitionQuery.refetch()} retrying={exhibitionQuery.isFetching} />;
   } else if (sceneError) {
-    body = <ErrorPanel title="Die Ausstellung konnte nicht aufgebaut werden" message={userMessage(sceneError)} onRetry={() => setSceneAttempt((n) => n + 1)} />;
+    body = <ErrorPanel title={s.buildFailed} message={userMessage(sceneError)} onRetry={() => setSceneAttempt((n) => n + 1)} />;
   } else if (!data || !scene) body = <PageSkeleton />;
   else {
     const availableCount = availableExhibits(data).length;
@@ -320,17 +330,17 @@ function HoerjahrContent() {
       ? t("overview.eyebrow", { n: availableCount, date: fmtDateMono(dateOfLocal(data.cutoff_local), data.year) })
       : t("overview.eyebrowFinal", { n: availableCount });
     const tabs: { mode: Mode | null; label: string }[] = [
-      { mode: null, label: "Übersicht" },
+      { mode: null, label: s.overview },
       { mode: "rundgang", label: t("finissage.actionRundgang") },
-      { mode: "studio", label: "Druckstudio" },
+      { mode: "studio", label: s.studio },
     ];
     const tabMode = params.mode === "story" ? null : params.mode;
-    const wanted = params.exhibit ? data.exhibits.find((s) => s.id === params.exhibit) : null;
+    const wanted = params.exhibit ? data.exhibits.find((exhibit) => exhibit.id === params.exhibit) : null;
     // A link to a picture missing this year (stale bookmark, other year) shows why, in story and studio alike.
-    const exhibitBlocker = wanted && !wanted.available ? `${EXHIBIT_TITLES[wanted.id]}: ${wanted.detail_de ?? ""}` : null;
+    const exhibitBlocker = wanted && !wanted.available ? `${EXHIBIT_TITLES[wanted.id]}: ${serverText(wanted, "detail") ?? ""}` : null;
     body = (
       <>
-        <nav aria-label="Ansicht" className="flex flex-wrap items-center gap-2">
+        <nav aria-label={s.view} className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => openMode("story")} className="action-primary gap-2">
             <PlayIcon width={15} height={15} />
             {t("overview.open")}
@@ -351,7 +361,7 @@ function HoerjahrContent() {
         </nav>
 
         {tabMode === null && (
-          <section aria-label="Übersicht" className="grid gap-8 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-center">
+          <section aria-label={s.overview} className="grid gap-8 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-center">
             <HeroPoster scene={scene} />
             <div className="flex min-w-0 flex-col gap-6">
               <div className="flex flex-col gap-3">
@@ -363,7 +373,7 @@ function HoerjahrContent() {
                 </p>
                 <p className="max-w-xl text-[15px] leading-relaxed text-muted">{t("overview.body", { n: availableCount })}</p>
               </div>
-              <Catalogue data={data} onOpen={(id) => openMode(data.exhibits.find((s) => s.id === id)?.available ? "story" : "rundgang", id)} />
+              <Catalogue data={data} onOpen={(id) => openMode(data.exhibits.find((exhibit) => exhibit.id === id)?.available ? "story" : "rundgang", id)} />
             </div>
           </section>
         )}
@@ -380,12 +390,12 @@ function HoerjahrContent() {
         {tabMode === "studio" && !exhibitBlocker && <PosterStudio key={`${data.snapshot_id}-${params.exhibit ?? ""}`} scene={scene} initialExhibit={params.exhibit} />}
 
         {(params.mode === "story" || params.mode === "studio") && exhibitBlocker && (
-          <ErrorPanel title="Dieses Bild fehlt dieses Jahr" message={exhibitBlocker} />
+          <ErrorPanel title={s.pictureMissing} message={exhibitBlocker} />
         )}
 
         {params.mode === "story" && !exhibitBlocker && (
           <ExhibitionStory
-            key={`${data.snapshot_id}-${params.exhibit ?? ""}`}
+            key={`${data.snapshot_id}-${params.exhibit ?? ""}-${locale}`}
             scene={scene}
             startExhibit={params.exhibit}
             reducedMotion={reduced}

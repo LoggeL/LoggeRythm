@@ -28,6 +28,8 @@ import EqualizerBars from "@/components/EqualizerBars";
 import CreatePlaylistDialog from "@/app/library/CreatePlaylistDialog";
 import LeavePlaylistDialog from "@/app/playlist/_components/LeavePlaylistDialog";
 import { NAV_ITEMS, isNavItemActive } from "@/components/shell/navigation";
+import { shellStrings } from "@/components/shell/shellStrings";
+import { useStrings } from "@/hooks/useStrings";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
@@ -52,6 +54,7 @@ function ActiveMarker({ travels = false }: { travels?: boolean }) {
 }
 
 function PrimaryNav() {
+  const text = useStrings(shellStrings);
   const pathname = usePathname();
   const karaokeActiveCount = useKaraokeQueueStore((s) =>
     s.activeTrackId !== null ? 1 : 0,
@@ -59,13 +62,13 @@ function PrimaryNav() {
   const karaokeQueuedCount = useKaraokeQueueStore((s) => s.queuedTrackIds.length);
   const karaokeLiveLabel =
     karaokeQueuedCount > 0
-      ? `${karaokeActiveCount + karaokeQueuedCount} in Arbeit`
+      ? text.karaokeActive(karaokeActiveCount + karaokeQueuedCount)
       : karaokeActiveCount > 0
-        ? "1 läuft"
+        ? text.karaokeRunning
         : null;
 
   return (
-    <nav aria-label="Hauptnavigation" className="flex flex-col px-3">
+    <nav aria-label={text.mainNavigation} className="flex flex-col px-3">
       <Link href="/" transitionTypes={NAV_LATERAL} className="mb-5 flex items-center gap-2.5 px-2 pt-5 transition-opacity hover:opacity-80">
         <Logo size={30} decorative />
         <Wordmark />
@@ -85,7 +88,7 @@ function PrimaryNav() {
           >
             {active && <ActiveMarker travels />}
             <Icon width={21} height={21} className={active ? "text-accent" : ""} />
-            <span className="truncate">{item.label}</span>
+            <span className="truncate">{text.nav[item.name]}</span>
             {badgeText && (
               <span
                 className={
@@ -136,6 +139,7 @@ function PlaylistRow({
   onMenu: (event: React.MouseEvent, path: string) => void;
   onDropTrack: (playlist: PlaylistSummary, track: Track) => void;
 }) {
+  const text = useStrings(shellStrings);
   const path = playlistPath(playlist);
   const editable = canEditPlaylistTracks(playlist);
   const [dropActive, setDropActive] = useState(false);
@@ -190,13 +194,13 @@ function PlaylistRow({
               <UsersIcon
                 width={13}
                 height={13}
-                aria-label={playlist.is_collaborative ? "Gemeinsame Playlist" : "Geteilte Playlist"}
+                aria-label={playlist.is_collaborative ? text.collaborativePlaylist : text.sharedPlaylist}
                 className={`shrink-0 ${playlist.is_collaborative ? "text-accent" : "text-muted"}`}
               />
             )}
           </span>
           <span className="mt-0.5 block truncate font-mono text-[10.5px] uppercase tracking-[0.08em] text-subtle">
-            {dropActive ? "Titel hier ablegen" : sidebarPlaylistMeta(playlist)}
+            {dropActive ? text.dropTrackHere : sidebarPlaylistMeta(playlist)}
           </span>
         </span>
         {playing && <EqualizerBars height={12} isPlaying />}
@@ -206,6 +210,7 @@ function PlaylistRow({
 }
 
 function LibrarySection() {
+  const text = useStrings(shellStrings);
   const router = useRouter();
   const pathname = usePathname();
   const playlistQuery = usePlaylists(true);
@@ -227,20 +232,18 @@ function LibrarySection() {
       const detail = await api.playlist(String(playlist.id));
       const tracks = detail.tracks ?? [];
       if (tracks.length === 0) {
-        toast.info(`„${playlist.name}“ enthält noch keine Titel.`);
+        toast.info(shellStrings.playlistEmpty(playlist.name));
         return;
       }
       const player = usePlayerStore.getState();
       if (mode === "queue") {
         player.addManyToQueue(tracks, playlist.name);
-        toast.info(`${tracks.length} Titel aus „${playlist.name}“ zur Warteschlange hinzugefügt.`);
+        toast.info(shellStrings.playlistQueued(tracks.length, playlist.name));
         return;
       }
       player.playQueue(tracks, mode === "shuffle" ? "shuffle" : 0, playlist.name);
     } catch (cause) {
-      toast.error(
-        `„${playlist.name}“ konnte nicht geladen werden: ${userMessage(cause)}`,
-      );
+      toast.error(shellStrings.playlistFailed(playlist.name, userMessage(cause)));
     }
   }
 
@@ -249,28 +252,28 @@ function LibrarySection() {
       { id: String(playlist.id), track },
       {
         onSuccess: () => {
-          toast.success(`„${track.title}“ zu „${playlist.name}“ hinzugefügt.`);
+          toast.success(shellStrings.trackAdded(track.title, playlist.name));
         },
       },
     );
   }
 
   return (
-    <section aria-label="Bibliothek" className="mt-6 flex min-h-0 flex-1 flex-col border-t border-hairline pt-4">
+    <section aria-label={text.nav.library} className="mt-6 flex min-h-0 flex-1 flex-col border-t border-hairline pt-4">
       <div className="flex items-center justify-between gap-2 pl-5 pr-3">
         <Link href="/library" transitionTypes={NAV_LATERAL} className={`label-mono flex min-h-9 items-center gap-2 transition-colors hover:text-foreground ${pathname === "/library" ? "text-foreground" : ""}`}>
           <LibraryIcon width={15} height={15} />
-          Bibliothek
+          {text.nav.library}
         </Link>
-        <button type="button" onClick={() => setCreating(true)} aria-label="Playlist erstellen" title="Playlist erstellen" className="action-icon h-9 min-h-0 w-9">
+        <button type="button" onClick={() => setCreating(true)} aria-label={text.createPlaylist} title={text.createPlaylist} className="action-icon h-9 min-h-0 w-9">
           <PlusIcon />
         </button>
       </div>
 
       <div className="flex flex-col px-3 pb-2">
-        <Shortcut href="/library?tab=liked" label="Lieblingssongs" icon={<HeartIcon width={17} height={17} fill="currentColor" className="text-accent" />} />
-        <Shortcut href="/library?tab=recent" label="Verlauf" icon={<ClockIcon width={17} height={17} />} />
-        <Shortcut href="/library?tab=downloads" label="Downloads" icon={<DownloadedIcon width={17} height={17} className="text-success" />} />
+        <Shortcut href="/library?tab=liked" label={text.likedSongs} icon={<HeartIcon width={17} height={17} fill="currentColor" className="text-accent" />} />
+        <Shortcut href="/library?tab=recent" label={text.history} icon={<ClockIcon width={17} height={17} />} />
+        <Shortcut href="/library?tab=downloads" label={text.downloads} icon={<DownloadedIcon width={17} height={17} className="text-success" />} />
       </div>
 
       <div className="scroll-area min-h-0 flex-1 overflow-y-auto px-3 pb-3">
@@ -279,8 +282,8 @@ function LibrarySection() {
             type="search"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            placeholder="Playlists filtern"
-            aria-label="Playlists filtern"
+            placeholder={text.filterPlaylists}
+            aria-label={text.filterPlaylists}
             className="field-input mb-2 min-h-9 px-3 py-1.5 text-sm"
           />
         )}
@@ -288,12 +291,12 @@ function LibrarySection() {
           <div role="alert" className="px-2 py-3 text-xs text-danger">
             {userMessage(playlistQuery.error)}
             <button type="button" disabled={playlistQuery.isFetching} onClick={() => void playlistQuery.refetch()} className="mt-2 block underline">
-              Erneut versuchen
+              {text.retry}
             </button>
           </div>
         )}
         {playlistQuery.isPending && (
-          <div role="status" aria-label="Playlists werden geladen" className="flex flex-col gap-2 px-2 py-1">
+          <div role="status" aria-label={text.playlistsLoading} className="flex flex-col gap-2 px-2 py-1">
             {Array.from({ length: 4 }, (_, index) => (
               <div key={index} className="flex items-center gap-3">
                 <div className="skeleton h-10 w-10 rounded-[var(--radius-art)]" />
@@ -304,14 +307,14 @@ function LibrarySection() {
         )}
         {playlistQuery.isSuccess && playlists.length === 0 && (
           <div className="rounded-[var(--radius-control)] border border-dashed border-border p-4">
-            <p className="text-sm font-semibold">Erstelle deine erste Playlist</p>
+            <p className="text-sm font-semibold">{text.createFirstPlaylist}</p>
             <button type="button" onClick={() => setCreating(true)} className="action-primary mt-3 min-h-9 px-4 text-xs">
-              Playlist erstellen
+              {text.createPlaylist}
             </button>
           </div>
         )}
         {needle && visible.length === 0 && playlists.length > 0 && (
-          <p className="px-2 py-3 text-xs text-muted">Keine Playlist passt zu „{filter.trim()}“.</p>
+          <p className="px-2 py-3 text-xs text-muted">{text.noPlaylistMatches(filter.trim())}</p>
         )}
         <ul className="flex flex-col gap-0.5">
           {visible.map((playlist) => (
@@ -343,8 +346,8 @@ function LibrarySection() {
       )}
       <ConfirmDialog
         open={deleting !== null}
-        title="Playlist löschen?"
-        confirmLabel="Löschen"
+        title={text.deleteTitle}
+        confirmLabel={text.menu.delete}
         destructive
         busy={deletePlaylist.isPending}
         onCancel={() => setDeleting(null)}
@@ -359,7 +362,7 @@ function LibrarySection() {
           });
         }}
       >
-        „{deleting?.name}“ wird dauerhaft gelöscht. Deine Lieblingssongs bleiben erhalten.
+        {text.deleteBody(deleting?.name ?? "")}
       </ConfirmDialog>
       {menu && (
         <ContextMenu
@@ -367,13 +370,13 @@ function LibrarySection() {
           y={menu.y}
           onClose={() => setMenu(null)}
           items={[
-            { label: "Abspielen", icon: <PlayIcon width={16} height={16} />, onClick: () => void runPlaylistAction(menu.playlist, "play") },
-            { label: "Zufällig abspielen", icon: <ShuffleIcon width={16} height={16} />, onClick: () => void runPlaylistAction(menu.playlist, "shuffle") },
-            { label: "Zur Warteschlange", icon: <QueueIcon width={16} height={16} />, onClick: () => void runPlaylistAction(menu.playlist, "queue") },
-            { label: "Öffnen", separated: true, onClick: () => router.push(menu.path) },
+            { label: text.menu.play, icon: <PlayIcon width={16} height={16} />, onClick: () => void runPlaylistAction(menu.playlist, "play") },
+            { label: text.menu.shuffle, icon: <ShuffleIcon width={16} height={16} />, onClick: () => void runPlaylistAction(menu.playlist, "shuffle") },
+            { label: text.menu.addToQueue, icon: <QueueIcon width={16} height={16} />, onClick: () => void runPlaylistAction(menu.playlist, "queue") },
+            { label: text.menu.open, separated: true, onClick: () => router.push(menu.path) },
             isOwnedLibraryPlaylist(menu.playlist)
               ? {
-                  label: "Löschen",
+                  label: text.menu.delete,
                   icon: <TrashIcon width={16} height={16} />,
                   danger: true,
                   separated: true,
@@ -385,7 +388,7 @@ function LibrarySection() {
                     }),
                 }
               : {
-                  label: "Playlist verlassen",
+                  label: text.menu.leave,
                   icon: <LogOutIcon width={16} height={16} />,
                   danger: true,
                   separated: true,
@@ -405,8 +408,9 @@ function LibrarySection() {
 
 /** Desktop sidebar: primary navigation above the user's library, one flat column. */
 export default function Sidebar() {
+  const s = useStrings(shellStrings);
   return (
-    <aside aria-label="Navigation und Bibliothek" className="hidden w-[264px] shrink-0 flex-col border-r border-hairline bg-backdrop lg:flex">
+    <aside aria-label={s.navigationAndLibrary} className="hidden w-[264px] shrink-0 flex-col border-r border-hairline bg-backdrop lg:flex">
       <PrimaryNav />
       <LibrarySection />
     </aside>

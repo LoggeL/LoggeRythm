@@ -5,6 +5,8 @@ import { subscribeAudioSpectrum } from "@/lib/audioSpectrum";
 import { rippleAt } from "@/lib/poster";
 import BassReactiveArtwork from "@/components/BassReactiveArtwork";
 import CoverPlaceholder from "@/components/CoverPlaceholder";
+import { useStrings } from "@/hooks/useStrings";
+import { nowPlayingStrings } from "./nowPlayingStrings";
 import styles from "./fullscreen.module.css";
 
 /** Dots per side of the raster. */
@@ -18,7 +20,7 @@ function sampleCover(image: HTMLImageElement): string[] {
   canvas.width = CELLS;
   canvas.height = CELLS;
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Der Browser stellt kein 2D-Canvas bereit.");
+  if (!context) throw new Error(nowPlayingStrings.noCanvas);
   context.drawImage(image, 0, 0, CELLS, CELLS);
   const { data } = context.getImageData(0, 0, CELLS, CELLS);
   return Array.from({ length: CELLS * CELLS }, (_, i) => `rgb(${data[i * 4]},${data[i * 4 + 1]},${data[i * 4 + 2]})`);
@@ -26,7 +28,7 @@ function sampleCover(image: HTMLImageElement): string[] {
 
 function drawRaster(canvas: HTMLCanvasElement, colours: readonly string[], history: readonly number[]) {
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Der Browser stellt kein 2D-Canvas bereit.");
+  if (!context) throw new Error(nowPlayingStrings.noCanvas);
   const side = canvas.width;
   const cell = side / CELLS;
   const centre = side / 2;
@@ -53,9 +55,10 @@ function drawRaster(canvas: HTMLCanvasElement, colours: readonly string[], histo
  * music is audible here it is printed as a dot raster the bass ripples through.
  */
 export default function RasterSleeve({ src, alt, reacting }: { src: string; alt: string; reacting: boolean }) {
+  const s = useStrings(nowPlayingStrings);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [sample, setSample] = useState<{ src: string; colours: string[] } | null>(null);
-  const [failure, setFailure] = useState<{ src: string; reason: string } | null>(null);
+  const [failure, setFailure] = useState<{ src: string; reason: "unreadable" | "unavailable" } | null>(null);
   const colours = sample?.src === src ? sample.colours : null;
   const failed = failure?.src === src ? failure.reason : null;
 
@@ -70,11 +73,11 @@ export default function RasterSleeve({ src, alt, reacting }: { src: string; alt:
         setSample({ src, colours: sampleCover(image) });
       } catch (cause) {
         console.error("Cover-Raster:", cause);
-        setFailure({ src, reason: "Cover darf nicht ausgelesen werden" });
+        setFailure({ src, reason: "unreadable" });
       }
     };
     image.onerror = () => {
-      if (!cancelled) setFailure({ src, reason: "Cover konnte nicht geladen werden" });
+      if (!cancelled) setFailure({ src, reason: "unavailable" });
     };
     image.src = src;
     return () => {
@@ -118,7 +121,7 @@ export default function RasterSleeve({ src, alt, reacting }: { src: string; alt:
         <canvas ref={canvasRef} aria-hidden="true" data-live="false" className={styles.raster} />
         {failed && (
           <p role="status" className={styles.sleeveNote}>
-            Raster aus: {failed}
+            {s.rasterOff[failed]}
           </p>
         )}
       </div>

@@ -1,0 +1,38 @@
+import { defineStrings } from "@/lib/i18n";
+
+export const sleepTimerStrings = defineStrings({
+  de: {
+    title: "Sleep-Timer",
+    close: "Sleep-Timer schließen",
+    off: "Aus",
+    atTrackEnd: "Titelende",
+    activeFor: (remaining: string | null) => `Sleep-Timer aktiv (${remaining})`,
+    activeUntilTrackEnd: "Sleep-Timer aktiv (Ende des Titels)",
+    fadesOutAt: (time: string) => `Blendet um ${time} Uhr sanft aus`,
+    pausesAfterTrack: "Pause nach dem aktuellen Titel",
+    stop: "Stoppen",
+    chooseTimer: "Sleep-Timer Dauer wählen",
+    chooseDuration: "Dauer wählen",
+    minutesShort: (minutes: number) => `${minutes} min`,
+    minutes: (minutes: number) => `${minutes} Minuten`,
+    endOfTrack: "Ende des aktuellen Titels",
+    paused: "Sleep-Timer: Wiedergabe pausiert.",
+  },
+  en: {
+    title: "Sleep timer",
+    close: "Close sleep timer",
+    off: "Off",
+    atTrackEnd: "End of track",
+    activeFor: (remaining) => `Sleep timer on (${remaining})`,
+    activeUntilTrackEnd: "Sleep timer on (end of track)",
+    fadesOutAt: (time) => `Fades out gently at ${time}`,
+    pausesAfterTrack: "Pauses after the current track",
+    stop: "Stop",
+    chooseTimer: "Choose sleep timer length",
+    chooseDuration: "Choose length",
+    minutesShort: (minutes) => `${minutes} min`,
+    minutes: (minutes) => `${minutes} ${minutes === 1 ? "minute" : "minutes"}`,
+    endOfTrack: "End of the current track",
+    paused: "Sleep timer: playback paused.",
+  },
+});

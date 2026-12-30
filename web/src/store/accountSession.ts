@@ -7,6 +7,7 @@ import { useConnectStore } from "@/store/connect";
 import { switchKaraokeAccount } from "@/store/karaokeAccount";
 import { usePartyStore } from "@/store/party";
 import { isQueueDocked, usePlayerStore } from "@/store/player";
+import { playerStoreStrings } from "@/store/playerStoreStrings";
 import { useSaveAsPlaylistStore } from "@/store/saveAsPlaylist";
 import { useToastStore } from "@/store/toast";
 import { useUiModalsStore } from "@/store/uiModals";
@@ -39,7 +40,7 @@ function readPlayerSession(userId: string) {
   const raw = readLocalJsonSnapshot<unknown>(key, null);
   if (raw === null) return null;
   const snapshot = parsePlayerSession(raw);
-  if (snapshot.userId !== userId) throw new Error(`Lokale Daten "${key}": Konto-ID der Wiedergabesitzung stimmt nicht überein.`);
+  if (snapshot.userId !== userId) throw new Error(playerStoreStrings.stored(key, playerStoreStrings.session.otherAccount));
   return restoredPlayerState(snapshot);
 }
 

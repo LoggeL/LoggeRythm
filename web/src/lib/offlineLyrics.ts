@@ -6,11 +6,12 @@
  */
 
 import type { LyricsLine, LyricsResponse } from "@/types";
+import { offlineStrings } from "./offlineStrings";
 
 export const LYRICS_CACHE_NAME = "sf-lyrics";
 
 function lyricsCacheKey(trackId: string): string {
-  if (!trackId.trim()) throw new Error("Offline-Songtext ohne Titel-ID.");
+  if (!trackId.trim()) throw new Error(offlineStrings.lyricsWithoutId);
   return `/offline-lyrics/${encodeURIComponent(String(trackId))}`;
 }
 
@@ -31,7 +32,7 @@ function assertLyrics(trackId: string, value: unknown): asserts value is LyricsR
     (lyrics.source != null && typeof lyrics.source !== "string") ||
     (lyrics.lines !== null && (!Array.isArray(lyrics.lines) || !lyrics.lines.every(validLine)))
   ) {
-    throw new Error(`Offline-Songtext für Titel ${trackId} ist beschädigt.`);
+    throw new Error(offlineStrings.lyricsDamaged(trackId));
   }
 }
 
@@ -55,7 +56,7 @@ async function keepSavedLyrics(cache: Cache, trackId: string, entry: LyricsRespo
 export async function cacheOfflineLyricsMap(
   lyricsMap: Record<string, LyricsResponse>,
 ): Promise<number> {
-  if (typeof caches === "undefined") throw new Error("Der Offline-Speicher für Songtexte ist nicht verfügbar.");
+  if (typeof caches === "undefined") throw new Error(offlineStrings.lyricsStorageUnavailable);
   const entries = Object.entries(lyricsMap);
   if (entries.length === 0) return 0;
   const cache = await caches.open(LYRICS_CACHE_NAME);
@@ -77,7 +78,7 @@ export async function cacheOfflineLyricsMap(
 }
 
 export async function readOfflineLyrics(trackId: string): Promise<LyricsResponse | null> {
-  if (typeof caches === "undefined") throw new Error("Der Offline-Speicher für Songtexte ist nicht verfügbar.");
+  if (typeof caches === "undefined") throw new Error(offlineStrings.lyricsStorageUnavailable);
   const cache = await caches.open(LYRICS_CACHE_NAME);
   const hit = await cache.match(lyricsCacheKey(trackId));
   if (!hit) return null;
@@ -90,7 +91,7 @@ async function decodeLyrics(trackId: string, hit: Response): Promise<LyricsRespo
     parsed = await hit.json();
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(`Offline-Songtext für Titel ${trackId} konnte nicht gelesen werden: ${detail}`, { cause });
+    throw new Error(offlineStrings.lyricsUnreadable(trackId, detail), { cause });
   }
   assertLyrics(trackId, parsed);
   return parsed;

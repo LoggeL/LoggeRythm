@@ -2,9 +2,9 @@ import type { Track } from "@/types";
 
 /** Case-insensitive "contains" over the given fields; an empty term matches all. */
 export function matchesFilter(term: string, ...fields: (string | null | undefined)[]): boolean {
-  const needle = term.trim().toLocaleLowerCase("de");
+  const needle = term.trim().toLowerCase();
   if (!needle) return true;
-  return fields.some((field) => !!field && field.toLocaleLowerCase("de").includes(needle));
+  return fields.some((field) => !!field && field.toLowerCase().includes(needle));
 }
 
 /**
@@ -20,7 +20,7 @@ export function matchesTrackFilter(
 ): boolean {
   const tokens = term
     .trim()
-    .toLocaleLowerCase("de")
+    .toLowerCase()
     .split(/\s+/u)
     .filter(Boolean);
   if (tokens.length === 0) return true;
@@ -37,7 +37,7 @@ export function matchesTrackFilter(
   for (const field of extraFields) {
     if (field) haystackParts.push(field);
   }
-  const haystack = haystackParts.join(" ").toLocaleLowerCase("de");
+  const haystack = haystackParts.join(" ").toLowerCase();
   return tokens.every((token) => haystack.includes(token));
 }
 

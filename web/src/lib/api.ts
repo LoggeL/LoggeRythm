@@ -68,6 +68,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from "@simplewebauthn/browser";
+import { apiStrings } from "@/lib/apiStrings";
 import { decodeReleaseRadar } from "@/lib/releaseRadar";
 import { decodeAlbumList, decodeGenreChart, decodeSnapshot } from "@/lib/catalogResponses";
 import { decodeFriends } from "@/lib/sendToFriend";
@@ -85,7 +86,7 @@ const DISCOVERY_TIMEOUT_MS = 90_000;
 
 function playlistRevision(revision: number): number {
   if (!Number.isSafeInteger(revision) || revision < 0) {
-    throw new Error("Die Playlist-Version fehlt oder ist ungültig. Bitte neu laden.");
+    throw new Error(apiStrings.playlistRevision);
   }
   return revision;
 }
@@ -210,6 +211,7 @@ async function req<T>(
       if (isHtmlResponse(res, text)) {
         // A proxy (Cloudflare replaces origin 502/504 bodies) answered with an
         // HTML page; the markup is unreadable in a toast but stays on `body`.
+        // i18n-ignore: userMessage recognizes this text and translates it
         message = `HTTP ${res.status} – der Server antwortete mit einer HTML-Fehlerseite statt einer API-Antwort.`;
       } else if (res.headers.get("content-type")?.includes("application/json")) {
         try {
@@ -218,7 +220,7 @@ async function req<T>(
           const retryMeta = headerRetryAfter !== null
             ? { retryAfterSec: headerRetryAfter, retryAfterAt: nowMs + headerRetryAfter * 1000 }
             : undefined;
-          throw failure(res.status, `HTTP ${res.status} mit ungültiger JSON-Fehlerantwort`, text, retryMeta);
+          throw failure(res.status, apiStrings.invalidErrorBody(res.status), text, retryMeta);
         }
         if (body && typeof body === "object") {
           if ("detail" in body && typeof body.detail === "string") message = body.detail;
@@ -233,19 +235,21 @@ async function req<T>(
     }
     if (res.status === 204) return undefined as T;
     if (!res.headers.get("content-type")?.includes("application/json")) {
-      throw failure(res.status, `JSON erwartet, aber ${res.headers.get("content-type") || "kein Content-Type"} erhalten.`, text);
+      throw failure(res.status, apiStrings.notJson(res.headers.get("content-type")), text);
     }
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw failure(res.status, "ungültige oder leere JSON-Antwort.", text);
+      throw failure(res.status, apiStrings.invalidJson, text);
     }
   } catch (error) {
     if (timedOut) {
+      // i18n-ignore: userMessage recognizes this text and translates it
       throw failure(0, `Zeitüberschreitung nach ${timeoutMs / 1000} Sekunden.`);
     }
     if (options.signal?.aborted) throw error;
     if (error instanceof ApiError) throw error;
+    // i18n-ignore: userMessage recognizes this text and translates it
     throw failure(0, `Netzwerkfehler (${error instanceof Error ? error.message : String(error)}).`);
   } finally {
     clearTimeout(timer);
@@ -260,7 +264,7 @@ async function searchReq<T>(path: string, decode: (value: unknown) => T, signal?
   try {
     return decode(payload);
   } catch (cause) {
-    const error = new ApiError(200, cause instanceof Error ? cause.message : "Ungültige Suchantwort.", undefined, { prefix: `API ${path}: ` });
+    const error = new ApiError(200, cause instanceof Error ? cause.message : apiStrings.invalidSearch, undefined, { prefix: `API ${path}: ` });
     error.cause = cause;
     throw error;
   }
@@ -341,7 +345,7 @@ export const api = {
       if (!raw || typeof raw !== "object" ||
           !("google" in raw) || typeof raw.google !== "boolean" ||
           !("passkey" in raw) || typeof raw.passkey !== "boolean") {
-        throw new Error("Der Server hat die Anmeldeoptionen nicht eindeutig angegeben.");
+        throw new Error(apiStrings.signInOptions);
       }
       return { google: raw.google, passkey: raw.passkey };
     });
@@ -677,7 +681,7 @@ export const api = {
     // A provider miss is explicitly lines:null. An empty 2xx or blank AI result
     // must not enter the one-hour query cache as a successful lyrics lookup.
     if (!data || typeof data.synced !== "boolean") {
-      throw new ApiError(data === undefined ? 204 : 200, "Die Songtext-Antwort ist leer oder ungültig.", data);
+      throw new ApiError(data === undefined ? 204 : 200, apiStrings.lyricsEmpty, data);
     }
     const job = data.transcription;
     if (job !== undefined && !(
@@ -687,7 +691,7 @@ export const api = {
           && Number.isInteger(job.stage_percent) && job.stage_percent >= 0 && job.stage_percent <= 100))) ||
       (job?.state === "failed" && typeof job.message === "string" && job.message.trim())
     )) {
-      throw new ApiError(200, "Der Status der Gesangserkennung ist ungültig.", data);
+      throw new ApiError(200, apiStrings.lyricsJob, data);
     }
     const missing = (!variant || !!job) && data.lines === null && !data.ai_generated && !data.source && !data.synced && !data.instrumental;
     if (missing || (!variant && data.instrumental === true && Array.isArray(data.lines) && data.lines.length === 0)) return data;
@@ -696,7 +700,7 @@ export const api = {
         (line.words == null || (Array.isArray(line.words) && line.words.every((word) => word &&
           typeof word.text === "string" && Number.isFinite(word.t) && Number.isFinite(word.end) && word.end >= word.t))))
       || !data.lines.some((line) => line.text.trim())) {
-      throw new ApiError(200, "Der Server hat keine gültigen Songtextzeilen geliefert.", data);
+      throw new ApiError(200, apiStrings.lyricsLines, data);
     }
     return data;
   },
@@ -842,7 +846,7 @@ export const api = {
       body: JSON.stringify({ arl }),
       errorPrefix: "",
     });
-    if (result !== undefined) throw new ApiError(200, "Unerwartete Antwort beim Speichern.");
+    if (result !== undefined) throw new ApiError(200, apiStrings.unexpectedSaveAnswer);
   },
   adminUsage: (range: AdminUsageRange = "all") =>
     req<unknown>(`/admin/usage?range=${encodeURIComponent(range)}`),

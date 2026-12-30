@@ -5,13 +5,14 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Track } from "@/types";
+import { playbackHookStrings } from "@/hooks/playbackHookStrings";
 
 const TRACK_DETAIL_STALE_TIME = 60 * 60 * 1000;
 const POSITIVE_NUMERIC_ID = /^[1-9][0-9]*$/;
 
 /** Surface lazy credit-hydration errors loudly in logs without blocking audio playback. */
 export function reportTrackHydrationError(trackId: string, error: unknown): void {
-  toast.error(`Mitwirkende für Titel ${trackId} konnten nicht geladen werden.`);
+  toast.error(playbackHookStrings.creditsFailed(trackId));
   const detail = error instanceof Error ? error.message : String(error);
   console.error(`[track-hydration] Failed to hydrate full credits for track ${trackId}: ${detail}`, error);
 }

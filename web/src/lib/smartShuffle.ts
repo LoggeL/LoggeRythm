@@ -1,4 +1,5 @@
 import type { Track } from "@/types";
+import { playlistStrings } from "./playlistStrings";
 
 /**
  * Smart Shuffle (parity with the Android app): the playlist shuffled, with one
@@ -24,8 +25,8 @@ export class SmartShuffleUnavailableError extends Error {
   constructor(reason: "no-suggestions" | "remote-device") {
     super(
       reason === "no-suggestions"
-        ? "Keine passenden Titel gefunden"
-        : "Smart Shuffle läuft nur auf diesem Gerät, nicht auf einem verbundenen Connect-Gerät",
+        ? playlistStrings.smartShuffle.noSuggestions
+        : playlistStrings.smartShuffle.remoteDevice,
     );
     this.name = "SmartShuffleUnavailableError";
     this.reason = reason;
@@ -35,7 +36,7 @@ export class SmartShuffleUnavailableError extends Error {
 /** Suggestions needed to fill every gap of a playlist this long (at least one). */
 export function smartShuffleRecommendationTarget(playlistCount: number): number {
   if (!Number.isInteger(playlistCount) || playlistCount < 1) {
-    throw new Error(`Smart Shuffle braucht mindestens einen Playlist-Titel, erhalten: ${playlistCount}`);
+    throw new Error(playlistStrings.smartShuffle.needsTrack(playlistCount));
   }
   return Math.min(
     SMART_SHUFFLE_MAX_RECOMMENDATIONS,
@@ -71,16 +72,16 @@ export function smartShuffleOrder(
   random: () => number,
 ): SmartShuffleSlot[] {
   if (!Number.isInteger(playlistCount) || playlistCount < 1) {
-    throw new Error(`Smart Shuffle braucht mindestens einen Playlist-Titel, erhalten: ${playlistCount}`);
+    throw new Error(playlistStrings.smartShuffle.needsTrack(playlistCount));
   }
   if (!Number.isInteger(recommendationCount) || recommendationCount < 1) {
-    throw new Error(`Smart Shuffle braucht mindestens einen Vorschlag, erhalten: ${recommendationCount}`);
+    throw new Error(playlistStrings.smartShuffle.needsSuggestion(recommendationCount));
   }
   const shuffled = Array.from({ length: playlistCount }, (_, index) => index);
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const sample = random();
     if (!Number.isFinite(sample) || sample < 0 || sample >= 1) {
-      throw new Error(`Smart-Shuffle-Zufallsquelle lieferte ${String(sample)}`);
+      throw new Error(playlistStrings.smartShuffle.badRandom(String(sample)));
     }
     const swapIndex = Math.floor(sample * (index + 1));
     [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
@@ -116,7 +117,7 @@ export function buildSmartShuffleQueue(
   label: string,
   random: () => number = Math.random,
 ): SmartShuffleQueue {
-  if (label.trim() === "") throw new Error("Smart Shuffle braucht den Namen der Playlist.");
+  if (label.trim() === "") throw new Error(playlistStrings.smartShuffle.needsName);
   const slots = smartShuffleOrder(playlistTracks.length, recommendations.length, random);
   const used = slots.filter((slot) => slot.kind === "recommendation").length;
   const playlist = playlistTracks.map((track) => {

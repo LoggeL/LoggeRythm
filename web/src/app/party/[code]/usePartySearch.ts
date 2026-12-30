@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { canSearch, normalizeCatalogQuery, searchTracksOptions } from "@/lib/catalogQueries";
+import { useStrings } from "@/hooks/useStrings";
 import { searchFeedback } from "@/lib/searchFeedback";
+import { partyQueueStrings } from "./partyQueueStrings";
 
 /**
  * Explicit-submit track search for the party, backed by the shared catalog
@@ -12,6 +14,7 @@ import { searchFeedback } from "@/lib/searchFeedback";
  * immediately, aborting unshared in-flight requests and hiding stale results.
  */
 export function usePartySearch() {
+  const s = useStrings(partyQueueStrings);
   const [query, setQuery] = useState("");
   const [submittedTerm, setSubmittedTerm] = useState<string | null>(null);
 
@@ -20,7 +23,7 @@ export function usePartySearch() {
     enabled: submittedTerm !== null && canSearch,
   });
   const active = submittedTerm !== null;
-  const feedback = searchFeedback(active ? [{ label: "Titel", result: searchQuery }] : []);
+  const feedback = searchFeedback(active ? [{ label: s.searchSource, result: searchQuery }] : []);
 
   const change = (value: string) => {
     setQuery(value);

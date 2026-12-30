@@ -6,11 +6,14 @@ import { QUEUE_DOCK_QUERY, usePlayerStore } from "@/store/player";
 import { usePartyStore } from "@/store/party";
 import { openSaveAsPlaylist } from "@/store/saveAsPlaylist";
 import { api } from "@/lib/api";
+import { partyStrings } from "@/lib/partyStrings";
 import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import { CloseIcon, SavePlaylistIcon, UsersIcon } from "@/components/icons";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useStrings } from "@/hooks/useStrings";
 import QueueList, { useUpcomingQueue } from "@/components/queue/QueueList";
+import { queueStrings } from "@/components/queue/queueStrings";
 import { useClearQueueWithUndo } from "@/components/queue/useClearQueueWithUndo";
 
 /** Longer than the panel's closing transition below. */
@@ -36,6 +39,7 @@ const serverDockSnapshot = () => false;
  * otherwise be rendered again, unseen, on every song change.
  */
 export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: boolean }) {
+  const strings = useStrings(queueStrings);
   const open = usePlayerStore((s) => s.queueOpen);
   const setOpen = usePlayerStore((s) => s.setQueueOpen);
   const queue = usePlayerStore((s) => s.queue);
@@ -86,7 +90,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
         router.push(`/party/${party.code}`);
       }
     } catch (error) {
-      toast.error(`Jam konnte nicht gestartet werden: ${userMessage(error)}`);
+      toast.error(partyStrings.startFailed(userMessage(error)));
     } finally {
       setStartingParty(false);
     }
@@ -117,7 +121,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
         ref={panelRef}
         role={docked ? "complementary" : "dialog"}
         aria-modal={!docked && open ? true : undefined}
-        aria-label="Warteschlange"
+        aria-label={strings.title}
         aria-hidden={!open}
         inert={!open}
         className={`fixed inset-y-0 right-0 z-[70] flex w-full max-w-sm flex-col overflow-hidden bg-backdrop shadow-[var(--shadow-pop)] sm:max-w-[360px] xl:static xl:z-auto xl:max-w-none xl:border-l xl:border-hairline xl:shadow-none ${
@@ -131,18 +135,16 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
         <div className="flex h-full w-full flex-shrink-0 flex-col xl:w-[340px]">
           <header className="flex flex-shrink-0 items-center justify-between gap-2 px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))] xl:pt-4">
             <div className="min-w-0">
-              <h2 className="text-xl font-extrabold tracking-[-0.03em]">Warteschlange</h2>
+              <h2 className="text-xl font-extrabold tracking-[-0.03em]">{strings.title}</h2>
               <p className="label-mono mt-1" aria-live="polite">
                 {upcoming.length === 0
                   ? autoRadioLoading
-                    ? "Auto-Radio lädt…"
-                    : "Keine weiteren Titel"
-                  : upcoming.length === 1
-                    ? "1 Titel als Nächstes"
-                    : `${upcoming.length} Titel als Nächstes`}
+                    ? strings.autoRadioLoading
+                    : strings.nothingNext
+                  : strings.upNext(upcoming.length)}
               </p>
             </div>
-            <button data-dialog-autofocus type="button" onClick={closeQueue} aria-label="Warteschlange schließen" className="action-icon">
+            <button data-dialog-autofocus type="button" onClick={closeQueue} aria-label={strings.close} className="action-icon">
               <CloseIcon width={20} height={20} />
             </button>
           </header>
@@ -160,13 +162,13 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
                     className="action-primary min-h-9 min-w-0 flex-1 px-3 text-[13px]"
                   >
                     <UsersIcon width={15} height={15} />
-                    <span className="truncate">Zur Jam ({partyName || partyCode})</span>
+                    <span className="truncate">{strings.toJam(partyName || partyCode)}</span>
                   </button>
                 ) : (
                   <>
                     <button type="button" onClick={startParty} disabled={startingParty} className="action-secondary min-h-9 min-w-0 flex-1 gap-1.5 px-2 text-[13px]">
                       <UsersIcon width={15} height={15} className="shrink-0 max-[350px]:hidden" />
-                      <span className="truncate">{startingParty ? "Wird gestartet…" : "Jam starten"}</span>
+                      <span className="truncate">{startingParty ? strings.starting : strings.startJam}</span>
                     </button>
                     <button
                       type="button"
@@ -174,7 +176,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
                       aria-expanded={showJoinForm}
                       className="action-secondary min-h-9 px-2.5 text-[13px]"
                     >
-                      Code
+                      {strings.code}
                     </button>
                   </>
                 )
@@ -184,12 +186,12 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
                   type="button"
                   onClick={() =>
                     openSaveAsPlaylist({
-                      defaultName: queueContext ? `${queueContext} (Warteschlange)` : "Meine Warteschlange",
+                      defaultName: strings.playlistName(queueContext),
                       tracks: queue,
                     })
                   }
-                  aria-label="Warteschlange als Playlist speichern"
-                  title="Als Playlist speichern"
+                  aria-label={strings.saveAsPlaylistLabel}
+                  title={strings.saveAsPlaylist}
                   className="action-icon h-9 min-h-9 w-9 shrink-0 border border-border max-sm:size-11"
                 >
                   <SavePlaylistIcon width={16} height={16} />
@@ -197,7 +199,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
               )}
               {clearing.canClear && upcoming.length > 0 && (
                 <button type="button" onClick={clearing.clear} className="action-secondary min-h-9 px-2.5 text-[13px]">
-                  Leeren
+                  {strings.clear}
                 </button>
               )}
             </div>
@@ -207,13 +209,13 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
                   type="text"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
-                  placeholder="Jam-Code…"
-                  aria-label="Jam-Code eingeben"
+                  placeholder={strings.codeHint}
+                  aria-label={strings.enterCode}
                   maxLength={16}
                   className="field-input min-h-9 flex-1 px-3 py-1.5 font-mono text-xs uppercase"
                 />
                 <button type="submit" disabled={!joinCode.trim()} className="action-primary min-h-9 px-3 text-xs">
-                  Beitreten
+                  {strings.join}
                 </button>
               </form>
             )}
@@ -226,10 +228,10 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
           {clearing.undo && (
             <div role="status" className="animate-in m-3 mt-0 flex flex-shrink-0 items-center justify-between gap-3 rounded-xl border border-hairline bg-panel py-2 pl-4 pr-2 text-sm">
               <span className="min-w-0 truncate">
-                {clearing.clearedCount === 1 ? "1 Titel entfernt" : `${clearing.clearedCount} Titel entfernt`}
+                {strings.cleared(clearing.clearedCount)}
               </span>
               <button type="button" onClick={clearing.undo} className="action-secondary min-h-9 px-4 text-[13px] text-accent-soft">
-                Rückgängig
+                {strings.undo}
               </button>
             </div>
           )}

@@ -8,6 +8,7 @@ import {
 } from "@simplewebauthn/browser";
 import { api } from "@/lib/api";
 import type { Passkey, User } from "@/types";
+import { signInStrings } from "@/lib/signInStrings";
 import { userMessage } from "@/lib/userMessage";
 
 export { browserSupportsWebAuthn, browserSupportsWebAuthnAutofill };
@@ -27,19 +28,16 @@ export function isPasskeyAborted(error: unknown): boolean {
   return error instanceof WebAuthnError && error.code === "ERROR_CEREMONY_ABORTED";
 }
 
-export const PASSKEY_CANCELLED_MESSAGE =
-  "Passkey-Vorgang abgebrochen oder vom Gerät abgelehnt. Versuch es noch einmal.";
-
-/** German explanation for a failed ceremony, keeping the browser's own cause. */
+/** Explanation for a failed ceremony, keeping the browser's own cause. */
 export function passkeyErrorMessage(error: unknown): string {
-  if (isPasskeyCancel(error)) return PASSKEY_CANCELLED_MESSAGE;
+  if (isPasskeyCancel(error)) return signInStrings.passkeyCancelled;
   if (error instanceof WebAuthnError) {
     switch (error.code) {
       case "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED":
-        return "Auf diesem Gerät ist schon ein Passkey für dein Konto gespeichert.";
+        return signInStrings.passkeyExists;
       case "ERROR_INVALID_DOMAIN":
       case "ERROR_INVALID_RP_ID":
-        return `Diese Adresse passt nicht zur Passkey-Konfiguration des Servers (${error.message}).`;
+        return signInStrings.passkeyWrongDomain(error.message);
       default:
         return error.message;
     }
@@ -93,10 +91,10 @@ const BROWSERS: [RegExp, string][] = [
   [/Safari\//, "Safari"],
 ];
 
-/** A readable default label such as "Chrome auf macOS"; the user can change it. */
+/** A readable default label such as "Chrome on macOS"; the user can change it. */
 export function suggestPasskeyName(userAgent: string = typeof navigator === "undefined" ? "" : navigator.userAgent): string {
   const platform = PLATFORMS.find(([pattern]) => pattern.test(userAgent))?.[1];
   const browser = BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1];
-  if (browser && platform) return `${browser} auf ${platform}`;
+  if (browser && platform) return signInStrings.passkeyName(browser, platform);
   return browser ?? platform ?? "Passkey";
 }

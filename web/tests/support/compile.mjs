@@ -10,13 +10,27 @@ export const moduleUrl = (source) =>
 /** Pure one-function modules used all over the interface: real everywhere, never worth a stub. */
 const REAL_MODULES = { "@/lib/userMessage": "src/lib/userMessage.ts" };
 
+const I18N = new URL("src/lib/i18n.ts", webRoot).href;
+/** The language without React: components under test may be called as plain functions. */
+const LANGUAGE_MODULES = {
+  "@/lib/i18n": I18N,
+  "@/hooks/useStrings": moduleUrl(`export {getLocale as useLocale} from ${JSON.stringify(I18N)}; export const useStrings = (strings) => strings;`),
+};
+
+/** Catalogs (`strings.ts`, `<name>Strings.ts`) are always the real ones. */
+function catalogUrl(name, importer) {
+  if (!/(^|\/)([a-z]\w*S|s)trings$/.test(name)) return undefined;
+  const base = name.startsWith("@/") ? new URL(`src/${name.slice(2)}`, webRoot) : new URL(name, new URL(importer, webRoot));
+  return `${base.href}.ts`;
+}
+
 /**
  * Compiles a real source file (path relative to web/) into an importable
  * module. Every import must be listed in `stubs`, so a test names exactly
  * which collaborators are real and which are replaced.
  */
 export async function compileSource(path, givenStubs, label = "route") {
-  const stubs = { ...givenStubs };
+  const stubs = { ...LANGUAGE_MODULES, ...givenStubs };
   if (path === "src/components/ui/QueryError.tsx") {
     stubs.react = import.meta.resolve("react");
     stubs["@/lib/rateLimit"] = new URL("src/lib/rateLimit.ts", webRoot).href;
@@ -32,8 +46,9 @@ export async function compileSource(path, givenStubs, label = "route") {
       },
     })
     .outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
-      assert.ok(stubs[name], `Unmocked ${label} import: ${name} (in ${path})`);
-      return `from ${JSON.stringify(stubs[name])}`;
+      const url = stubs[name] ?? (/^\.\.?\/(.*\/)?i18n$/.test(name) ? I18N : catalogUrl(name, path));
+      assert.ok(url, `Unmocked ${label} import: ${name} (in ${path})`);
+      return `from ${JSON.stringify(url)}`;
     });
   return moduleUrl(compiled);
 }

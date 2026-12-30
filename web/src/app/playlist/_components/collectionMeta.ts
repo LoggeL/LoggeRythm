@@ -1,18 +1,18 @@
+import { playlistStrings } from "@/lib/playlistStrings";
 import type { Track } from "@/types";
+import { collectionStrings } from "./collectionStrings";
 
-/** "1 Titel" / "12 Titel" — German has no plural form here, but keep one place. */
+/** "12 Titel" or "12 tracks". */
 export function trackCountLabel(count: number): string {
-  return `${count} Titel`;
+  return playlistStrings.tracks(count);
 }
 
-/** Total playing time as "43 Min." or "1 Std. 12 Min."; "" when unknown. */
+/** Total playing time as "43 Min." or "1 hr 12 min"; "" when unknown. */
 export function totalDurationLabel(tracks: readonly Track[]): string {
   const seconds = tracks.reduce((sum, track) => sum + (track.duration_sec || 0), 0);
   if (seconds <= 0) return "";
   const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes} Min.`;
-  const rest = minutes % 60;
-  return rest === 0 ? `${Math.floor(minutes / 60)} Std.` : `${Math.floor(minutes / 60)} Std. ${rest} Min.`;
+  return collectionStrings.duration(Math.floor(minutes / 60), minutes % 60);
 }
 
 /** "12 Titel · 43 Min." for a hero's metadata line. */

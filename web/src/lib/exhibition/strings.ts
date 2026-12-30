@@ -1,8 +1,14 @@
 /**
- * German copy of the Hörjahr exhibition. Keys are shared with the Android catalog
- * (spec §5); `{name}` placeholders are filled by {@link t}, which throws on a
- * missing value so a half-filled sentence never reaches the wall.
+ * Copy of the Hörjahr exhibition: German here, English in `englishStrings.ts`.
+ * Keys are shared with the Android catalog (spec §5); `{name}` placeholders are
+ * filled by {@link t}, which throws on a missing value so a half-filled sentence
+ * never reaches the wall. An Android test reads this file as text: keep both
+ * German maps in the form `export const NAME = { "key": … } as const`.
  */
+import { defineStrings } from "../i18n";
+import { SINGULAR_EN, STRINGS_EN } from "./englishStrings";
+import type { ExhibitId } from "./contract";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 
 export const STRINGS = {
   // Count parts for templates that hold more than one count (each picks its own singular via tn)
@@ -13,6 +19,19 @@ export const STRINGS = {
   "count.portraitsCaps": "{n} KÜNSTLERBILDER",
   "count.albumsCaps": "{n} ALBEN",
   "count.times": "{n}-mal",
+
+  // Durations, dates and quotes (format.ts)
+  "fmt.hours": "{h} Std.",
+  "fmt.hoursMinutes": "{h} Std. {m} Min.",
+  "fmt.minutes": "{m} Min.",
+  "fmt.long.hours": "{h} Stunden",
+  "fmt.long.hoursMinutes": "{h} Std. {m} Min.",
+  "fmt.long.minutes": "{m} Minuten",
+  "fmt.dateDay": "{d}. {month}",
+  "fmt.dateDayYear": "{d}. {month} {year}",
+  "fmt.quote": "„{title}“",
+  "yearPhrase.vorpremiere": "dieses Jahr",
+  "yearPhrase.jahresausgabe": "{year}",
 
   // Dial labels shared by the Vernissage spiral and the Jahresuhr
   "dial.hour0": "0 UHR",
@@ -47,6 +66,7 @@ export const STRINGS = {
   "pigment.lead": "{share_pct} % deiner Musik hatte ein Cover in {plain}.",
   "pigment.howto": "Die fünf Farben kommen aus deinen Covern. Je breiter der Streifen, desto mehr Hörzeit.",
   "pigment.field": "{plain} · {share_pct} %",
+  "pigment.altField": "{plain} {share_pct} %.",
   "pigment.fieldMonth": "MEIST IM {month}",
   "pigment.failures": "{failed} VON {attempted} COVERN NICHT GELADEN: {titles}",
   "pigment.failuresUntitled": "{failed} VON {attempted} COVERN NICHT GELADEN",
@@ -81,6 +101,7 @@ export const STRINGS = {
   "jahresuhr.latest": "SPÄTESTER SONG · {time} UHR, {date} · „{title}“",
   "jahresuhr.latestShort": "SPÄTESTER SONG · {time} UHR, {date}",
   "jahresuhr.earliest": "FRÜHESTER SONG · {time} UHR, {date}",
+  "jahresuhr.focusHour": "{h} UHR",
   "jahresuhr.legend": "EIN RING PRO MONAT, INNEN JANUAR · LANGER BOGEN = VIEL MUSIK ZU DIESER UHRZEIT",
   "jahresuhr.material": "{play_count} WIEDERGABEN",
   "jahresuhr.masse": "24 STUNDEN × 12 MONATE",
@@ -133,6 +154,8 @@ export const STRINGS = {
 
   // 09 Sternbild — retired from every walk; the painter stays in code, unreachable.
   "sternbild.eyebrow": "KÜNSTLER",
+  "sternbild.title": "Sternbild",
+  "sternbild.altCount": "{n} Künstler.",
   "sternbild.lead": "{new_artists} davon hast du {year_phrase} zum ersten Mal gehört.",
   "sternbild.breakout":
     "Am {date} zum ersten Mal „{first_track}“ von {artist}. {days} Tage später spielte {artist} in der Liga deiner Top 10.",
@@ -175,6 +198,8 @@ export const STRINGS = {
   "salon.top": "Am häufigsten lief „{title}“.",
   "salon.plaque": "{rank}. {name} · {dur}",
   "salon.plaqueRank": "{rank}. {name}",
+  "salon.plaqueHours": "{h} STD.",
+  "salon.plaqueMinutes": "{m} MIN.",
   "salon.missing": "KEIN BILD",
   "salon.footnote": "{n} BILDER NICHT GELADEN: {names}",
   "salon.legend": "RAHMENGRÖSSE = HÖRZEIT · GOLD = PLATZ 1",
@@ -185,6 +210,11 @@ export const STRINGS = {
   "relief.display": "{median} BPM",
   "relief.lead": "Dein Jahr lief im Median mit {median} BPM.",
   "relief.dayparts": "{parts}.",
+  // The first one of the list starts the sentence and gets a capital letter.
+  "relief.daypart.morgens": "morgens {bpm}",
+  "relief.daypart.tags": "tagsüber {bpm}",
+  "relief.daypart.abends": "abends {bpm}",
+  "relief.daypart.nachts": "nachts {bpm}",
   "relief.peak": "GIPFEL {bpm} BPM · {month}, {hour} UHR",
   "relief.extremes": "Langsamster: „{t}“ ({a} BPM) · Schnellster: „{t2}“ ({b} BPM)",
   "relief.coverage": "VERMESSEN: {coverage} % DEINER PLAYS",
@@ -198,6 +228,8 @@ export const STRINGS = {
   "fuenf.stats": "{plays}-mal gehört · dabei seit {date}",
   "fuenf.statsNoNumbers": "Dabei seit {date}.",
   "fuenf.binge": "Allein am {date}: {n}-mal.",
+  "fuenf.bingeOnce": "Allein am {date}: 1-mal.",
+  "fuenf.altSong": "„{title}“ von {artist}.",
   "fuenf.legend": "JEDE KERBE EIN TAG MIT DIESEM SONG",
   "fuenf.skip": "Überspringen",
   "fuenf.material": "{n} SONGS · {plays} WIEDERGABEN",
@@ -210,6 +242,7 @@ export const STRINGS = {
   "ohrwurm.title": "„{title}“",
   "ohrwurm.lead": "von {artist} – {plays}-mal gehört.",
   "ohrwurm.leadNoNumbers": "von {artist}.",
+  "ohrwurm.word": "Ohrwurm",
   "ohrwurm.displayUnit": "MAL GEHÖRT",
   "ohrwurm.met": "ENTDECKT {date}",
   "ohrwurm.peak": "STÄRKSTE WOCHE AB {date} · {plays}×",
@@ -254,6 +287,7 @@ export const STRINGS = {
   "fin.statPlays": "Wiedergaben",
   "fin.statStreak": "Tage am Stück",
   "fin.statHour": "Lieblingsstunde",
+  "fin.peakHour": "{h} Uhr",
   "fin.statNew": "neue Künstler entdeckt",
   "fin.statNewShort": "neue Künstler",
   "fin.statDays": "Tage mit Musik",
@@ -272,6 +306,8 @@ export const STRINGS = {
     "Hörjahr {year} auf einen Blick: {amount} Musik, {plays} Wiedergaben, längste Serie {streak}, Lieblingsstunde {hour} Uhr, {new} neue Künstler. Künstler des Jahres: {artist}. Meistgehörte Songs: {songs}.",
   "fin.altNoNumbers":
     "Hörjahr {year} auf einen Blick: längste Serie {streak}, Lieblingsstunde {hour} Uhr, {new} neue Künstler. Künstler des Jahres: {artist}. Meistgehörte Songs: {songs}.",
+  "fin.altHiddenArtist": "Platz 1 (Name verborgen)",
+  "fin.altHiddenSongs": "{n} Songs (Namen verborgen)",
   "finissage.actionStudio": "Druckstudio öffnen",
   "finissage.actionShare": "Übersicht teilen",
   "finissage.actionReplay": "Noch einmal ansehen",
@@ -314,6 +350,19 @@ export const STRINGS = {
   "werk.footClamped": "FARBTON FÜR LESBARKEIT AUFGEHELLT: {names}",
   "werk.footSampled": "1 PUNKT ≈ {ppp} WIEDERGABEN",
 
+  // What the pointer lies on
+  "hit.noMusic": "Keine Musik",
+  "hit.artist": "Künstler",
+  "hit.top": "Top: {title}",
+  "hit.minutes": "{months} Min.",
+  "hit.peakMonth": "Am stärksten im {month}",
+  "hit.rank": "Rang {rank}",
+  "hit.distinct": "{n} verschiedene Songs",
+  "hit.firstHeard": "Zuerst gehört: {date}",
+  "hit.noImage": "Kein Bild: {cause}",
+  "hit.plays": "{n} Plays",
+  "hit.hours": "{from}–{to} Uhr",
+
   // Accessibility
   "alt.exhibit": "Bild {nn}, {title}: {text}",
 } as const;
@@ -327,6 +376,7 @@ export type StringKey = keyof typeof STRINGS;
  * several counts takes `count.*` parts, each picked on its own. Android's
  * catalog (mobile wrappedExhibitionStrings.ts) carries the same singulars, and
  * a mobile test checks that every key both catalogs share is singular here too.
+ * Entries equal to their plural exist because English needs a singular there.
  */
 export const SINGULAR = {
   "count.plays": "{n} Wiedergabe",
@@ -336,9 +386,12 @@ export const SINGULAR = {
   "count.portraitsCaps": "{n} KÜNSTLERBILD",
   "count.albumsCaps": "{n} ALBUM",
   "count.times": "einmal",
+  "fmt.long.hours": "{h} Stunde",
+  "fmt.long.minutes": "{m} Minute",
   "ersterTon.repeat": "Danach hast du ihn noch einmal gehört.",
   "bohrkern.display": "{hours} Stunde",
   "bohrkern.displayMinutes": "{minutes} Minute",
+  "bohrkern.eqTrack": "Das reicht, um „{title}“ {times}-mal hintereinander zu hören.",
   "bohrkern.calloutGap": "LÄNGSTE PAUSE · {start} · 1 TAG",
   "bohrkern.calloutSession": "LÄNGSTE SITZUNG · {date} · {dur} · {n} SONG",
   "webteppich.display": "{days} Tag",
@@ -352,6 +405,7 @@ export const SINGULAR = {
   "sternbild.guest": "Häufigster Gast: {name} (einmal als Gast).",
   "sternbild.masse": "{constellations} STERNBILD",
   "regal.lead": "von {artist} – einmal gehört.",
+  "regal.run": "„{album}“ lief {runs}-mal mit mindestens fünf Songs am Stück.",
   "regal.footMetaCount": "SONGANZAHL UNBEKANNT: {n} ALBUM",
   "salon.distinct": "{n} Song",
   "salon.footnote": "1 BILD NICHT GELADEN: {names}",
@@ -368,30 +422,35 @@ export const SINGULAR = {
   "fin.statNew": "neuer Künstler entdeckt",
   "fin.statNewShort": "neuer Künstler",
   "fin.statDays": "Tag mit Musik",
+  "hit.distinct": "{n} verschiedene Songs",
 } as const satisfies Partial<Record<StringKey, string>>;
 
 export type CountKey = keyof typeof SINGULAR;
+
+/** Both languages; {@link t} and {@link tn} answer in the app language. */
+export const templateStrings = defineStrings<Readonly<Record<StringKey, string>>>({ de: STRINGS, en: STRINGS_EN });
+export const singularStrings = defineStrings<Readonly<Record<CountKey, string>>>({ de: SINGULAR, en: SINGULAR_EN });
 
 export type Vars = Record<string, string | number>;
 
 /** Fill a template; every `{placeholder}` must be provided (fail loud). */
 export function t(key: StringKey, vars: Vars = {}): string {
-  const template: string = STRINGS[key];
-  if (template === undefined) throw new Error(`Hörjahr-Text fehlt: ${key}`);
+  const template = templateStrings[key];
+  if (template === undefined) throw new Error(exhibitionErrorStrings.textMissing(key));
   return fill(key, template, vars);
 }
 
 /** {@link t} for a count template: the singular form when `count` is 1. */
 export function tn(key: CountKey, count: number, vars: Vars = {}): string {
-  if (!Number.isFinite(count)) throw new Error(`Hörjahr-Text ${key}: ungültige Anzahl ${count}.`);
-  return count === 1 ? fill(key, SINGULAR[key], vars) : t(key, vars);
+  if (!Number.isFinite(count)) throw new Error(`Exhibition text ${key}: invalid count ${count}.`);
+  return count === 1 ? fill(key, singularStrings[key], vars) : t(key, vars);
 }
 
 function fill(key: string, template: string, vars: Vars): string {
   return template.replace(/\{([a-z0-9_]+)\}/gi, (_m, name: string) => {
     const value = vars[name];
     if (value === undefined || value === null) {
-      throw new Error(`Hörjahr-Text ${key}: Platzhalter {${name}} fehlt.`);
+      throw new Error(`Exhibition text ${key}: placeholder {${name}} is missing.`);
     }
     return String(value);
   });
@@ -399,14 +458,14 @@ function fill(key: string, template: string, vars: Vars): string {
 
 /** Placeholders a template expects (used by tests and the Android parity check). */
 export function placeholdersOf(key: StringKey): string[] {
-  return [...STRINGS[key].matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1]).sort();
+  return [...templateStrings[key].matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1]).sort();
 }
 
 /**
  * What each picture shows, in plain words — the label a listener reads first in the
  * overview and the Rundgang; the museum title (`EXHIBIT_TITLES`) is only small print beside it.
  */
-export const EXHIBIT_PLAIN = {
+export const EXHIBIT_PLAIN = defineStrings<Readonly<Record<ExhibitId, string>>>({ de: {
   vernissage: "Dein Hörjahr",
   erster_ton: "Dein erster Song",
   pigment: "Die Farben deines Jahres",
@@ -423,9 +482,26 @@ export const EXHIBIT_PLAIN = {
   ohrwurm: "Dein Song des Jahres",
   selbstportraet: "Dein Hörtyp",
   finissage: "Dein Jahr auf einen Blick",
-} as const satisfies Record<keyof typeof EXHIBIT_TITLES, string>;
+}, en: {
+  vernissage: "Your year in sound",
+  erster_ton: "Your first song",
+  pigment: "The colors of your year",
+  bohrkern: "Your listening time",
+  jahresuhr: "Your favorite hour",
+  webteppich: "Your longest streak",
+  fries: "Your song of every month",
+  fluss: "Your artists across the year",
+  sternbild: "Who goes with whom",
+  plattenregal: "Your album of the year",
+  salon: "Your most played artists",
+  relief: "Your tempo",
+  die_fuenf: "Your most played songs",
+  ohrwurm: "Your song of the year",
+  selbstportraet: "Your listener type",
+  finissage: "Your year at a glance",
+} });
 
-export const EXHIBIT_TITLES = {
+export const EXHIBIT_TITLES = defineStrings<Readonly<Record<ExhibitId, string>>>({ de: {
   vernissage: "Vernissage",
   erster_ton: "Der erste Ton",
   pigment: "Pigment",
@@ -442,4 +518,21 @@ export const EXHIBIT_TITLES = {
   ohrwurm: "Biografie eines Ohrwurms",
   selbstportraet: "Selbstporträt",
   finissage: "Finissage",
-} as const;
+}, en: {
+  vernissage: "Vernissage",
+  erster_ton: "The First Note",
+  pigment: "Pigment",
+  bohrkern: "Core Sample",
+  jahresuhr: "Year Clock",
+  webteppich: "Woven Calendar",
+  fries: "Year Frieze",
+  fluss: "The River",
+  sternbild: "Constellation",
+  plattenregal: "Record Shelf",
+  salon: "Salon Hang",
+  relief: "Tempo Relief",
+  die_fuenf: "The Five",
+  ohrwurm: "Biography of an Earworm",
+  selbstportraet: "Self-Portrait",
+  finissage: "Finissage",
+} });

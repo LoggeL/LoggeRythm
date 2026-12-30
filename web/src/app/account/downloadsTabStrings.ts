@@ -1,0 +1,106 @@
+import { defineStrings } from "@/lib/i18n";
+
+/** "Downloads" tab: named filename templates for songs and playlist ZIPs. */
+export const downloadsTabStrings = defineStrings({
+  de: {
+    title: "Download-Vorlagen",
+    description:
+      "Lege fest, wie heruntergeladene Songs und die Dateien in Playlist-ZIPs heißen. Beim Download wählst du eine Vorlage aus; ohne Auswahl gilt der Standard.",
+    loading: "Download-Vorlagen werden geladen",
+    templates: "Die Download-Vorlagen",
+    listLabel: "Download-Vorlagen",
+    /** Around the two example names: "Ohne … heißen Downloads <song> bzw. im ZIP <song>." */
+    builtInBefore: "Ohne Standard-Vorlage heißen Downloads ",
+    builtInBetween: " bzw. im ZIP ",
+    builtInAfter: ".",
+    create: "Neue Vorlage",
+    createSubmit: "Vorlage anlegen",
+    editSubmit: "Änderungen speichern",
+    cancel: "Abbrechen",
+    saving: "Speichert…",
+
+    form: {
+      serverHint: "Für Jellyfin, Plex oder Navidrome: Künstler/Album-Ordner mit Cover und Tags.",
+      jellyfin: "Jellyfin-Vorlage",
+      name: "Name",
+      namePlaceholder: "z. B. DJ-Set",
+      track: "Einzelner Song",
+      trackHint: "Dateiname beim Herunterladen eines Songs, z. B. {artist} - {title}",
+      playlist: "Songs im Playlist-ZIP",
+      playlistHint:
+        "Pfad jedes Songs im ZIP; „/“ legt Ordner an, z. B. {album_artist}/{album}/{track_number} {title}. Mit {index} bleiben gleiche Songs unterscheidbar.",
+      preview: "Vorschau: ",
+      insertInto: (field: string) => `Platzhalter einfügen in „${field}“:`,
+      useAsDefault: "Als Standard verwenden",
+    },
+    row: {
+      isDefault: "Standard",
+      song: "Song:",
+      playlist: "Playlist:",
+      makeDefault: "Als Standard",
+      edit: "Bearbeiten",
+      editNamed: (name: string) => `${name} bearbeiten`,
+      remove: "Löschen",
+      removeNamed: (name: string) => `${name} löschen`,
+      removeConfirm: "Wirklich löschen",
+      keep: "Behalten",
+    },
+
+    saved: (name: string) => `Vorlage „${name}“ gespeichert.`,
+    saveFailed: (cause: string) => `Vorlage konnte nicht gespeichert werden: ${cause}`,
+    defaultSet: (name: string) => `„${name}“ ist jetzt die Standard-Vorlage.`,
+    defaultFailed: (cause: string) => `Standard konnte nicht gesetzt werden: ${cause}`,
+    removed: (name: string) => `Vorlage „${name}“ gelöscht.`,
+    removeFailed: (cause: string) => `Vorlage konnte nicht gelöscht werden: ${cause}`,
+  },
+  en: {
+    title: "Download templates",
+    description:
+      "Choose how downloaded songs and the files in playlist ZIPs are named. You pick a template when you download; otherwise the default applies.",
+    loading: "Loading download templates",
+    templates: "The download templates",
+    listLabel: "Download templates",
+    builtInBefore: "Without a default template, downloads are named ",
+    builtInBetween: " or, in a ZIP, ",
+    builtInAfter: ".",
+    create: "New template",
+    createSubmit: "Create template",
+    editSubmit: "Save changes",
+    cancel: "Cancel",
+    saving: "Saving…",
+
+    form: {
+      serverHint: "For Jellyfin, Plex or Navidrome: artist/album folders with cover and tags.",
+      jellyfin: "Jellyfin template",
+      name: "Name",
+      namePlaceholder: "e.g. DJ set",
+      track: "Single song",
+      trackHint: "File name when you download a song, e.g. {artist} - {title}",
+      playlist: "Songs in a playlist ZIP",
+      playlistHint:
+        "Path of each song in the ZIP; “/” creates folders, e.g. {album_artist}/{album}/{track_number} {title}. With {index}, identical songs stay distinguishable.",
+      preview: "Preview: ",
+      insertInto: (field) => `Insert a placeholder into “${field}”:`,
+      useAsDefault: "Use as default",
+    },
+    row: {
+      isDefault: "Default",
+      song: "Song:",
+      playlist: "Playlist:",
+      makeDefault: "Make default",
+      edit: "Edit",
+      editNamed: (name) => `Edit ${name}`,
+      remove: "Delete",
+      removeNamed: (name) => `Delete ${name}`,
+      removeConfirm: "Really delete",
+      keep: "Keep",
+    },
+
+    saved: (name) => `Template “${name}” saved.`,
+    saveFailed: (cause) => `Couldn’t save the template: ${cause}`,
+    defaultSet: (name) => `“${name}” is now the default template.`,
+    defaultFailed: (cause) => `Couldn’t set the default: ${cause}`,
+    removed: (name) => `Template “${name}” deleted.`,
+    removeFailed: (cause) => `Couldn’t delete the template: ${cause}`,
+  },
+});

@@ -1,6 +1,7 @@
 import { ApiError, api, streamUrl } from "@/lib/api";
 import { cacheOfflineLyricsMap, clearOfflineLyricsCache, deleteOfflineLyrics } from "@/lib/offlineLyrics";
 import type { LyricsResponse, Track } from "@/types";
+import { offlineStrings } from "@/lib/offlineStrings";
 import { userMessage } from "@/lib/userMessage";
 
 const AUDIO_CACHE = "sf-audio";
@@ -42,7 +43,7 @@ function isValidTrackSnapshot(track: unknown): track is Track {
 
 export function assertDownloadEntries(value: unknown): asserts value is Record<string, DownloadEntry> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error('Lokale Daten "sf_downloads": Ein Verzeichnis von Offline-Playlists wurde erwartet.');
+    throw new Error(offlineStrings.indexInvalid);
   }
   for (const [id, entry] of Object.entries(value)) {
     if (
@@ -55,7 +56,7 @@ export function assertDownloadEntries(value: unknown): asserts value is Record<s
       (entry.trackIds !== undefined && (!Array.isArray(entry.trackIds) || entry.trackIds.some((track: unknown) => typeof track !== "string" || track.trim() === ""))) ||
       (entry.tracks !== undefined && (!Array.isArray(entry.tracks) || entry.tracks.some((track: unknown) => !isValidTrackSnapshot(track))))
     ) {
-      throw new Error(`Lokale Daten "sf_downloads": Offline-Playlist "${id}" hat ein ungültiges Format.`);
+      throw new Error(offlineStrings.entryInvalid(id));
     }
   }
 }
@@ -118,15 +119,7 @@ export function pruneDownloadCovers(): Promise<number> {
     assertDownloadEntries(downloads);
     // Downloads from before the title snapshot do not say which covers they need.
     const legacy = Object.values(downloads).filter((entry) => !entry.tracks?.length);
-    if (legacy.length > 0) {
-      const names = new Intl.ListFormat("de", { type: "conjunction" }).format(legacy.map((entry) => `„${entry.name}“`));
-      throw new Error(
-        (legacy.length === 1
-          ? `Die Offline-Sammlung ${names} stammt aus einer älteren App-Version ohne Titelliste. `
-          : `Die Offline-Sammlungen ${names} stammen aus einer älteren App-Version ohne Titelliste. `) +
-          "Entferne sie unter Bibliothek → Downloads und lade sie bei Bedarf neu herunter.",
-      );
-    }
+    if (legacy.length > 0) throw new Error(offlineStrings.legacyCollections(legacy.map((entry) => entry.name)));
     const keep = new Set<string>();
     for (const entry of Object.values(downloads)) {
       for (const cover of [entry.cover, ...(entry.tracks ?? []).map((track) => track.cover)]) {
@@ -152,34 +145,30 @@ export async function legacyPlaylistTracks(id: string, name: string): Promise<Tr
     ({ tracks } = await api.playlist(id));
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 404) {
-      throw new Error(
-        `„${name}“ gibt es nicht mehr als Playlist, und dieser ältere Download nennt seine Titel nicht. ` +
-          "Entfernen lässt er sich nur zusammen mit allen anderen Downloads über „Alle Offline-Downloads löschen“.",
-        { cause },
-      );
+      throw new Error(offlineStrings.legacyPlaylistGone(name), { cause });
     }
     throw cause;
   }
-  if (!Array.isArray(tracks)) throw new Error("Die Playlist-Antwort enthält keine gültige Titelliste.");
+  if (!Array.isArray(tracks)) throw new Error(offlineStrings.playlistWithoutTracks);
   return tracks;
 }
 
 function requireCacheStorage() {
   if (typeof caches === "undefined") {
-    throw new Error("Dieser Browser unterstützt keine Offline-Downloads.");
+    throw new Error(offlineStrings.unsupported);
   }
   return caches;
 }
 
 function trackId(track: Track): string {
   if (!track || typeof track !== "object" || (typeof track.id !== "string" && typeof track.id !== "number") || String(track.id).trim() === "") {
-    throw new Error(`Offline-Download: Ein Titel hat keine gültige ID.`);
+    throw new Error(offlineStrings.trackWithoutId);
   }
   return String(track.id);
 }
 
 export function downloadedTrackIds(tracks: Track[]): string[] {
-  if (!Array.isArray(tracks)) throw new Error("Offline-Download: Eine Liste von Titeln wurde erwartet.");
+  if (!Array.isArray(tracks)) throw new Error(offlineStrings.tracksExpected);
   return tracks.map(trackId);
 }
 
@@ -194,7 +183,7 @@ export async function resolveLegacyDownloadEntries(
   const resolutions = await Promise.allSettled(legacy.map(async ([id, entry]) => {
     const trackIds = downloadedTrackIds(await resolveTracks(id));
     if (trackIds.length !== entry.total) {
-      throw new Error(`Die Titelliste hat sich geändert (${entry.total} offline gespeichert, ${trackIds.length} aktuell).`);
+      throw new Error(offlineStrings.trackListChanged(entry.total, trackIds.length));
     }
     return { id, entry: { ...entry, trackIds } };
   }));
@@ -208,7 +197,7 @@ export async function resolveLegacyDownloadEntries(
     }
   });
   if (failures.length > 0) {
-    throw new AggregateError(failures, `Der Offline-Index konnte nicht aktualisiert werden: ${failures.map((error) => error.message).join("; ")}. Für nicht mehr erreichbare Playlists steht "Alle Offline-Downloads löschen" in der Bibliothek bereit.`);
+    throw new AggregateError(failures, offlineStrings.indexUpdateFailed(failures.map((error) => error.message).join("; ")));
   }
   return resolved;
 }
@@ -219,14 +208,14 @@ export async function clearOfflineCaches(onAudioRemoved: () => void): Promise<vo
   try {
     await storage.delete(AUDIO_CACHE);
   } catch (cause) {
-    throw new Error(`Offline-Audio konnte nicht entfernt werden: ${userMessage(cause)}`, { cause });
+    throw new Error(offlineStrings.audioRemoveFailed(userMessage(cause)), { cause });
   }
   onAudioRemoved();
   try {
     await storage.delete(IMG_CACHE);
     await clearOfflineLyricsCache();
   } catch (cause) {
-    throw new Error(`Audio-Downloads wurden entfernt; Offline-Cover/Songtexte konnten nicht entfernt werden: ${userMessage(cause)}`, { cause });
+    throw new Error(offlineStrings.extrasRemoveFailed(userMessage(cause)), { cause });
   }
 }
 
@@ -236,8 +225,8 @@ export async function cachePlaylistTracks(
   onProgress: (done: number) => void,
   collectionCover?: string,
 ): Promise<string[]> {
-  if (!Array.isArray(tracks)) throw new Error("Offline-Download: Eine Liste von Titeln wurde erwartet.");
-  if (tracks.length === 0) throw new Error("Die Playlist enthält keine Titel zum Herunterladen.");
+  if (!Array.isArray(tracks)) throw new Error(offlineStrings.tracksExpected);
+  if (tracks.length === 0) throw new Error(offlineStrings.nothingToDownload);
   const ids = downloadedTrackIds(tracks);
   const storage = requireCacheStorage();
   const [audio, images] = await Promise.all([storage.open(AUDIO_CACHE), storage.open(IMG_CACHE)]);
@@ -283,22 +272,15 @@ export async function cachePlaylistTracks(
     } catch (cause) {
       coverFailures++;
       if (cause instanceof Error && cause.name === "QuotaExceededError") storageFull = true;
-      failures.push(new Error(`Cover der Sammlung: ${userMessage(cause)}`, { cause }));
+      failures.push(new Error(offlineStrings.collectionCover(userMessage(cause)), { cause }));
     }
   }
   if (failures.length > 0) {
     // Keep individual causes for diagnostics. A large failed playlist must
     // never produce a notification taller than the viewport.
-    const audio = tracks.length === 1 || coverFailures
-      ? `${audioFailures} Titel`
-      : `${audioFailures} von ${tracks.length} Titeln`;
-    const missing = [
-      audioFailures ? audio : "",
-      coverFailures ? `${coverFailures} Cover` : "",
-    ].filter(Boolean).join(" und ");
     const message = storageFull
-      ? "Zu wenig Speicherplatz. Gib Speicher frei und versuche es erneut."
-      : `${missing} ${failures.length === 1 ? "fehlt" : "fehlen"}.`;
+      ? offlineStrings.storageFull
+      : offlineStrings.missing({ tracks: audioFailures, covers: coverFailures, total: tracks.length });
     throw Object.assign(new AggregateError(failures, failures.map((error) => error.message).join("; ")), {
       userMessage: message,
     });
@@ -314,14 +296,14 @@ export async function removePlaylistAudio(
 ): Promise<void> {
   assertDownloadEntries(downloads);
   const entry = downloads[id];
-  if (!entry) throw new Error(`Offline-Playlist "${id}" ist nicht gespeichert.`);
+  if (!entry) throw new Error(offlineStrings.notStored(id));
   const ids = entry.trackIds ?? (tracks ? downloadedTrackIds(tracks) : undefined);
-  if (!ids) throw new Error(`Offline-Playlist "${entry.name}" benötigt ihre Titel zum Entfernen.`);
+  if (!ids) throw new Error(offlineStrings.needsTracks(entry.name));
   const keep = new Set<string>();
   for (const [otherId, other] of Object.entries(downloads)) {
     if (otherId === id) continue;
     if (!other.trackIds) {
-      throw new Error(`Offline-Playlist "${other.name}" hat keine gespeicherten Titel-IDs. Lade sie erneut herunter, bevor du andere Offline-Playlists entfernst.`);
+      throw new Error(offlineStrings.needsTrackIds(other.name));
     }
     other.trackIds.forEach((track) => keep.add(track));
   }
@@ -338,7 +320,7 @@ export async function removePlaylistAudio(
     try {
       if (await audio.delete(streamUrl(track))) deleted.push(track);
     } catch (cause) {
-      failures.push(new Error(`Titel ${track}: ${userMessage(cause)}`, { cause }));
+      failures.push(new Error(offlineStrings.trackFailed(track, userMessage(cause)), { cause }));
     }
   }
   if (failures.length > 0) {
@@ -348,10 +330,10 @@ export async function removePlaylistAudio(
       try {
         await audio.put(streamUrl(track), response);
       } catch (cause) {
-        failures.push(new Error(`Titel ${track} konnte nicht wiederhergestellt werden: ${userMessage(cause)}`, { cause }));
+        failures.push(new Error(offlineStrings.trackRestoreFailed(track, userMessage(cause)), { cause }));
       }
     }
-    throw new AggregateError(failures, `Offline-Playlist "${entry.name}" konnte nicht vollständig entfernt werden: ${failures.map((error) => error.message).join("; ")}`);
+    throw new AggregateError(failures, offlineStrings.removeIncomplete(entry.name, failures.map((error) => error.message).join("; ")));
   }
   await deleteOfflineLyrics(removable);
 }

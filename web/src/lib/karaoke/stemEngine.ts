@@ -7,6 +7,9 @@
  * with `setTargetAtTime` to eliminate zipper noise.
  */
 
+import { serverText } from "../serverStrings";
+import { audioStrings } from "./audioStrings";
+
 export type StemEngineStatus = "idle" | "loading" | "ready" | "error";
 
 export interface StemEngineState {
@@ -37,11 +40,11 @@ function perceptualGain(position: number): number {
 
 function getAudioContextCtor(): typeof AudioContext {
   if (typeof window === "undefined") {
-    throw new Error("Web Audio API ist nur im Browser verfügbar.");
+    throw new Error("The Web Audio API is only available in the browser.");
   }
   const Ctor = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
   if (!Ctor) {
-    throw new Error("Dieser Browser unterstützt die Web Audio API nicht.");
+    throw new Error(audioStrings.stems.unsupported);
   }
   return Ctor;
 }
@@ -68,16 +71,17 @@ async function fetchTrack(url: string, track: string, signal: AbortSignal): Prom
     if (response.ok) {
       const buffer = await response.arrayBuffer();
       if (buffer.byteLength > 0) return buffer;
-      throw new Error("Die Datei ist leer.");
+      throw new Error(audioStrings.stems.emptyFile);
     }
     body = await response.text();
   } catch (cause) {
     if (signal.aborted) throw cause;
-    const reason = cause instanceof TypeError ? "Die Verbindung zum Server ist abgebrochen." : cause instanceof Error ? cause.message : String(cause);
-    throw new Error(`Die ${track} konnte nicht geladen werden: ${reason}`, { cause });
+    const reason = cause instanceof TypeError ? audioStrings.stems.connectionLost : cause instanceof Error ? cause.message : String(cause);
+    throw new Error(audioStrings.stems.loadFailed(track, reason), { cause });
   }
   console.error(`[karaoke] ${track}: HTTP ${response.status} ${url}`, body.slice(0, 500));
-  throw new Error(`Die ${track} konnte nicht geladen werden: ${serverDetail(body) ?? `Der Server meldet Fehler ${response.status}.`}`);
+  const detail = serverDetail(body);
+  throw new Error(audioStrings.stems.loadFailed(track, detail === null ? audioStrings.stems.serverStatus(response.status) : serverText(detail)));
 }
 
 async function decodeTrack(ctx: AudioContext, data: ArrayBuffer, track: string): Promise<AudioBuffer> {
@@ -85,9 +89,9 @@ async function decodeTrack(ctx: AudioContext, data: ArrayBuffer, track: string):
   try {
     buffer = await ctx.decodeAudioData(data);
   } catch (cause) {
-    throw new Error(`Die ${track} ist beschädigt oder dieser Browser kann sie nicht abspielen.`, { cause });
+    throw new Error(audioStrings.stems.damaged(track), { cause });
   }
-  if (!Number.isFinite(buffer.duration) || buffer.duration <= 0) throw new Error(`Die ${track} enthält keinen Ton.`);
+  if (!Number.isFinite(buffer.duration) || buffer.duration <= 0) throw new Error(audioStrings.stems.silent(track));
   return buffer;
 }
 
@@ -124,7 +128,7 @@ export class KaraokeStemEngine {
 
   private ensureGraph(): AudioContext {
     if (this.disposed) {
-      throw new Error("KaraokeStemEngine wurde bereits beendet.");
+      throw new Error("KaraokeStemEngine has already been disposed.");
     }
     if (!this.ctx) {
       const Ctor = getAudioContextCtor();
@@ -214,7 +218,7 @@ export class KaraokeStemEngine {
   /** Select a practice phrase while paused. All positions remain in absolute song seconds. */
   setPlaybackRange(range: PlaybackRange | null): void {
     if (this.disposed || this.status !== "ready" || this.playing) {
-      throw new Error("Der Übungsabschnitt kann nur geändert werden, wenn der Song geladen und pausiert ist.");
+      throw new Error(audioStrings.stems.rangeLocked);
     }
     if (range !== null) {
       const { start, end } = range;
@@ -222,7 +226,7 @@ export class KaraokeStemEngine {
         !Number.isFinite(start) || !Number.isFinite(end) ||
         start < 0 || start >= end || end > this.duration
       ) {
-        throw new RangeError(`Ungültiger Übungsabschnitt ${start} bis ${end} s bei ${this.duration} s Titellänge.`);
+        throw new RangeError(audioStrings.stems.invalidRange(start, end, this.duration));
       }
       this.playbackRange = { start, end };
       this.pausedOffset = start;
@@ -258,7 +262,7 @@ export class KaraokeStemEngine {
   }
 
   async load(instrumentalUrl: string, vocalsUrl: string): Promise<void> {
-    if (this.disposed) throw new Error("KaraokeStemEngine wurde bereits beendet.");
+    if (this.disposed) throw new Error("KaraokeStemEngine has already been disposed.");
     this.loadAbort?.abort();
     const controller = new AbortController();
     this.loadAbort = controller;
@@ -278,14 +282,14 @@ export class KaraokeStemEngine {
     try {
       const ctx = this.ensureGraph();
       const [instRaw, vocalsRaw] = await Promise.all([
-        fetchTrack(instrumentalUrl, "Instrumentalspur", controller.signal),
-        fetchTrack(vocalsUrl, "Gesangsspur", controller.signal),
+        fetchTrack(instrumentalUrl, audioStrings.stems.instrumental, controller.signal),
+        fetchTrack(vocalsUrl, audioStrings.stems.vocals, controller.signal),
       ]);
       if (controller.signal.aborted || this.disposed) return;
 
       const [instBuf, vocalsBuf] = await Promise.all([
-        decodeTrack(ctx, instRaw, "Instrumentalspur"),
-        decodeTrack(ctx, vocalsRaw, "Gesangsspur"),
+        decodeTrack(ctx, instRaw, audioStrings.stems.instrumental),
+        decodeTrack(ctx, vocalsRaw, audioStrings.stems.vocals),
       ]);
       if (controller.signal.aborted || this.disposed) return;
 
@@ -317,7 +321,7 @@ export class KaraokeStemEngine {
 
   private startFromOffset(offsetSec: number): void {
     if (!this.instBuffer || !this.vocalsBuffer || !this.ctx || !this.instGain || !this.vocalsGainNode) {
-      throw new Error("Instrumental- und Gesangsspur sind noch nicht bereit.");
+      throw new Error(audioStrings.stems.notReady);
     }
     this.teardownSources();
 
@@ -358,7 +362,7 @@ export class KaraokeStemEngine {
       this.playing = false;
       this.pausedOffset = offset;
       this.emitState();
-      throw new Error("Instrumental- und Gesangsspur konnten nicht gemeinsam gestartet werden.", { cause });
+      throw new Error(audioStrings.stems.startFailed, { cause });
     }
 
     this.startedAtCtxTime = when;
@@ -370,7 +374,7 @@ export class KaraokeStemEngine {
 
   async play(): Promise<void> {
     if (this.status !== "ready" || !this.instBuffer || !this.vocalsBuffer) {
-      throw new Error("Instrumental- und Gesangsspur sind noch nicht geladen.");
+      throw new Error(audioStrings.stems.notLoaded);
     }
     const ctx = this.ensureGraph();
     if (ctx.state === "suspended") {
@@ -379,7 +383,7 @@ export class KaraokeStemEngine {
         await ctx.resume();
       } catch (cause) {
         if (generation !== this.playGeneration) return;
-        throw new Error("Die Karaoke-Audioausgabe konnte nicht fortgesetzt werden.", { cause });
+        throw new Error(audioStrings.stems.resumeFailed, { cause });
       }
       if (generation !== this.playGeneration) return;
     }
@@ -442,7 +446,7 @@ export class KaraokeStemEngine {
 
   seek(seconds: number): void {
     if (!Number.isFinite(seconds)) {
-      throw new RangeError(`Ungültige Seek-Position: ${seconds}`);
+      throw new RangeError(`Invalid seek position: ${seconds}`);
     }
     const range = this.playbackRange;
     const clamped = range
@@ -457,7 +461,7 @@ export class KaraokeStemEngine {
           this.teardownSources();
           this.playing = false;
           this.status = "error";
-          this.error = `Karaoke-Audioausgabe nach dem Spulen fehlgeschlagen: ${cause instanceof Error ? cause.message : String(cause)}`;
+          this.error = audioStrings.stems.seekFailed(cause instanceof Error ? cause.message : String(cause));
           this.emitState();
         });
       }
@@ -470,7 +474,7 @@ export class KaraokeStemEngine {
 
   setVocalsGain(level: number): void {
     if (!Number.isFinite(level)) {
-      throw new RangeError(`Ungültiger Gesang-Pegel: ${level}`);
+      throw new RangeError(`Invalid vocals level: ${level}`);
     }
     const clamped = Math.max(0, Math.min(1, level));
     this.vocalsLevel = clamped;
@@ -482,7 +486,7 @@ export class KaraokeStemEngine {
 
   setInstrumentalGain(level: number): void {
     if (!Number.isFinite(level)) {
-      throw new RangeError(`Ungültiger Instrumental-Pegel: ${level}`);
+      throw new RangeError(`Invalid instrumental level: ${level}`);
     }
     const clamped = Math.max(0, Math.min(1, level));
     this.instrumentalLevel = clamped;
@@ -499,7 +503,7 @@ export class KaraokeStemEngine {
 
   setMasterVolume(level: number): void {
     if (!Number.isFinite(level)) {
-      throw new RangeError(`Ungültige Lautstärke: ${level}`);
+      throw new RangeError(`Invalid volume: ${level}`);
     }
     const clamped = Math.max(0, Math.min(1, level));
     this.masterVolume = clamped;

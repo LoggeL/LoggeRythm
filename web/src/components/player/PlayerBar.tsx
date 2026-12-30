@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { AUDIO_QUALITY_META } from "@/lib/audioIntelligence";
 import { useMe } from "@/hooks/useAuth";
 import { useHydratedTrack } from "@/hooks/useHydratedTrack";
+import { useStrings } from "@/hooks/useStrings";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { canControlActiveVolume, useConnectStore } from "@/store/connect";
@@ -31,11 +32,14 @@ import {
   MobileTransitionSummary,
 } from "@/components/player/TrackTransitionDeck";
 import { useTrackTransition } from "@/components/player/useTrackTransition";
-import { EQ_PRESET_LABELS, isAudioEffectsActive } from "@/lib/audioEffects";
+import { isAudioEffectsActive } from "@/lib/audioEffects";
+import { audioStrings } from "@/lib/audioStrings";
 import { formatTime } from "@/lib/format";
 import { NAV_FORWARD } from "@/lib/morph";
 import { useAudioEffectsStore } from "@/store/audioEffects";
 import { setNowPlayingOpen } from "@/components/player/usePlayerSideEffects";
+import { playerStrings } from "@/components/player/playerStrings";
+import { soundStrings } from "@/components/player/soundStrings";
 import TrackSwap from "@/components/player/TrackSwap";
 import { trackSwapNeighbour, trackSwapSlot, type TrackSwapSlot } from "@/lib/trackSwap";
 import {
@@ -87,16 +91,18 @@ function useTrackSwapSlot(): TrackSwapSlot | null {
 }
 
 function usePlaybackLock(): { locked: boolean; reason?: string } {
+  const strings = useStrings(playerStrings);
   const active = usePartyStore((s) => s.active);
   const detached = usePartyStore((s) => s.detached);
   const isHost = usePartyStore((s) => s.isHost);
   const guestsCanControl = usePartyStore((s) => s.guestsCanControl);
   const hostName = usePartyStore((s) => s.hostName);
   const allowed = canControlPartyPlayback({ active, detached, isHost, guestsCanControl });
-  return allowed ? { locked: false } : { locked: true, reason: `${hostName || "Host"} steuert die Wiedergabe` };
+  return allowed ? { locked: false } : { locked: true, reason: strings.hostControls(hostName || strings.host) };
 }
 
 function PlayPauseButton({ className, iconSize }: { className: string; iconSize: number }) {
+  const strings = useStrings(playerStrings);
   const hasTrack = usePlayerStore((s) => s.index >= 0);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
@@ -107,8 +113,8 @@ function PlayPauseButton({ className, iconSize }: { className: string; iconSize:
       type="button"
       onClick={toggle}
       disabled={!hasTrack || lock.locked}
-      title={lock.reason ?? (isPlaying ? "Pause" : "Abspielen")}
-      aria-label={isPlaying ? "Pause" : "Abspielen"}
+      title={lock.reason ?? (isPlaying ? strings.pause : strings.play)}
+      aria-label={isPlaying ? strings.pause : strings.play}
       className={className}
     >
       {isBuffering ? (
@@ -123,6 +129,7 @@ function PlayPauseButton({ className, iconSize }: { className: string; iconSize:
 }
 
 function Transport() {
+  const strings = useStrings(playerStrings);
   const hasTrack = usePlayerStore((s) => s.index >= 0);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
@@ -132,22 +139,22 @@ function Transport() {
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
   const lock = usePlaybackLock();
   const RepeatGlyph = repeat === "one" ? RepeatOneIcon : RepeatIcon;
-  const repeatLabel = repeat === "one" ? "Titel wiederholen" : repeat === "all" ? "Alle wiederholen" : "Wiederholen aus";
+  const repeatLabel = strings.repeatModes[repeat];
 
   return (
     <div className="flex items-center justify-center gap-1.5">
-      <button type="button" onClick={toggleShuffle} disabled={!hasTrack || lock.locked} aria-label="Zufallswiedergabe" aria-pressed={shuffle} title={lock.reason ?? "Zufallswiedergabe"} className="action-icon relative h-10 w-10">
+      <button type="button" onClick={toggleShuffle} disabled={!hasTrack || lock.locked} aria-label={strings.shuffle} aria-pressed={shuffle} title={lock.reason ?? strings.shuffle} className="action-icon relative h-10 w-10">
         <ShuffleIcon width={18} height={18} />
         {shuffle && <ActiveDot />}
       </button>
-      <button type="button" onClick={prev} disabled={!hasTrack || lock.locked} aria-label="Vorheriger Titel" title={lock.reason ?? "Vorheriger Titel (Shift+P)"} className="action-icon h-11 w-11 text-foreground">
+      <button type="button" onClick={prev} disabled={!hasTrack || lock.locked} aria-label={strings.previous} title={lock.reason ?? strings.previousHint} className="action-icon h-11 w-11 text-foreground">
         <PrevIcon width={24} height={24} />
       </button>
       <PlayPauseButton iconSize={24} className="play-fab mx-1.5 h-12 w-12" />
-      <button type="button" onClick={next} disabled={!hasTrack || lock.locked} aria-label="Nächster Titel" title={lock.reason ?? "Nächster Titel (Shift+N)"} className="action-icon h-11 w-11 text-foreground">
+      <button type="button" onClick={next} disabled={!hasTrack || lock.locked} aria-label={strings.next} title={lock.reason ?? strings.nextHint} className="action-icon h-11 w-11 text-foreground">
         <NextIcon width={24} height={24} />
       </button>
-      <button type="button" onClick={cycleRepeat} disabled={!hasTrack || lock.locked} aria-label="Wiederholen" aria-pressed={repeat !== "off"} title={lock.reason ?? repeatLabel} className="action-icon relative h-10 w-10">
+      <button type="button" onClick={cycleRepeat} disabled={!hasTrack || lock.locked} aria-label={strings.repeat} aria-pressed={repeat !== "off"} title={lock.reason ?? repeatLabel} className="action-icon relative h-10 w-10">
         <RepeatGlyph width={18} height={18} />
         {repeat !== "off" && <ActiveDot />}
       </button>
@@ -171,6 +178,7 @@ function TimeReadout() {
 }
 
 function VolumeControl() {
+  const strings = useStrings(playerStrings);
   const volume = usePlayerStore((s) => s.volume);
   const muted = usePlayerStore((s) => s.muted);
   const setVolume = usePlayerStore((s) => s.setVolume);
@@ -182,15 +190,15 @@ function VolumeControl() {
   const devices = useConnectStore((s) => s.devices);
   const canControlVolume = canControlActiveVolume({ enabled, status, activeDeviceId, deviceId, devices });
   const level = muted ? 0 : volume;
-  const disabledTip = !canControlVolume ? "Lautstärke wird direkt am aktiven Gerät geregelt" : undefined;
+  const disabledTip = !canControlVolume ? strings.volumeOnActiveDevice : undefined;
   return (
     <div className="flex items-center gap-1" title={disabledTip}>
       <button
         type="button"
         onClick={toggleMute}
         disabled={!canControlVolume}
-        aria-label={muted ? "Ton an" : "Stummschalten"}
-        title={disabledTip ?? "Stummschalten (M)"}
+        aria-label={muted ? strings.unmute : strings.mute}
+        title={disabledTip ?? strings.muteHint}
         className="action-icon h-9 w-9"
       >
         {level === 0 ? <VolumeMutedIcon width={18} height={18} /> : <VolumeIcon width={18} height={18} />}
@@ -205,14 +213,15 @@ function VolumeControl() {
         onChange={(e) => setVolume(Number(e.target.value))}
         className="w-20 xl:w-28"
         style={{ background: rangeFill(level * 100) }}
-        aria-label="Lautstärke"
-        aria-valuetext={`${Math.round(level * 100)} Prozent`}
+        aria-label={strings.volume}
+        aria-valuetext={strings.percent(Math.round(level * 100))}
       />
     </div>
   );
 }
 
 function PanelToggles({ offlineOnly = false }: { offlineOnly?: boolean }) {
+  const strings = useStrings(playerStrings);
   const hasTrack = usePlayerStore((s) => s.index >= 0);
   const queueOpen = usePlayerStore((s) => s.queueOpen);
   const toggleQueue = usePlayerStore((s) => s.toggleQueue);
@@ -220,18 +229,18 @@ function PanelToggles({ offlineOnly = false }: { offlineOnly?: boolean }) {
   const toggleLyrics = usePlayerStore((s) => s.toggleLyrics);
   return (
     <>
-      <button type="button" onClick={toggleLyrics} aria-label="Songtext" aria-pressed={lyricsOpen} title="Songtext (T)" className="action-icon relative h-9 w-9">
+      <button type="button" onClick={toggleLyrics} aria-label={strings.lyrics} aria-pressed={lyricsOpen} title={strings.lyricsHint} className="action-icon relative h-9 w-9">
         <LyricsIcon width={18} height={18} />
         {lyricsOpen && <ActiveDot />}
       </button>
-      <button type="button" onClick={toggleQueue} aria-label="Warteschlange" aria-pressed={queueOpen} title="Warteschlange (Q)" className="action-icon relative h-9 w-9">
+      <button type="button" onClick={toggleQueue} aria-label={strings.queue} aria-pressed={queueOpen} title={strings.queueHint} className="action-icon relative h-9 w-9">
         <QueueIcon width={18} height={18} />
         {queueOpen && <ActiveDot />}
       </button>
       {!offlineOnly && <DeviceSelectorTrigger />}
       <VolumeControl />
       <PictureInPictureButton />
-      <button type="button" onClick={openNowPlaying} disabled={!hasTrack} aria-label="Jetzt läuft öffnen" title="Jetzt läuft (F)" className="action-icon h-9 w-9">
+      <button type="button" onClick={openNowPlaying} disabled={!hasTrack} aria-label={strings.openNowPlaying} title={strings.nowPlayingHint} className="action-icon h-9 w-9">
         <ExpandIcon width={18} height={18} />
       </button>
     </>
@@ -239,6 +248,7 @@ function PanelToggles({ offlineOnly = false }: { offlineOnly?: boolean }) {
 }
 
 function QualityBadge({ offlineOnly }: { offlineOnly: boolean }) {
+  const strings = useStrings(soundStrings);
   const { data: me } = useMe();
   const { data: settings } = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
@@ -266,21 +276,21 @@ function QualityBadge({ offlineOnly }: { offlineOnly: boolean }) {
   const anyActive = effectsActive || sleep.armed;
 
   const activeParts: string[] = [];
-  if (eqEnabled) activeParts.push(`EQ: ${EQ_PRESET_LABELS[preset]}`);
-  if (compressorEnabled) activeParts.push("Kompressor");
+  if (eqEnabled) activeParts.push(strings.badgeEq(audioStrings.eqPresets[preset]));
+  if (compressorEnabled) activeParts.push(strings.compressor);
   if (sleep.armed) {
     activeParts.push(
-      sleep.sleepAt != null ? `Sleep-Timer ${sleep.remaining}` : "Sleep-Timer (Titelende)",
+      sleep.sleepAt != null ? strings.badgeSleep(sleep.remaining) : strings.badgeSleepAfterTrack,
     );
   }
 
-  const label = meta ? `Audioqualität: ${meta.label}` : "Klang & Sleep-Timer";
+  const label = meta ? strings.qualityIs(meta.label) : strings.dialog;
   const detail =
     activeParts.length > 0
       ? `${activeParts.join(" · ")}${meta ? ` · ${meta.detail}` : ""}`
       : meta
-        ? `${meta.detail} · Equalizer & Sleep-Timer`
-        : "Equalizer, Kompressor & Sleep-Timer";
+        ? strings.badgeQualityDetail(meta.detail)
+        : strings.badgeDetail;
   const ariaLabel = activeParts.length > 0 ? `${label} (${activeParts.join(", ")})` : label;
 
   const tone =
@@ -326,6 +336,7 @@ function QualityBadge({ offlineOnly }: { offlineOnly: boolean }) {
 }
 
 function TrackSummary({ track, offlineOnly = false }: { track: Track; offlineOnly?: boolean }) {
+  const strings = useStrings(playerStrings);
   const playing = usePlayerStore((s) => s.isPlaying && !s.isBuffering);
   const slot = useTrackSwapSlot();
   const transitionDisplay = useTrackTransition();
@@ -343,7 +354,7 @@ function TrackSummary({ track, offlineOnly = false }: { track: Track; offlineOnl
 
   return (
     <TrackContext disabled={offlineOnly} track={track} className="flex min-w-0 items-center gap-3.5">
-      <button type="button" onClick={openNowPlaying} aria-label="Jetzt läuft öffnen" title="Jetzt läuft öffnen (F)" className="group/cover relative shrink-0 overflow-hidden rounded-[var(--radius-art)] shadow-[0_6px_18px_rgb(0_0_0/0.5)]">
+      <button type="button" onClick={openNowPlaying} aria-label={strings.openNowPlaying} title={strings.openNowPlayingHint} className="group/cover relative shrink-0 overflow-hidden rounded-[var(--radius-art)] shadow-[0_6px_18px_rgb(0_0_0/0.5)]">
         <TrackSwap slot={slot} item={track}>
           {(shown) => (
             <span data-swap-part="art" className="block">
@@ -392,6 +403,7 @@ function PlayerErrors() {
  * track, the transport with a time readout, and the panel toggles.
  */
 function DesktopBar({ track, offlineOnly = false }: { track: Track | null; offlineOnly?: boolean }) {
+  const strings = useStrings(playerStrings);
   const lock = usePlaybackLock();
   return (
     <div className="relative hidden border-t border-hairline bg-backdrop lg:block">
@@ -399,7 +411,7 @@ function DesktopBar({ track, offlineOnly = false }: { track: Track | null; offli
         <Scrubber showTimes={false} disabled={lock.locked} />
       </div>
       <div className="grid h-[84px] grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-6 px-5 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        {track ? <TrackSummary track={track} offlineOnly={offlineOnly} /> : <p className="label-mono">Wähle einen Titel zum Abspielen.</p>}
+        {track ? <TrackSummary track={track} offlineOnly={offlineOnly} /> : <p className="label-mono">{strings.chooseTrack}</p>}
         <div className="flex items-center gap-5">
           <Transport />
           <TimeReadout />
@@ -426,6 +438,7 @@ function MiniPlayer({
   enter: boolean;
   onEntered: () => void;
 }) {
+  const strings = useStrings(playerStrings);
   const next = usePlayerStore((s) => s.next);
   const lock = usePlaybackLock();
   const slot = useTrackSwapSlot();
@@ -474,13 +487,13 @@ function MiniPlayer({
               </span>
             )}
           </TrackSwap>
-          <span className="sr-only"> Jetzt läuft öffnen</span>
+          <span className="sr-only"> {strings.openNowPlaying}</span>
         </button>
       )}
       {!offlineOnly && <DeviceSelectorTrigger compact />}
       {!offlineOnly && <LikeButton key={likeTrack.id} track={likeTrack} />}
       <PlayPauseButton iconSize={22} className="play-fab h-10 w-10 shadow-none" />
-      <button type="button" onClick={next} disabled={lock.locked} aria-label="Nächster Titel" className="grid h-11 w-9 shrink-0 place-items-center text-foreground disabled:opacity-40">
+      <button type="button" onClick={next} disabled={lock.locked} aria-label={strings.next} className="grid h-11 w-9 shrink-0 place-items-center text-foreground disabled:opacity-40">
         <NextIcon width={22} height={22} />
       </button>
       <ProgressLine />
@@ -493,6 +506,7 @@ function MiniPlayer({
  * PlaybackEngine, and everything here reads from the player store.
  */
 export default function PlayerBar({ offlineOnly = false }: { offlineOnly?: boolean }) {
+  const strings = useStrings(playerStrings);
   const rawTrack = usePlayerStore(currentTrack);
   const track = useHydratedTrack(rawTrack, !offlineOnly);
   const nowPlayingOpen = usePlayerStore((s) => s.nowPlayingOpen);
@@ -515,7 +529,7 @@ export default function PlayerBar({ offlineOnly = false }: { offlineOnly?: boole
           {(NowPlaying) => <NowPlaying onClose={closeNowPlaying} offlineOnly={offlineOnly} />}
         </PartView>
       )}
-      <footer aria-label="Musikplayer" className="relative z-20 shrink-0 bg-backdrop">
+      <footer aria-label={strings.player} className="relative z-20 shrink-0 bg-backdrop">
         <PlayerErrors />
         <DesktopBar track={track} offlineOnly={offlineOnly} />
         {/* The banner stays mounted while the mini player comes and goes. */}

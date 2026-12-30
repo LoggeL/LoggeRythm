@@ -8,6 +8,7 @@ import {
 } from "@/lib/visualizerDrive";
 import { SCENE_RENDERERS, focusAroundArtwork, type Rgb, type SceneColors, type SceneState } from "@/lib/sceneRenderers";
 import { sceneFingerprint, type SceneKey } from "@/lib/visualizerScenes";
+import { visualizerStrings } from "@/lib/visualizerStrings";
 import type { VisualizerStatus } from "@/components/FullscreenVisualizer";
 
 export type CanvasSceneKey = Exclude<SceneKey, "aura">;
@@ -80,11 +81,11 @@ export default function SceneVisualizer({ scene, isPlaying, anchorRef, palette, 
     if (!element) throw new Error("Scene visualizer requires its mounted canvas.");
     const canvas = element;
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Der Visualizer braucht einen Canvas-2D-Kontext, aber der Browser stellt keinen bereit.");
+    if (!context) throw new Error(visualizerStrings.needsCanvas);
     const ctx = context;
     const snapshot = document.createElement("canvas");
     const snapshotContext = snapshot.getContext("2d");
-    if (!snapshotContext) throw new Error("Der Visualizer konnte keinen Canvas für den Szenenwechsel anlegen.");
+    if (!snapshotContext) throw new Error(visualizerStrings.noSceneChangeCanvas);
 
     const tracker = createDriveTracker();
     const colors = paletteColors(paletteRef.current ?? DEFAULT_VISUALIZER_PALETTE);

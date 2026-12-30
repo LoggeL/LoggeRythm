@@ -1,0 +1,91 @@
+import { defineStrings } from "../i18n";
+
+/** Microphone, test tones and the two audio tracks of the karaoke stage. */
+export const audioStrings = defineStrings({
+  de: {
+    webAudioUnavailable: "Web Audio API ist in diesem Browser nicht verfügbar.",
+
+    mic: {
+      denied: "Mikrofonzugriff wurde verweigert. Im Browser freigeben.",
+      notFound: "Kein Mikrofon gefunden. Bitte Anschluss und Einstellungen prüfen.",
+      busy: "Mikrofon nicht verfügbar. Nutzt eine andere App das Mikrofon?",
+      unsupportedSettings: "Die angeforderten Mikrofon-Einstellungen werden von diesem Gerät nicht unterstützt.",
+      failed: (name: string, cause: string) => `Mikrofonfehler (${name}): ${cause || "Unbekannter Fehler"}`,
+      unavailable: "Mikrofonzugriff ist in diesem Browser nicht verfügbar (erfordert HTTPS oder localhost).",
+      workletUnsupported: "Dieser Browser unterstützt AudioWorklet nicht (erforderlich für Live-Tonhöhenerkennung).",
+      startCanceled: "Mikrofonstart wurde abgebrochen.",
+      releaseFailed: (causes: string) => `Audioressourcen konnten nicht vollständig freigegeben werden: ${causes}`,
+    },
+    tone: {
+      selfTestFailed: (hz: number) => `Tonhöhen-Selbsttest bei ${hz} Hz hat keinen Grundton erkannt.`,
+      running: "Ein Testton läuft bereits.",
+      needsWebAudio: "Ein Testton erfordert einen Browser mit Web Audio.",
+      canceled: "Testton wurde abgebrochen.",
+      invalidReference: (midi: number) => `Ungültiger Referenzton (MIDI ${midi}).`,
+      invalidReferenceVolume: (volume: number) => `Ungültige Lautstärke für den Referenzton (${volume}).`,
+      referenceUnsupported: "Dieser Browser unterstützt keine Referenztöne mit Web Audio.",
+    },
+    stems: {
+      instrumental: "Instrumentalspur",
+      vocals: "Gesangsspur",
+      unsupported: "Dieser Browser unterstützt die Web Audio API nicht.",
+      emptyFile: "Die Datei ist leer.",
+      connectionLost: "Die Verbindung zum Server ist abgebrochen.",
+      serverStatus: (status: number) => `Der Server meldet Fehler ${status}.`,
+      loadFailed: (track: string, cause: string) => `Die ${track} konnte nicht geladen werden: ${cause}`,
+      damaged: (track: string) => `Die ${track} ist beschädigt oder dieser Browser kann sie nicht abspielen.`,
+      silent: (track: string) => `Die ${track} enthält keinen Ton.`,
+      rangeLocked: "Der Übungsabschnitt kann nur geändert werden, wenn der Song geladen und pausiert ist.",
+      invalidRange: (start: number, end: number, duration: number) =>
+        `Ungültiger Übungsabschnitt ${start} bis ${end} s bei ${duration} s Titellänge.`,
+      notReady: "Instrumental- und Gesangsspur sind noch nicht bereit.",
+      startFailed: "Instrumental- und Gesangsspur konnten nicht gemeinsam gestartet werden.",
+      notLoaded: "Instrumental- und Gesangsspur sind noch nicht geladen.",
+      resumeFailed: "Die Karaoke-Audioausgabe konnte nicht fortgesetzt werden.",
+      seekFailed: (cause: string) => `Karaoke-Audioausgabe nach dem Spulen fehlgeschlagen: ${cause}`,
+    },
+  },
+  en: {
+    webAudioUnavailable: "The Web Audio API isn’t available in this browser.",
+
+    mic: {
+      denied: "Microphone access was denied. Allow it in your browser.",
+      notFound: "No microphone found. Check the connection and your settings.",
+      busy: "The microphone isn’t available. Is another app using it?",
+      unsupportedSettings: "This device doesn’t support the requested microphone settings.",
+      failed: (name, cause) => `Microphone error (${name}): ${cause || "Unknown error"}`,
+      unavailable: "Microphone access isn’t available in this browser (needs HTTPS or localhost).",
+      workletUnsupported: "This browser doesn’t support AudioWorklet (needed for live pitch detection).",
+      startCanceled: "Starting the microphone was canceled.",
+      releaseFailed: (causes) => `Couldn’t release all audio resources: ${causes}`,
+    },
+    tone: {
+      selfTestFailed: (hz) => `The pitch self-test at ${hz} Hz didn’t detect a fundamental tone.`,
+      running: "A test tone is already playing.",
+      needsWebAudio: "A test tone needs a browser with Web Audio.",
+      canceled: "The test tone was canceled.",
+      invalidReference: (midi) => `Invalid reference tone (MIDI ${midi}).`,
+      invalidReferenceVolume: (volume) => `Invalid volume for the reference tone (${volume}).`,
+      referenceUnsupported: "This browser doesn’t support reference tones with Web Audio.",
+    },
+    stems: {
+      instrumental: "instrumental track",
+      vocals: "vocal track",
+      unsupported: "This browser doesn’t support the Web Audio API.",
+      emptyFile: "The file is empty.",
+      connectionLost: "The connection to the server was lost.",
+      serverStatus: (status) => `The server reported error ${status}.`,
+      loadFailed: (track, cause) => `Couldn’t load the ${track}: ${cause}`,
+      damaged: (track) => `The ${track} is damaged or this browser can’t play it.`,
+      silent: (track) => `The ${track} contains no sound.`,
+      rangeLocked: "The practice section can only be changed while the song is loaded and paused.",
+      invalidRange: (start, end, duration) =>
+        `Invalid practice section ${start} to ${end} s in a track of ${duration} s.`,
+      notReady: "The instrumental and vocal tracks aren’t ready yet.",
+      startFailed: "Couldn’t start the instrumental and vocal tracks together.",
+      notLoaded: "The instrumental and vocal tracks aren’t loaded yet.",
+      resumeFailed: "Couldn’t resume karaoke audio.",
+      seekFailed: (cause) => `Karaoke audio failed after seeking: ${cause}`,
+    },
+  },
+});

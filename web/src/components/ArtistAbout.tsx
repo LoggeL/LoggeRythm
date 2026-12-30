@@ -9,6 +9,8 @@ import { formatCompact } from "@/lib/format";
 import { RadioIcon } from "@/components/icons";
 import QueryError from "@/components/ui/QueryError";
 import SectionHeader from "@/components/ui/SectionHeader";
+import { artistStrings } from "@/components/artistStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 const BIO_PREVIEW_LENGTH = 360;
 
@@ -35,6 +37,7 @@ export default function ArtistAbout({
   picture?: string;
   albumsCount?: number;
 }) {
+  const s = useStrings(artistStrings).about;
   const [expanded, setExpanded] = useState(false);
   const about = useQuery({
     queryKey: ["artist-about", name],
@@ -48,8 +51,8 @@ export default function ArtistAbout({
     if (!about.isError) return null;
     return (
       <section>
-        <SectionHeader title={`Über ${name}`} />
-        <QueryError label="Die Künstlerinfos" query={about} />
+        <SectionHeader title={s.title(name)} />
+        <QueryError label={s.label} query={about} />
       </section>
     );
   }
@@ -61,14 +64,14 @@ export default function ArtistAbout({
 
   return (
     <section className="@container">
-      <SectionHeader title={`Über ${name}`} />
-      <QueryError label="Die Künstlerinfos" query={about} className="mb-4" />
+      <SectionHeader title={s.title(name)} />
+      <QueryError label={s.label} query={about} className="mb-4" />
       <div className={hasStats ? "grid gap-x-14 gap-y-7 @3xl:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]" : undefined}>
         {hasStats && (
           <dl className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-x-6 gap-y-5 self-start @3xl:block">
-            {data.listeners > 0 && <Stat value={formatCompact(data.listeners)} label="Hörer*innen" />}
-            {data.playcount > 0 && <Stat value={formatCompact(data.playcount)} label="Wiedergaben" />}
-            {albumsCount > 0 && <Stat value={String(albumsCount)} label="Releases" />}
+            {data.listeners > 0 && <Stat value={formatCompact(data.listeners)} label={s.listeners} />}
+            {data.playcount > 0 && <Stat value={formatCompact(data.playcount)} label={s.plays} />}
+            {albumsCount > 0 && <Stat value={String(albumsCount)} label={s.releases} />}
           </dl>
         )}
 
@@ -82,17 +85,17 @@ export default function ArtistAbout({
                 aria-expanded={expanded}
                 className="label-mono mt-1 inline-flex min-h-11 items-center text-foreground underline-offset-4 hover:underline"
               >
-                {expanded ? "Weniger anzeigen" : "Mehr anzeigen"}
+                {expanded ? s.showLess : s.showMore}
               </button>
             )}
 
             {data.tags.length > 0 && (
-              <ul className={`flex flex-wrap gap-1.5 ${data.bio ? "mt-4" : ""}`} aria-label="Genres">
+              <ul className={`flex flex-wrap gap-1.5 ${data.bio ? "mt-4" : ""}`} aria-label={s.genres}>
                 {data.tags.map((tag) => (
                   <li key={tag}>
                     <Link
                       href={radioHref("tag", tag)}
-                      aria-label={`${tag}-Radio öffnen`}
+                      aria-label={s.openTagRadio(tag)}
                       className="label-mono inline-flex min-h-9 items-center gap-1.5 rounded-art border border-hairline px-2.5 py-1 transition-colors hover:border-accent/50 hover:bg-accent/10 hover:text-foreground"
                     >
                       <RadioIcon width={12} height={12} className="text-accent-soft" aria-hidden="true" />

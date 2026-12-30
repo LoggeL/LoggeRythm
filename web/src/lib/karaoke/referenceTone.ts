@@ -1,3 +1,4 @@
+import { audioStrings } from "@/lib/karaoke/audioStrings";
 import { AudioSession } from "@/lib/karaoke/micPitch";
 import { midiToHz } from "@/lib/karaoke/scoring";
 
@@ -5,13 +6,13 @@ import { midiToHz } from "@/lib/karaoke/scoring";
 export async function playReferenceTone(midi: number, volume: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   if (!Number.isInteger(midi) || midi < 0 || midi > 127) {
-    throw new RangeError(`Ungültiger Referenzton (MIDI ${midi}).`);
+    throw new RangeError(audioStrings.tone.invalidReference(midi));
   }
   if (!Number.isFinite(volume) || volume <= 0 || volume > 1) {
-    throw new RangeError(`Ungültige Lautstärke für den Referenzton (${volume}).`);
+    throw new RangeError(audioStrings.tone.invalidReferenceVolume(volume));
   }
   if (typeof AudioContext === "undefined") {
-    throw new Error("Dieser Browser unterstützt keine Referenztöne mit Web Audio.");
+    throw new Error(audioStrings.tone.referenceUnsupported);
   }
 
   const session = new AudioSession();

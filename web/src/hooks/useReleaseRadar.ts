@@ -14,8 +14,7 @@ import {
 } from "@/lib/releaseRadar";
 import type { Track, User } from "@/types";
 import { userMessage } from "@/lib/userMessage";
-
-export const RADAR_TITLE = "Dein Release Radar";
+import { releaseRadarStrings } from "@/lib/releaseRadarStrings";
 
 const EMPTY_SEEN_IDS: readonly string[] = Object.freeze([]);
 const seenSnapshotCache = new Map<
@@ -29,12 +28,8 @@ function seenStorageKey(userId: User["id"] | undefined): string | null {
     : `loggerhythm:release-radar:seen:${encodeURIComponent(String(userId))}`;
 }
 
-function storageFailure(action: string, key: string, cause: unknown): Error {
-  const detail = userMessage(cause);
-  return new Error(
-    `Release-Radar-Status konnte in localStorage["${key}"] nicht ${action} werden: ${detail}`,
-    { cause },
-  );
+function storageFailure(action: "read" | "parse" | "save", key: string, cause: unknown): Error {
+  return new Error(releaseRadarStrings.storageFailed(action, key, userMessage(cause)), { cause });
 }
 
 function readSeenTrackIds(key: string): readonly string[] {
@@ -42,7 +37,7 @@ function readSeenTrackIds(key: string): readonly string[] {
   try {
     raw = window.localStorage.getItem(key);
   } catch (cause) {
-    throw storageFailure("gelesen", key, cause);
+    throw storageFailure("read", key, cause);
   }
 
   const cached = seenSnapshotCache.get(key);
@@ -56,15 +51,13 @@ function readSeenTrackIds(key: string): readonly string[] {
   try {
     parsed = JSON.parse(raw);
   } catch (cause) {
-    throw storageFailure("geparst", key, cause);
+    throw storageFailure("parse", key, cause);
   }
   if (
     !Array.isArray(parsed) ||
     parsed.some((id) => typeof id !== "string" || id.length === 0)
   ) {
-    throw new Error(
-      `Ungültiger Release-Radar-Status in localStorage["${key}"]: erwartet wurde eine Liste von Track-IDs.`,
-    );
+    throw new Error(releaseRadarStrings.storageInvalid(key));
   }
 
   const value = Object.freeze([...new Set(parsed)]);
@@ -77,7 +70,7 @@ function writeSeenTrackIds(key: string, ids: readonly string[]) {
   try {
     window.localStorage.setItem(key, raw);
   } catch (cause) {
-    throw storageFailure("gespeichert", key, cause);
+    throw storageFailure("save", key, cause);
   }
   seenSnapshotCache.set(key, { raw, value: Object.freeze([...ids]) });
   window.dispatchEvent(new Event(`release-radar-seen:${key}`));

@@ -1,14 +1,14 @@
+import { useStrings } from "@/hooks/useStrings";
 import {
   computeStorageShares,
   formatBytes,
   formatDuration,
   formatFullDateTime,
-  USAGE_RANGE_LABELS,
 } from "@/lib/adminUsage";
+import { adminUsageStrings } from "@/lib/adminUsageStrings";
+import { formatNumber as formatCount } from "@/lib/i18n";
 import type { AdminUsageOverview, AdminUsageRange } from "@/types";
-
-const countFormatter = new Intl.NumberFormat("de-DE");
-const formatCount = (value: number) => countFormatter.format(value);
+import { usageStrings } from "./usageStrings";
 
 function KpiCard({
   label,
@@ -57,56 +57,50 @@ export default function UsageOverviewKpis({
   range: AdminUsageRange;
   requestTrackingSince: string | null;
 }) {
+  const s = useStrings(usageStrings);
+  const { ranges } = useStrings(adminUsageStrings);
   const { storage } = overview;
   const shares = computeStorageShares(storage);
   const diskPctShown = Math.round(shares.diskUsedPct);
   const diskCritical = shares.diskUsedPct >= 90;
   const trackingDate = formatFullDateTime(requestTrackingSince);
-  const rangeLabel = USAGE_RANGE_LABELS[range];
+  const rangeLabel = ranges[range];
 
-  const userDetailParts = [`${formatCount(overview.approved_users)} freigegeben`];
+  const userDetailParts = [s.kpis.approved(formatCount(overview.approved_users))];
   if (overview.pending_users > 0) {
-    userDetailParts.push(`${formatCount(overview.pending_users)} wartend`);
+    userDetailParts.push(s.kpis.pending(formatCount(overview.pending_users)));
   }
 
-  const connectDetailParts = [
-    overview.online_connect_users === 1
-      ? "1 Nutzer online"
-      : `${formatCount(overview.online_connect_users)} Nutzer online`,
-  ];
+  const connectDetailParts = [s.kpis.usersOnline(overview.online_connect_users, formatCount(overview.online_connect_users))];
   if (overview.active_parties > 0) {
-    connectDetailParts.push(
-      overview.active_parties === 1
-        ? "1 aktive Jam"
-        : `${formatCount(overview.active_parties)} aktive Jams`,
-    );
+    connectDetailParts.push(s.kpis.activeParties(overview.active_parties, formatCount(overview.active_parties)));
   }
 
   return (
-    <section aria-label="Systemübersicht" className="flex flex-col gap-4">
+    <section aria-label={s.kpis.label} className="flex flex-col gap-4">
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <KpiCard
-          label={`Aktive Nutzer (${rangeLabel})`}
+          label={s.kpis.activeUsers(rangeLabel)}
           value={`${formatCount(overview.active_users)} / ${formatCount(overview.total_users)}`}
           detail={userDetailParts.join(" · ")}
         />
         <KpiCard
-          label={`Wiedergaben (${rangeLabel})`}
+          label={s.kpis.plays(rangeLabel)}
           value={formatCount(overview.total_plays)}
-          detail={`${formatDuration(overview.total_listening_sec)} · ${formatCount(overview.unique_tracks_played)} Titel`}
+          detail={`${formatDuration(overview.total_listening_sec)} · ${s.tracks(overview.unique_tracks_played, formatCount(overview.unique_tracks_played))}`}
         />
         <KpiCard
-          label={`Angefordert (${rangeLabel})`}
+          label={s.kpis.requested(rangeLabel)}
           value={formatCount(overview.tracks_requested)}
-          detail={`${formatCount(overview.tracks_materialized)} neu geladen (${formatBytes(overview.materialized_bytes)})`}
+          detail={s.kpis.fetched(formatCount(overview.tracks_materialized), formatBytes(overview.materialized_bytes))}
         />
         <KpiCard
-          label="Audio-Cache"
+          label={s.kpis.cache}
           value={formatBytes(storage.total_audio_bytes)}
-          detail={`${formatCount(storage.cached_tracks)} Titel · ${formatBytes(storage.exclusive_audio_bytes)} exklusiv`}
+          detail={s.kpis.cacheDetail(storage.cached_tracks, formatCount(storage.cached_tracks), formatBytes(storage.exclusive_audio_bytes))}
         />
         <KpiCard
-          label="Connect Live"
+          label={s.kpis.connect}
           value={formatCount(overview.online_connect_devices)}
           detail={connectDetailParts.join(" · ")}
           accentDot={overview.online_connect_devices > 0 ? "live" : "idle"}
@@ -123,26 +117,23 @@ export default function UsageOverviewKpis({
               id="usage-storage-distribution-title"
               className="font-display text-lg font-bold tracking-[-0.02em]"
             >
-              Speicherverteilung im Audio-Cache
+              {s.distribution.title}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              {storage.retention_days > 0
-                ? `Automatische Bereinigung nach ${storage.retention_days} inaktiven Tagen (Likes & Playlists geschützt).`
-                : "Keine automatische Cache-Bereinigung aktiv."}
+              {storage.retention_days > 0 ? s.distribution.retention(storage.retention_days) : s.distribution.noRetention}
             </p>
           </div>
           <p className="font-mono text-xs tabular-nums text-muted">
             <span className={diskCritical ? "font-semibold text-danger" : "font-semibold text-foreground"}>
-              {diskPctShown} %
-            </span>{" "}
-            Datenträger belegt ({formatBytes(storage.disk_used)} / {formatBytes(storage.disk_total)} ·{" "}
-            {formatBytes(storage.disk_free)} frei)
+              {s.distribution.percent(diskPctShown)}
+            </span>
+            {s.distribution.diskUsed(formatBytes(storage.disk_used), formatBytes(storage.disk_total), formatBytes(storage.disk_free))}
           </p>
         </div>
 
         <div
           role="img"
-          aria-label={`Audio-Cache: ${formatBytes(storage.exclusive_audio_bytes)} exklusiv, ${formatBytes(storage.shared_audio_bytes)} geteilt, ${formatBytes(storage.unattributed_audio_bytes)} unzugeordnet`}
+          aria-label={s.distribution.chart(formatBytes(storage.exclusive_audio_bytes), formatBytes(storage.shared_audio_bytes), formatBytes(storage.unattributed_audio_bytes))}
           className="mt-4 flex h-2.5 w-full overflow-hidden rounded-full bg-white/[0.08]"
         >
           {shares.exclusivePct > 0 && (
@@ -169,36 +160,36 @@ export default function UsageOverviewKpis({
           <div className="grid min-w-0 grid-cols-[auto_1fr] gap-x-2.5">
             <dt className="label-mono col-span-2 grid grid-cols-subgrid">
               <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-accent" />
-              <span>Exklusiv (1 Nutzer)</span>
+              <span>{s.distribution.exclusive}</span>
             </dt>
             <dd className="col-start-2 mt-0.5 text-sm font-semibold tabular-nums text-foreground">
               {formatBytes(storage.exclusive_audio_bytes)}{" "}
               <span className="font-normal text-muted">
-                ({formatCount(storage.exclusive_audio_tracks)} Titel · {Math.round(shares.exclusivePct)} %)
+                {s.distribution.share(storage.exclusive_audio_tracks, formatCount(storage.exclusive_audio_tracks), Math.round(shares.exclusivePct))}
               </span>
             </dd>
           </div>
           <div className="grid min-w-0 grid-cols-[auto_1fr] gap-x-2.5">
             <dt className="label-mono col-span-2 grid grid-cols-subgrid">
               <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-foreground/55" />
-              <span>Geteilt (≥ 2 Nutzer)</span>
+              <span>{s.distribution.shared}</span>
             </dt>
             <dd className="col-start-2 mt-0.5 text-sm font-semibold tabular-nums text-foreground">
               {formatBytes(storage.shared_audio_bytes)}{" "}
               <span className="font-normal text-muted">
-                ({formatCount(storage.shared_audio_tracks)} Titel · {Math.round(shares.sharedPct)} %)
+                {s.distribution.share(storage.shared_audio_tracks, formatCount(storage.shared_audio_tracks), Math.round(shares.sharedPct))}
               </span>
             </dd>
           </div>
           <div className="grid min-w-0 grid-cols-[auto_1fr] gap-x-2.5">
             <dt className="label-mono col-span-2 grid grid-cols-subgrid">
               <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[2px] bg-white/20" />
-              <span>Unzugeordnet</span>
+              <span>{s.distribution.unattributed}</span>
             </dt>
             <dd className="col-start-2 mt-0.5 text-sm font-semibold tabular-nums text-foreground">
               {formatBytes(storage.unattributed_audio_bytes)}{" "}
               <span className="font-normal text-muted">
-                ({formatCount(storage.unattributed_audio_tracks)} Titel · {Math.round(shares.unattributedPct)} %)
+                {s.distribution.share(storage.unattributed_audio_tracks, formatCount(storage.unattributed_audio_tracks), Math.round(shares.unattributedPct))}
               </span>
             </dd>
           </div>
@@ -207,23 +198,21 @@ export default function UsageOverviewKpis({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-hairline pt-3 text-xs text-muted">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1 tabular-nums">
             <span>
-              Direkt zugeordnet:{" "}
+              {s.distribution.attributed}
               <strong className="font-semibold text-foreground">
                 {formatBytes(storage.directly_attributed_bytes)}
-              </strong>{" "}
-              ({formatCount(storage.directly_attributed_tracks)} Titel)
+              </strong>
+              {s.distribution.attributedTracks(storage.directly_attributed_tracks, formatCount(storage.directly_attributed_tracks))}
             </span>
             <span>
-              Uploads (Avatare &amp; Cover):{" "}
+              {s.distribution.uploads}
               <strong className="font-semibold text-foreground">
                 {formatBytes(storage.upload_bytes)}
               </strong>
             </span>
           </div>
           <span className="font-mono text-[11px] text-subtle">
-            {trackingDate
-              ? `Anfragen erfasst seit ${trackingDate}`
-              : "Anfrage-Tracking aktiv ab erstem Abruf"}
+            {trackingDate ? s.distribution.trackedSince(trackingDate) : s.distribution.notTracked}
           </span>
         </div>
       </section>

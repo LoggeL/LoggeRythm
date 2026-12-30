@@ -1,3 +1,8 @@
+"use client";
+
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useStrings } from "@/hooks/useStrings";
+
 /** Accessible on/off switch. The whole 44px-high label is the hit target. */
 export default function Switch({
   checked,
@@ -11,9 +16,10 @@ export default function Switch({
   label: string;
   disabled?: boolean;
 }) {
+  const s = useStrings(uiStrings);
   return (
     <label className={`relative inline-flex min-h-11 shrink-0 items-center gap-3 text-sm text-muted ${disabled ? "opacity-50" : "cursor-pointer"}`}>
-      <span aria-hidden="true" className="min-w-8 text-right">{checked ? "An" : "Aus"}</span>
+      <span aria-hidden="true" className="min-w-8 text-right">{checked ? s.on : s.off}</span>
       <input
         type="checkbox"
         role="switch"

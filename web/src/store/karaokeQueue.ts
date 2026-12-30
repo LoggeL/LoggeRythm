@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { changedOnlyStorage } from "@/lib/changedOnlyStorage";
 import { toast } from "@/store/toast";
 import { userMessage } from "@/lib/userMessage";
+import { karaokeQueueStrings } from "./karaokeQueueStrings";
 
 export const KARAOKE_QUEUE_STORAGE_KEY = "loggerythm_karaoke_queue_v1";
 export const KARAOKE_QUEUE_MAX_ITEMS = 50;
@@ -128,7 +129,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
-            "Karaoke-Verfügbarkeit konnte nicht geladen werden.",
+            karaokeQueueStrings.readyFailed,
           );
           set({ streamError: message });
           throw new Error(message, { cause });
@@ -219,7 +220,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
         const wasAdded = existingIndex < 0;
 
         if (wasAdded && state.items.length >= KARAOKE_QUEUE_MAX_ITEMS) {
-          const fullMsg = `Karaoke-Warteschlange ist voll (maximal ${KARAOKE_QUEUE_MAX_ITEMS} Songs).`;
+          const fullMsg = karaokeQueueStrings.full(KARAOKE_QUEUE_MAX_ITEMS);
           toast.error(fullMsg);
           throw new Error(fullMsg);
         }
@@ -259,7 +260,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           }
           const message = errorText(
             cause,
-            `„${track.title}“ konnte nicht für Karaoke eingereiht werden.`,
+            karaokeQueueStrings.enqueueFailed(track.title),
           );
           set({ streamError: message });
           toast.error(message);
@@ -304,20 +305,11 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
             stageTrack:
               s.stageTrack && String(s.stageTrack.id) === id ? null : s.stageTrack,
           }));
-          toast.success(
-            title
-              ? `Karaoke-Daten für „${title}“ wurden gelöscht.`
-              : "Karaoke-Daten wurden gelöscht.",
-          );
+          toast.success(karaokeQueueStrings.deleted(title));
           return response;
         } catch (cause) {
           if (epoch !== get().accountEpoch) throw cause;
-          const message = errorText(
-            cause,
-            title
-              ? `Karaoke-Daten für „${title}“ konnten nicht gelöscht werden.`
-              : "Karaoke-Daten konnten nicht gelöscht werden.",
-          );
+          const message = errorText(cause, karaokeQueueStrings.deleteFailed(title));
           set({ streamError: message });
           toast.error(message);
           throw new Error(message, { cause });
@@ -342,13 +334,13 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           });
           if (epoch !== get().accountEpoch) return response;
           get().applyStatus(response);
-          toast.info(`„${track.title}“ wird für Karaoke neu berechnet…`);
+          toast.info(karaokeQueueStrings.recomputing(track.title));
           return response;
         } catch (cause) {
           if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
-            `„${track.title}“ konnte nicht neu berechnet werden.`,
+            karaokeQueueStrings.recomputeFailed(track.title),
           );
           set({ streamError: message });
           toast.error(message);
@@ -374,7 +366,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           } catch (cause) {
             if (epoch !== get().accountEpoch) throw cause;
             failures.push(
-              errorText(cause, `Vorbereitung für Track ${id} konnte nicht abgebrochen werden.`),
+              errorText(cause, karaokeQueueStrings.cancelFailed(id)),
             );
           }
         }
@@ -391,7 +383,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           } catch (cause) {
             if (epoch !== get().accountEpoch) throw cause;
             failures.push(
-              errorText(cause, "Reihenfolge der Karaoke-Warteschlange konnte nicht synchronisiert werden."),
+              errorText(cause, karaokeQueueStrings.orderSyncFailed),
             );
           }
         }
@@ -434,7 +426,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
-            "Reihenfolge der Karaoke-Warteschlange konnte nicht gespeichert werden.",
+            karaokeQueueStrings.orderSaveFailed,
           );
           set({ streamError: message });
           toast.error(message);
@@ -465,13 +457,13 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
         for (const [index, result] of results.entries()) {
           if (result.status === "rejected") {
             failures.push(
-              `${toCancel[index]}: ${errorText(result.reason, "Abbruch fehlgeschlagen")}`,
+              `${toCancel[index]}: ${errorText(result.reason, karaokeQueueStrings.cancelOneFailed)}`,
             );
           }
         }
 
         if (failures.length > 0) {
-          const message = `Einige Karaoke-Jobs konnten nicht abgebrochen werden: ${failures.join("; ")}`;
+          const message = karaokeQueueStrings.cancelSomeFailed(failures.join("; "));
           if (epoch !== get().accountEpoch) throw new Error(message);
           set({ streamError: message });
           toast.error(message);
@@ -493,7 +485,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
-            "Karaoke-Warteschlangenstatus konnte nicht aktualisiert werden.",
+            karaokeQueueStrings.statusFailed,
           );
           set({ streamError: message });
           throw new Error(message, { cause });

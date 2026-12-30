@@ -1,0 +1,43 @@
+import { defineStrings } from "@/lib/i18n";
+
+/** The page of one radio station. */
+export const radioPageStrings = defineStrings({
+  de: {
+    radio: "Radio",
+    account: "Dein Konto",
+    station: "Das Radio",
+    notFound: "Radio nicht gefunden",
+    notFoundBody: "Der Link zu diesem Radio ist ungültig.",
+    discover: "Radios entdecken",
+    offline: "Das Radio wird geladen, sobald du wieder online bist.",
+    signInTitle: "Melde dich für dieses Radio an",
+    signInBody: "Dieses Radio basiert auf deiner Bibliothek.",
+    summary: (count: number) => `${count} Titel zum Start · Danach geht es automatisch weiter`,
+    pause: "Pausieren",
+    resume: "Fortsetzen",
+    start: "Radio starten",
+    moreOptions: "Weitere Optionen für dieses Radio",
+    empty: "Keine passenden Titel",
+    emptyBody: "Für dieses Radio gibt es gerade keine Empfehlungen.",
+    moreStations: "Weitere Radios",
+  },
+  en: {
+    radio: "Radio",
+    account: "Your account",
+    station: "This station",
+    notFound: "Station not found",
+    notFoundBody: "The link to this station is invalid.",
+    discover: "Discover stations",
+    offline: "The station will load as soon as you’re back online.",
+    signInTitle: "Sign in to listen to this station",
+    signInBody: "This station is based on your library.",
+    summary: (count) => `${count} ${count === 1 ? "track" : "tracks"} to start with · More follow automatically`,
+    pause: "Pause",
+    resume: "Resume",
+    start: "Start radio",
+    moreOptions: "More options for this station",
+    empty: "No matching tracks",
+    emptyBody: "There are no recommendations for this station right now.",
+    moreStations: "More stations",
+  },
+});

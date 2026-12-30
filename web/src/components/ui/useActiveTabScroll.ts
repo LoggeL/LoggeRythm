@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { uiStrings } from "@/components/ui/uiStrings";
 
 /**
  * Scrolls a horizontally scrolling tab strip so the tab with `data-tab={key}` is
@@ -6,7 +7,7 @@ import { useCallback } from "react";
  */
 export function scrollTabIntoStrip(strip: HTMLElement, key: string): void {
   const tab = strip.querySelector<HTMLElement>(`[data-tab="${key}"]`);
-  if (!tab) throw new Error(`Der aktive Bereich „${key}“ fehlt in der Leiste „${strip.getAttribute("aria-label")}“.`);
+  if (!tab) throw new Error(uiStrings.tabMissing(key, strip.getAttribute("aria-label")));
   const stripRect = strip.getBoundingClientRect();
   const tabRect = tab.getBoundingClientRect();
   strip.scrollTo({

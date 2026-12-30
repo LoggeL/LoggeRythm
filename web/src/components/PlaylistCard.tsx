@@ -3,16 +3,19 @@
 import Link from "next/link";
 import Cover from "@/components/ui/Cover";
 import { Morph, useMorphSource } from "@/components/motion/Morph";
+import { useStrings } from "@/hooks/useStrings";
+import { playlistStrings } from "@/lib/playlistStrings";
 import { playlistPath } from "@/lib/slugs";
 import type { PlaylistSummary } from "@/types";
 import styles from "./cards.module.css";
 
 /** Playlist tile: cover, name and track count, linking to the playlist. */
 export default function PlaylistCard({ playlist }: { playlist: PlaylistSummary }) {
+  const s = useStrings(playlistStrings);
   const href = playlistPath(playlist);
   const subtitle = playlist.is_collaborative
-    ? `Gemeinsam · ${playlist.track_count} Titel`
-    : `${playlist.track_count} Titel`;
+    ? `${s.collaborative} · ${s.tracks(playlist.track_count)}`
+    : s.tracks(playlist.track_count);
   const morph = useMorphSource(href, { title: playlist.name, cover: playlist.cover_url, subtitle });
 
   return (

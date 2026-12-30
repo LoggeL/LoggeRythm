@@ -10,6 +10,7 @@ import { trackArtistLabel } from "@/lib/trackArtists";
 import { formatTime } from "@/lib/format";
 import { useSearchInput } from "@/hooks/useSearchInput";
 import { useAddToPlaylist } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import { toast } from "@/store/toast";
 import Avatar from "@/components/Avatar";
 import SearchField from "@/components/SearchField";
@@ -17,6 +18,7 @@ import SearchFeedback from "@/components/SearchFeedback";
 import Cover from "@/components/ui/Cover";
 import { CheckIcon, ChevronLeftIcon, PlusIcon, SpinnerIcon } from "@/components/icons";
 import type { ArtistSummary, Track } from "@/types";
+import { playlistToolsStrings } from "./playlistToolsStrings";
 
 /**
  * Inline Quick-Add search shown on editable playlists so listeners can search
@@ -30,6 +32,7 @@ export default function PlaylistQuickAdd({
   playlistId: string;
   existingTrackIds: ReadonlySet<string>;
 }) {
+  const s = useStrings(playlistToolsStrings);
   const search = useSearchInput("", playlistId);
   const addToPlaylist = useAddToPlaylist();
   const [addingId, setAddingId] = useState<string | null>(null);
@@ -46,7 +49,7 @@ export default function PlaylistQuickAdd({
     staleTime: 60_000,
   });
 
-  const feedback = searchFeedback(selectedArtist ? [{ label: "Top-Songs", result: artistTopQuery }] : sources);
+  const feedback = searchFeedback(selectedArtist ? [{ label: s.quickAdd.topSongs, result: artistTopQuery }] : sources);
   const artists = enabled && !selectedArtist ? (artistsQuery.data ?? []).slice(0, 6) : [];
   const tracks = selectedArtist
     ? (artistTopQuery.data ?? []).slice(0, 10)
@@ -60,7 +63,7 @@ export default function PlaylistQuickAdd({
       { id: playlistId, track },
       {
         onSuccess: () => {
-          toast.success(`„${track.title}“ hinzugefügt.`);
+          toast.success(playlistToolsStrings.trackAdded(track.title));
         },
         onSettled: () => setAddingId(null),
       },
@@ -71,8 +74,8 @@ export default function PlaylistQuickAdd({
     (selectedArtist ? artistTopQuery.isLoading : sources.some(({ result }) => result.isLoading));
 
   return (
-    <section aria-label="Titel zur Playlist hinzufügen" className="mt-8 border-t border-hairline pt-6">
-      <h2 className="font-display text-lg font-bold tracking-tight">Titel schnell hinzufügen</h2>
+    <section aria-label={s.quickAdd.section} className="mt-8 border-t border-hairline pt-6">
+      <h2 className="font-display text-lg font-bold tracking-tight">{s.quickAdd.heading}</h2>
       <SearchField
         value={search.input}
         onValueChange={(value) => {
@@ -88,8 +91,8 @@ export default function PlaylistQuickAdd({
           setSelectedArtist(null);
           search.clear();
         }}
-        label="Songs oder Interpreten zum Hinzufügen suchen"
-        placeholder="Titel oder Interpret suchen…"
+        label={s.quickAdd.searchLabel}
+        placeholder={s.quickAdd.placeholder}
         className="mt-3 max-w-xl"
         inputProps={{
           onCompositionStart: () => search.setComposing(true),
@@ -105,19 +108,19 @@ export default function PlaylistQuickAdd({
             className="action-secondary min-h-8 gap-1 px-2.5 text-xs"
           >
             <ChevronLeftIcon width={14} height={14} />
-            Alle Ergebnisse
+            {s.quickAdd.allResults}
           </button>
           <div className="flex min-w-0 items-center gap-2">
             <Avatar src={selectedArtist.picture} name={selectedArtist.name} size={24} />
             <span className="truncate text-sm font-semibold">{selectedArtist.name}</span>
-            <span className="label-mono text-subtle">Top-Songs</span>
+            <span className="label-mono text-subtle">{s.quickAdd.topSongs}</span>
           </div>
         </div>
       )}
 
       {selectedArtist === null && artists.length > 0 && (
         <div className="mt-3 max-w-2xl">
-          <p className="label-mono mb-1.5 text-[10.5px] text-subtle">Interpreten</p>
+          <p className="label-mono mb-1.5 text-[10.5px] text-subtle">{s.quickAdd.artists}</p>
           <div className="flex flex-wrap gap-1.5">
             {artists.map((artist) => (
               <button
@@ -137,7 +140,7 @@ export default function PlaylistQuickAdd({
       <SearchFeedback className="mt-3 max-w-2xl" feedback={feedback} />
 
       {isLoadingList && (
-        <div role="status" aria-label="Suche läuft" className="mt-3 flex max-w-2xl flex-col gap-1">
+        <div role="status" aria-label={s.quickAdd.searching} className="mt-3 flex max-w-2xl flex-col gap-1">
           {[0, 1, 2, 3].map((row) => (
             <div key={row} className="flex items-center gap-3 py-2">
               <span className="skeleton h-10 w-10 shrink-0 rounded-md" />
@@ -173,7 +176,7 @@ export default function PlaylistQuickAdd({
                   type="button"
                   disabled={addingId !== null}
                   onClick={() => handleAdd(track)}
-                  aria-label={`${track.title} zur Playlist hinzufügen`}
+                  aria-label={s.addTrack(track.title)}
                   className={`min-h-9 shrink-0 px-3 text-xs ${already ? "action-secondary text-success" : "action-secondary"}`}
                 >
                   {busy ? (
@@ -183,7 +186,7 @@ export default function PlaylistQuickAdd({
                   ) : (
                     <PlusIcon width={14} height={14} />
                   )}
-                  {already ? "Nochmal" : "Hinzufügen"}
+                  {already ? s.quickAdd.addAgain : s.quickAdd.add}
                 </button>
               </li>
             );
@@ -193,13 +196,13 @@ export default function PlaylistQuickAdd({
 
       {selectedArtist !== null && artistTopQuery.isSuccess && !artistTopQuery.isFetching && !feedback.hasIssue && tracks.length === 0 && (
         <p role="status" className="mt-3 text-sm text-muted">
-          Keine Top-Songs für {selectedArtist.name} gefunden.
+          {s.quickAdd.noTopSongs(selectedArtist.name)}
         </p>
       )}
 
       {selectedArtist === null && enabled && !feedback.hasIssue && sources.every(({ result }) => result.isSuccess && !result.isFetching) && tracks.length === 0 && artists.length === 0 && (
         <p role="status" className="mt-3 text-sm text-muted">
-          Keine Titel oder Interpreten für „{search.query}“ gefunden.
+          {s.quickAdd.noResults(search.query)}
         </p>
       )}
     </section>

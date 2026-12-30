@@ -10,6 +10,8 @@ import { TrackListHeader } from "@/components/TrackList";
 import QueryError from "@/components/ui/QueryError";
 import SectionHeader from "@/components/ui/SectionHeader";
 import { ChevronDownIcon } from "@/components/icons";
+import { artistStrings } from "@/components/artistStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 const LIST_ID = "artist-liked-list";
 
@@ -19,10 +21,11 @@ const LIST_ID = "artist-liked-list";
  * anywhere updates it at once. Renders nothing for signed-out visitors, while
  * the likes are still unknown and when none match; a failed likes query is
  * reported in place. The block starts collapsed to its heading and song
- * count, so it does not repeat the Popular list below it; "Anzeigen" lists
+ * count, so it does not repeat the Popular list below it; "Show" lists
  * every song. Playing a row queues the whole list.
  */
 export default function LikedByArtist({ artistId, artistName }: { artistId: string | number; artistName: string }) {
+  const s = useStrings(artistStrings).liked;
   const account = useMe();
   const likes = useLikes(!!account.data);
   const playQueue = usePlayerStore((state) => state.playQueue);
@@ -33,26 +36,25 @@ export default function LikedByArtist({ artistId, artistName }: { artistId: stri
   const liked = likes.data ? likedTracksByArtist(likes.data, artistId, artistName) : [];
   if (liked.length === 0 && !likes.isError) return null;
 
-  const context = `Lieblingssongs von ${artistName}`;
-  const countLabel = `${liked.length} ${liked.length === 1 ? "Song" : "Songs"}`;
+  const context = s.context(artistName);
 
   return (
     <section aria-labelledby="artist-liked">
       <SectionHeader
         id="artist-liked"
-        title="Deine Lieblingssongs"
-        description={liked.length > 0 ? countLabel : undefined}
+        title={s.title}
+        description={liked.length > 0 ? s.count(liked.length) : undefined}
         action={
           liked.length > 0 ? (
             <button
               type="button"
               aria-expanded={expanded}
               aria-controls={LIST_ID}
-              aria-label={expanded ? `Lieblingssongs von ${artistName} ausblenden` : `Alle ${countLabel} von ${artistName} anzeigen`}
+              aria-label={expanded ? s.hideAll(artistName) : s.showAll(liked.length, artistName)}
               onClick={() => setExpanded((value) => !value)}
               className="label-mono inline-flex min-h-11 shrink-0 items-center gap-1 text-foreground underline-offset-4 hover:underline"
             >
-              {expanded ? "Ausblenden" : "Anzeigen"}
+              {expanded ? s.hide : s.show}
               <ChevronDownIcon
                 width={16}
                 height={16}
@@ -63,7 +65,7 @@ export default function LikedByArtist({ artistId, artistName }: { artistId: stri
           ) : undefined
         }
       />
-      <QueryError label="Deine Lieblingssongs" query={likes} className={liked.length > 0 && expanded ? "mb-4" : ""} />
+      <QueryError label={s.title} query={likes} className={liked.length > 0 && expanded ? "mb-4" : ""} />
       {liked.length > 0 && (
         // The list element stays mounted for `aria-controls`; rows render only when expanded.
         <div id={LIST_ID} className="@container/tracks" hidden={!expanded}>

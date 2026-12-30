@@ -3,7 +3,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, ApiError } from "@/lib/api";
+import { lyricsJobStrings } from "@/hooks/lyricsJobStrings";
 import type { LyricsData } from "@/hooks/useLyrics";
+import { useLocale } from "@/hooks/useStrings";
 import type { LyricsLine, LyricsTranslationResponse } from "@/types";
 
 export type LyricsTranslationStatus =
@@ -45,12 +47,13 @@ export function alignLyricsTranslation(
   return translated.map((line) => line.translation);
 }
 
-/** German line-by-line translation of the displayed lyrics (web UI is German). */
+/** Line-by-line translation of the displayed lyrics into the app language. */
 export function useLyricsTranslation(
   trackId: number | string,
   lyrics: LyricsData,
   enabled: boolean,
 ): LyricsTranslationState {
+  const locale = useLocale();
   const id = String(trackId);
   const available =
     !lyrics.offlineMode && DEEZER_TRACK_ID.test(id) && !lyrics.instrumental && lyrics.lines.some((line) => line.text.trim().length > 0);
@@ -58,8 +61,8 @@ export function useLyricsTranslation(
   const query = useQuery({
     // A replacement may have the same track and variant but different text
     // and line boundaries. Do not retain the old translation for an hour.
-    queryKey: ["lyrics-translation", id, "de", variant, lyrics.source],
-    queryFn: () => api.lyricsTranslation(id, "de", variant),
+    queryKey: ["lyrics-translation", id, locale, variant, lyrics.source],
+    queryFn: () => api.lyricsTranslation(id, locale, variant),
     enabled: enabled && available,
     staleTime: 3600_000,
     // A miss runs a paid Groq completion; the UI exposes an explicit retry.
@@ -90,7 +93,7 @@ export function useLyricsTranslation(
       available,
       status: "mismatch",
       translations: null,
-      error: new Error(`Übersetzung für Titel ${id} passt nicht zum angezeigten Songtext.`),
+      error: new Error(lyricsJobStrings.translationMismatch(id)),
       retry,
     };
   }

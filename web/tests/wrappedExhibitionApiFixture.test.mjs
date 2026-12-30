@@ -18,6 +18,7 @@ const layout = await import("../src/lib/exhibition/layout.ts");
 const poster = await import("../src/lib/exhibition/poster.ts");
 const finissage = await import("../src/lib/exhibition/painters/finissage.ts");
 const { api, ApiError } = await import("../src/lib/api.ts");
+const { setLocale } = await import("../src/lib/i18n.ts");
 resolver.deregister();
 
 const FIXTURES = {
@@ -147,7 +148,7 @@ test("sparse walk skips unavailable pictures and keeps their fixed numbers", asy
 });
 
 for (const name of Object.keys(FIXTURES)) {
-  test(`every painter draws the API ${name} fixture on every wall`, async () => {
+  test(`every painter draws the API ${name} fixture on every wall, in both languages`, async () => {
     const previous = { OffscreenCanvas: globalThis.OffscreenCanvas, Path2D: globalThis.Path2D, document: globalThis.document };
     globalThis.OffscreenCanvas = FakeOffscreenCanvas;
     globalThis.Path2D = FakePath2D;
@@ -165,22 +166,25 @@ for (const name of Object.keys(FIXTURES)) {
         fonts: { display: "D", sans: "S", mono: "M" },
       };
       const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 2 });
-      for (const wall of ["nacht", "tag", "pigment"]) {
-        for (const item of timeline.buildSequence(data)) {
-          const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { wall, mode: "story", step: item.step }));
-          const painter = painters.PAINTERS[item.id];
-          const copy = painter.copy(env);
-          layout.werkLines(copy, data, env.opts);
-          for (const p of [0, 0.35, 1]) painter.paint(fakeContext(), env, p);
+      for (const locale of ["en", "de"]) {
+        setLocale(locale);
+        for (const wall of ["nacht", "tag", "pigment"]) {
+          for (const item of timeline.buildSequence(data)) {
+            const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { wall, mode: "story", step: item.step }));
+            const painter = painters.PAINTERS[item.id];
+            const copy = painter.copy(env);
+            layout.werkLines(copy, data, env.opts);
+            for (const p of [0, 0.35, 1]) painter.paint(fakeContext(), env, p);
+          }
         }
-      }
-      // Every poster format, composed as the Druckstudio does (legend and footnotes narrow the art box).
-      const m = { width: (text, f) => Array.from(text).length * 0.55 * f.size, metrics: (f) => ({ ascent: 0.8 * f.size, descent: 0.2 * f.size }) };
-      for (const format of ["story", "quadrat", "hochformat", "a4"]) {
-        for (const item of timeline.buildSequence(data)) {
-          const opts = scene.defaultOptions(data, { mode: format === "story" ? "story" : "poster", step: item.step });
-          const comp = poster.compose(s, item.id, format, grid.FORMAT_SIZE[format][0], opts, m);
-          comp.painter.paint(fakeContext(), comp.env, 1);
+        // Every poster format, composed as the Druckstudio does (legend and footnotes narrow the art box).
+        const m = { width: (text, f) => Array.from(text).length * 0.55 * f.size, metrics: (f) => ({ ascent: 0.8 * f.size, descent: 0.2 * f.size }) };
+        for (const format of ["story", "quadrat", "hochformat", "a4"]) {
+          for (const item of timeline.buildSequence(data)) {
+            const opts = scene.defaultOptions(data, { mode: format === "story" ? "story" : "poster", step: item.step });
+            const comp = poster.compose(s, item.id, format, grid.FORMAT_SIZE[format][0], opts, m);
+            comp.painter.paint(fakeContext(), comp.env, 1);
+          }
         }
       }
       if (name === "sparse") {
@@ -199,6 +203,7 @@ for (const name of Object.keys(FIXTURES)) {
         assert.equal(finissage.finissageTiles(plain).length, 4);
       }
     } finally {
+      setLocale("de");
       globalThis.OffscreenCanvas = previous.OffscreenCanvas;
       globalThis.Path2D = previous.Path2D;
       globalThis.document = previous.document;

@@ -6,11 +6,13 @@ import { usePlayerStore, currentTrack } from "@/store/player";
 import { useCoverColors } from "@/hooks/useCoverColors";
 import { useLyrics } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
+import { useStrings } from "@/hooks/useStrings";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { formatTime } from "@/lib/format";
 import { toast } from "@/store/toast";
 import LikeButton from "@/components/LikeButton";
 import CoverPlaceholder from "@/components/CoverPlaceholder";
+import { playerStrings } from "@/components/player/playerStrings";
 import { NextIcon, PauseIcon, PipIcon, PlayIcon, PrevIcon, SpinnerIcon } from "@/components/icons";
 
 interface DocumentPictureInPictureApi {
@@ -53,6 +55,7 @@ function copyStylesToPip(targetDoc: Document): void {
 }
 
 function PipMiniDeck() {
+  const strings = useStrings(playerStrings);
   const track = usePlayerStore(currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
@@ -75,7 +78,7 @@ function PipMiniDeck() {
   if (!track) {
     return (
       <div className="grid h-dvh place-items-center bg-backdrop p-4 text-center">
-        <p className="label-mono">Kein Titel geladen</p>
+        <p className="label-mono">{strings.noTrack}</p>
       </div>
     );
   }
@@ -113,10 +116,10 @@ function PipMiniDeck() {
 
       <div className="space-y-2">
         <div className="flex items-center justify-center gap-3">
-          <button type="button" onClick={prev} aria-label="Vorheriger Titel" className="action-icon h-9 w-9 text-foreground">
+          <button type="button" onClick={prev} aria-label={strings.previous} className="action-icon h-9 w-9 text-foreground">
             <PrevIcon width={20} height={20} />
           </button>
-          <button type="button" onClick={toggle} aria-label={isPlaying ? "Pause" : "Abspielen"} className="play-fab h-11 w-11">
+          <button type="button" onClick={toggle} aria-label={isPlaying ? strings.pause : strings.play} className="play-fab h-11 w-11">
             {isBuffering ? (
               <SpinnerIcon width={20} height={20} className="animate-spin" />
             ) : isPlaying ? (
@@ -125,7 +128,7 @@ function PipMiniDeck() {
               <PlayIcon width={20} height={20} />
             )}
           </button>
-          <button type="button" onClick={next} aria-label="Nächster Titel" className="action-icon h-9 w-9 text-foreground">
+          <button type="button" onClick={next} aria-label={strings.next} className="action-icon h-9 w-9 text-foreground">
             <NextIcon width={20} height={20} />
           </button>
         </div>
@@ -147,6 +150,7 @@ function PipMiniDeck() {
  * Picture-in-Picture API. Renders nothing on browsers without the API.
  */
 export default function PictureInPictureButton({ className = "" }: { className?: string }) {
+  const strings = useStrings(playerStrings);
   const supported = useSyncExternalStore(subscribeNever, isSupportedClient, isSupportedServer);
   const hasTrack = usePlayerStore((s) => s.index >= 0);
   const [pipContainer, setPipContainer] = useState<HTMLElement | null>(null);
@@ -183,16 +187,14 @@ export default function PictureInPictureButton({ className = "" }: { className?:
     if (!api) return;
     try {
       const win = await api.requestWindow({ width: 340, height: 220 });
-      win.document.title = "LoggeRythm Mini-Player";
+      win.document.title = strings.miniPlayerTitle;
       copyStylesToPip(win.document);
       const root = win.document.createElement("div");
       win.document.body.appendChild(root);
       setPipWindow(win);
       setPipContainer(root);
     } catch (cause) {
-      toast.error(
-        `Mini-Player konnte nicht geöffnet werden: ${cause instanceof Error ? cause.message : String(cause)}`,
-      );
+      toast.error(playerStrings.miniPlayerFailed(cause instanceof Error ? cause.message : String(cause)));
     }
   }
 
@@ -204,9 +206,9 @@ export default function PictureInPictureButton({ className = "" }: { className?:
         type="button"
         disabled={!hasTrack && !active}
         onClick={() => void togglePip()}
-        aria-label={active ? "Mini-Player schließen" : "Mini-Player abdocken"}
+        aria-label={active ? strings.closeMiniPlayer : strings.openMiniPlayer}
         aria-pressed={active}
-        title={active ? "Mini-Player schließen" : "Mini-Player (Immer im Vordergrund)"}
+        title={active ? strings.closeMiniPlayer : strings.openMiniPlayerHint}
         className={`action-icon relative h-9 w-9 ${active ? "text-accent" : ""} ${className}`}
       >
         <PipIcon width={17} height={17} aria-hidden="true" />

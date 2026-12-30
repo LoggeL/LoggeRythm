@@ -14,7 +14,7 @@ function likeIdentity({ options: { mutationKey } }: Pick<Mutation, "options">): 
   if (mutationKey?.[0] !== LIKE_MUTATION_ROOT) return null;
   const identity = mutationKey[1];
   if (typeof identity !== "string") {
-    throw new Error(`Like-Mutation ohne Titelkennung: ${JSON.stringify(mutationKey)}`);
+    throw new Error(`Like mutation without a track identity: ${JSON.stringify(mutationKey)}`);
   }
   return identity;
 }

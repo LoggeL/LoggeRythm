@@ -16,14 +16,11 @@ import type {
   StatEntry,
   TrackRequestSource,
 } from "@/types";
+import { formatDate, localeTag } from "@/lib/i18n";
+import { adminContractStrings as s } from "./adminContractStrings";
+import { adminUsageStrings } from "./adminUsageStrings";
 
 export const USAGE_RANGES: readonly AdminUsageRange[] = ["7d", "30d", "all"];
-
-export const USAGE_RANGE_LABELS: Record<AdminUsageRange, string> = {
-  "7d": "7 Tage",
-  "30d": "30 Tage",
-  all: "Gesamt",
-};
 
 export const TRACK_REQUEST_SOURCES: readonly TrackRequestSource[] = [
   "stream",
@@ -36,16 +33,6 @@ export const TRACK_REQUEST_SOURCES: readonly TrackRequestSource[] = [
 ];
 
 const TRACK_REQUEST_SOURCE_SET = new Set<string>(TRACK_REQUEST_SOURCES);
-
-export const TRACK_REQUEST_SOURCE_LABELS: Record<TrackRequestSource, string> = {
-  stream: "Stream",
-  preload: "Vorladen",
-  playlist_export: "Playlist-Export",
-  party_preload: "Jam-Preload",
-  radar_preload: "Release-Radar",
-  lyrics_ai: "KI-Songtext",
-  karaoke: "Karaoke",
-};
 
 const DEVICE_TYPES = new Set<string>([
   "web",
@@ -67,20 +54,11 @@ export type UsageSortKey =
 
 export type UsageSortDirection = "desc" | "asc";
 
-export const USAGE_SORT_LABELS: Record<UsageSortKey, string> = {
-  plays: "Wiedergaben",
-  listening_sec: "Hörzeit",
-  tracks_requested: "Angeforderte Titel",
-  exclusive_bytes: "Speicher (exklusiv)",
-  accessed_bytes: "Speicher (genutzt)",
-  last_active_at: "Zuletzt aktiv",
-};
-
 export class AdminUsageContractError extends Error {
   readonly path: string;
 
   constructor(path: string, expectation: string) {
-    super(`Ungültige Nutzungsdaten (${path}): ${expectation}.`);
+    super(adminUsageStrings.invalid(path, expectation));
     this.name = "AdminUsageContractError";
     this.path = path;
   }
@@ -94,28 +72,28 @@ function fail(path: string, expectation: string): never {
 
 function requireObject(value: unknown, path: string): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    fail(path, "muss ein Objekt sein");
+    fail(path, s.object);
   }
   return value as JsonObject;
 }
 
 function requireArray(value: unknown, path: string): unknown[] {
   if (!Array.isArray(value)) {
-    fail(path, "muss eine Liste sein");
+    fail(path, s.list);
   }
   return value;
 }
 
 function requireBoolean(value: unknown, path: string): boolean {
   if (typeof value !== "boolean") {
-    fail(path, "muss ein Wahrheitswert sein");
+    fail(path, s.boolean);
   }
   return value;
 }
 
 function requireString(value: unknown, path: string): string {
   if (typeof value !== "string") {
-    fail(path, "muss Text sein");
+    fail(path, s.text);
   }
   return value;
 }
@@ -123,7 +101,7 @@ function requireString(value: unknown, path: string): string {
 function requireNonEmptyString(value: unknown, path: string): string {
   const text = requireString(value, path).trim();
   if (text.length === 0) {
-    fail(path, "muss nicht-leerer Text sein");
+    fail(path, s.nonEmptyText);
   }
   return text;
 }
@@ -136,13 +114,13 @@ function requireNullableString(value: unknown, path: string): string | null {
 function requireCanonicalId(value: unknown, path: string): string {
   if (typeof value === "string") {
     const trimmed = value.trim();
-    if (trimmed.length === 0) fail(path, "muss eine nicht-leere ID sein");
+    if (trimmed.length === 0) fail(path, s.nonEmptyId);
     return trimmed;
   }
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
     return String(value);
   }
-  fail(path, "muss ein String oder eine nicht-negative ganze Zahl sein");
+  fail(path, s.id);
 }
 
 function requireOptionalCanonicalId(value: unknown, path: string): string {
@@ -152,7 +130,7 @@ function requireOptionalCanonicalId(value: unknown, path: string): string {
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
     return String(value);
   }
-  fail(path, "muss ein String oder eine nicht-negative ganze Zahl sein");
+  fail(path, s.id);
 }
 
 function requireInt(value: unknown, path: string, positive = false): number {
@@ -163,9 +141,7 @@ function requireInt(value: unknown, path: string, positive = false): number {
   ) {
     fail(
       path,
-      positive
-        ? "muss eine positive ganze Zahl sein"
-        : "muss eine nicht-negative ganze Zahl sein",
+      positive ? s.positiveInteger : s.nonNegativeInteger,
     );
   }
   return value;
@@ -174,7 +150,7 @@ function requireInt(value: unknown, path: string, positive = false): number {
 function requireIsoTimestamp(value: unknown, path: string): string {
   const text = requireNonEmptyString(value, path);
   if (Number.isNaN(Date.parse(text))) {
-    fail(path, "muss ein gültiger ISO-8601-Zeitstempel sein");
+    fail(path, s.timestamp);
   }
   return text;
 }
@@ -186,21 +162,21 @@ function requireNullableIsoTimestamp(value: unknown, path: string): string | nul
 
 function requireRange(value: unknown, path: string): AdminUsageRange {
   if (value === "7d" || value === "30d" || value === "all") return value;
-  fail(path, "muss „7d“, „30d“ oder „all“ sein");
+  fail(path, s.range);
 }
 
 function requireTrackRequestSource(value: unknown, path: string): TrackRequestSource {
   if (typeof value === "string" && TRACK_REQUEST_SOURCE_SET.has(value)) {
     return value as TrackRequestSource;
   }
-  fail(path, `muss eine gültige Anfragequelle sein (${TRACK_REQUEST_SOURCES.join(", ")})`);
+  fail(path, s.requestSource(TRACK_REQUEST_SOURCES.join(", ")));
 }
 
 function requireDeviceType(value: unknown, path: string): DeviceType {
   if (typeof value === "string" && DEVICE_TYPES.has(value)) {
     return value as DeviceType;
   }
-  fail(path, "muss ein gültiger Gerätetyp sein");
+  fail(path, s.deviceType);
 }
 
 function decodeOverviewStorage(value: unknown, path: string): AdminOverviewStorage {
@@ -231,7 +207,7 @@ function decodeOverviewStorage(value: unknown, path: string): AdminOverviewStora
   ) {
     fail(
       `${path}.total_audio_bytes`,
-      "muss der Summe aus exklusiven, geteilten und unzugeordneten Audio-Bytes entsprechen",
+      s.audioByteSum,
     );
   }
   if (
@@ -242,17 +218,17 @@ function decodeOverviewStorage(value: unknown, path: string): AdminOverviewStora
   ) {
     fail(
       `${path}.cached_tracks`,
-      "muss der Summe aus exklusiven, geteilten und unzugeordneten Titeln entsprechen",
+      s.audioTrackSum,
     );
   }
   if (storage.directly_attributed_tracks > storage.cached_tracks) {
-    fail(`${path}.directly_attributed_tracks`, "darf „cached_tracks“ nicht überschreiten");
+    fail(`${path}.directly_attributed_tracks`, s.notAbove("cached_tracks"));
   }
   if (storage.directly_attributed_bytes > storage.total_audio_bytes) {
-    fail(`${path}.directly_attributed_bytes`, "darf „total_audio_bytes“ nicht überschreiten");
+    fail(`${path}.directly_attributed_bytes`, s.notAbove("total_audio_bytes"));
   }
   if (storage.disk_used > storage.disk_total) {
-    fail(`${path}.disk_used`, "darf „disk_total“ nicht überschreiten");
+    fail(`${path}.disk_used`, s.notAbove("disk_total"));
   }
 
   return storage;
@@ -278,22 +254,22 @@ function decodeOverview(value: unknown, path: string): AdminUsageOverview {
   };
 
   if (overview.approved_users > overview.total_users) {
-    fail(`${path}.approved_users`, "darf „total_users“ nicht überschreiten");
+    fail(`${path}.approved_users`, s.notAbove("total_users"));
   }
   if (overview.pending_users > overview.total_users) {
-    fail(`${path}.pending_users`, "darf „total_users“ nicht überschreiten");
+    fail(`${path}.pending_users`, s.notAbove("total_users"));
   }
   if (overview.active_users > overview.total_users) {
-    fail(`${path}.active_users`, "darf „total_users“ nicht überschreiten");
+    fail(`${path}.active_users`, s.notAbove("total_users"));
   }
   if (overview.tracks_materialized > overview.tracks_requested) {
-    fail(`${path}.tracks_materialized`, "darf „tracks_requested“ nicht überschreiten");
+    fail(`${path}.tracks_materialized`, s.notAbove("tracks_requested"));
   }
   if (overview.online_connect_users > overview.total_users) {
-    fail(`${path}.online_connect_users`, "darf „total_users“ nicht überschreiten");
+    fail(`${path}.online_connect_users`, s.notAbove("total_users"));
   }
   if (overview.online_connect_users > overview.online_connect_devices) {
-    fail(`${path}.online_connect_users`, "darf „online_connect_devices“ nicht überschreiten");
+    fail(`${path}.online_connect_users`, s.notAbove("online_connect_devices"));
   }
 
   return overview;
@@ -316,10 +292,10 @@ function decodeUserStorage(value: unknown, path: string): AdminUserStorage {
   };
 
   if (storage.exclusive_bytes + storage.shared_bytes !== storage.accessed_bytes) {
-    fail(`${path}.accessed_bytes`, "muss „exclusive_bytes + shared_bytes“ entsprechen");
+    fail(`${path}.accessed_bytes`, s.equalTo("exclusive_bytes + shared_bytes"));
   }
   if (storage.exclusive_tracks + storage.shared_tracks !== storage.accessed_tracks) {
-    fail(`${path}.accessed_tracks`, "muss „exclusive_tracks + shared_tracks“ entsprechen");
+    fail(`${path}.accessed_tracks`, s.equalTo("exclusive_tracks + shared_tracks"));
   }
 
   return storage;
@@ -330,13 +306,13 @@ function decodeUserStorageBreakdown(value: unknown, path: string): AdminUserStor
   const base = decodeUserStorage(src, path);
   const totalCacheBytes = requireInt(src.total_cache_bytes, `${path}.total_cache_bytes`);
   if (base.accessed_bytes > totalCacheBytes) {
-    fail(`${path}.accessed_bytes`, "darf „total_cache_bytes“ nicht überschreiten");
+    fail(`${path}.accessed_bytes`, s.notAbove("total_cache_bytes"));
   }
   if (base.materialized_bytes > totalCacheBytes) {
-    fail(`${path}.materialized_bytes`, "darf „total_cache_bytes“ nicht überschreiten");
+    fail(`${path}.materialized_bytes`, s.notAbove("total_cache_bytes"));
   }
   if (base.pinned_bytes > totalCacheBytes) {
-    fail(`${path}.pinned_bytes`, "darf „total_cache_bytes“ nicht überschreiten");
+    fail(`${path}.pinned_bytes`, s.notAbove("total_cache_bytes"));
   }
   return { ...base, total_cache_bytes: totalCacheBytes };
 }
@@ -355,7 +331,7 @@ function decodeUserLibrary(value: unknown, path: string): AdminUserLibrary {
     import_tracks_matched: requireInt(src.import_tracks_matched, `${path}.import_tracks_matched`),
   };
   if (library.public_playlists > library.playlists) {
-    fail(`${path}.public_playlists`, "darf „playlists“ nicht überschreiten");
+    fail(`${path}.public_playlists`, s.notAbove("playlists"));
   }
   return library;
 }
@@ -365,7 +341,7 @@ function decodeUserSummary(value: unknown, path: string): AdminUserUsageSummary 
   const tracksRequested = requireInt(src.tracks_requested, `${path}.tracks_requested`);
   const tracksMaterialized = requireInt(src.tracks_materialized, `${path}.tracks_materialized`);
   if (tracksMaterialized > tracksRequested) {
-    fail(`${path}.tracks_materialized`, "darf „tracks_requested“ nicht überschreiten");
+    fail(`${path}.tracks_materialized`, s.notAbove("tracks_requested"));
   }
 
   const rawDisplayName = requireNullableString(src.display_name, `${path}.display_name`);
@@ -400,7 +376,7 @@ function decodeRequestSourceStat(value: unknown, path: string): AdminRequestSour
   const requests = requireInt(src.requests, `${path}.requests`);
   const materialized = requireInt(src.materialized, `${path}.materialized`);
   if (materialized > requests) {
-    fail(`${path}.materialized`, "darf „requests“ nicht überschreiten");
+    fail(`${path}.materialized`, s.notAbove("requests"));
   }
   return {
     source: requireTrackRequestSource(src.source, `${path}.source`),
@@ -484,7 +460,7 @@ export function decodeAdminUsageOverview(value: unknown): AdminUsageOverviewResp
   if (users.length !== overview.total_users) {
     fail(
       "users",
-      `Länge (${users.length}) muss „overview.total_users“ (${overview.total_users}) entsprechen`,
+      s.lengthEqualTo(users.length, "overview.total_users", overview.total_users),
     );
   }
 
@@ -492,7 +468,7 @@ export function decodeAdminUsageOverview(value: unknown): AdminUsageOverviewResp
   if (exclusiveBytesSum !== overview.storage.exclusive_audio_bytes) {
     fail(
       "users.storage.exclusive_bytes",
-      `Summe (${exclusiveBytesSum}) muss „overview.storage.exclusive_audio_bytes“ (${overview.storage.exclusive_audio_bytes}) entsprechen`,
+      s.sumEqualTo(exclusiveBytesSum, "overview.storage.exclusive_audio_bytes", overview.storage.exclusive_audio_bytes),
     );
   }
 
@@ -500,7 +476,7 @@ export function decodeAdminUsageOverview(value: unknown): AdminUsageOverviewResp
   if (exclusiveTracksSum !== overview.storage.exclusive_audio_tracks) {
     fail(
       "users.storage.exclusive_tracks",
-      `Summe (${exclusiveTracksSum}) muss „overview.storage.exclusive_audio_tracks“ (${overview.storage.exclusive_audio_tracks}) entsprechen`,
+      s.sumEqualTo(exclusiveTracksSum, "overview.storage.exclusive_audio_tracks", overview.storage.exclusive_audio_tracks),
     );
   }
 
@@ -528,10 +504,10 @@ export function decodeAdminUserUsageDetail(value: unknown): AdminUserUsageDetail
   );
 
   if (storageBreakdown.exclusive_bytes !== user.storage.exclusive_bytes) {
-    fail("storage_breakdown.exclusive_bytes", "muss „user.storage.exclusive_bytes“ entsprechen");
+    fail("storage_breakdown.exclusive_bytes", s.equalTo("user.storage.exclusive_bytes"));
   }
   if (storageBreakdown.accessed_bytes !== user.storage.accessed_bytes) {
-    fail("storage_breakdown.accessed_bytes", "muss „user.storage.accessed_bytes“ entsprechen");
+    fail("storage_breakdown.accessed_bytes", s.equalTo("user.storage.accessed_bytes"));
   }
 
   const requestsBySource = requireArray(root.requests_by_source, "requests_by_source").map(
@@ -576,13 +552,13 @@ export function parseUsageRange(raw: string | null | undefined): AdminUsageRange
 
 export function formatBytes(bytes: number): string {
   if (!Number.isSafeInteger(bytes) || bytes < 0) {
-    fail("Speicherwert", "muss eine nicht-negative ganze Zahl sein");
+    fail(adminUsageStrings.fields.bytes, s.nonNegativeInteger);
   }
   if (bytes === 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   const index = Math.floor(Math.log(bytes) / Math.log(1024));
   if (index >= units.length) {
-    fail("Speicherwert", "muss kleiner als 1 PB sein");
+    fail(adminUsageStrings.fields.bytes, s.belowPetabyte);
   }
   const value = bytes / Math.pow(1024, index);
   return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
@@ -590,65 +566,55 @@ export function formatBytes(bytes: number): string {
 
 export function formatDuration(seconds: number): string {
   if (!Number.isSafeInteger(seconds) || seconds < 0) {
-    fail("Hörzeit", "muss eine nicht-negative ganze Zahl in Sekunden sein");
+    fail(adminUsageStrings.fields.listeningTime, s.wholeSeconds);
   }
-  if (seconds === 0) return "0 Min.";
-  if (seconds < 60) return "< 1 Min.";
+  const text = adminUsageStrings.duration;
+  if (seconds === 0) return text.zero;
+  if (seconds < 60) return text.underOneMinute;
   const totalMinutes = Math.floor(seconds / 60);
   const minutes = totalMinutes % 60;
   const totalHours = Math.floor(totalMinutes / 60);
-  if (totalHours === 0) return `${minutes} Min.`;
+  if (totalHours === 0) return text.minutes(minutes);
   if (totalHours < 48) {
-    return minutes > 0 ? `${totalHours} Std. ${minutes} Min.` : `${totalHours} Std.`;
+    return minutes > 0 ? text.hoursMinutes(totalHours, minutes) : text.hours(totalHours);
   }
   const days = Math.floor(totalHours / 24);
   const hours = totalHours % 24;
-  return hours > 0 ? `${days} T. ${hours} Std.` : `${days} T.`;
+  return hours > 0 ? text.daysHours(days, hours) : text.days(days);
 }
-
-const shortDateFormatter = new Intl.DateTimeFormat("de-DE", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-});
-
-const fullDateTimeFormatter = new Intl.DateTimeFormat("de-DE", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 export function formatFullDateTime(iso: string | null): string | undefined {
   if (iso === null) return undefined;
   const ms = Date.parse(iso);
   if (Number.isNaN(ms)) {
-    fail("Zeitstempel", "muss ein gültiger ISO-8601-Zeitstempel sein");
+    fail(adminUsageStrings.fields.timestamp, s.timestamp);
   }
-  return fullDateTimeFormatter.format(new Date(ms));
+  return formatDate(ms, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function formatRelativeTimestamp(
   iso: string | null,
   nowMs: number = Date.now(),
 ): string {
-  if (iso === null) return "Nie";
+  const text = adminUsageStrings.ago;
+  if (iso === null) return text.never;
   const thenMs = Date.parse(iso);
   if (Number.isNaN(thenMs)) {
-    fail("Zeitstempel", "muss ein gültiger ISO-8601-Zeitstempel sein");
+    fail(adminUsageStrings.fields.timestamp, s.timestamp);
   }
   const diffSec = Math.max(0, Math.floor((nowMs - thenMs) / 1000));
-  if (diffSec < 60) return "gerade eben";
+  if (diffSec < 60) return text.now;
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `vor ${diffMin} Min.`;
+  if (diffMin < 60) return text.minutes(diffMin);
   const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `vor ${diffHours} Std.`;
+  if (diffHours < 24) return text.hours(diffHours);
   const diffDays = Math.floor(diffHours / 24);
-  if (diffDays === 1) return "gestern";
-  if (diffDays < 7) return `vor ${diffDays} Tagen`;
+  if (diffDays === 1) return text.yesterday;
+  if (diffDays < 7) return text.days(diffDays);
   if (diffDays < 30) {
-    const weeks = Math.floor(diffDays / 7);
-    return weeks === 1 ? "vor 1 Woche" : `vor ${weeks} Wochen`;
+    return text.weeks(Math.floor(diffDays / 7));
   }
-  return shortDateFormatter.format(new Date(thenMs));
+  return formatDate(thenMs, { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 function pct(part: number, total: number): number {
@@ -738,6 +704,6 @@ export function filterAndSortUsers(
     }
     const diff = (sortNumericValue(a, sortKey) - sortNumericValue(b, sortKey)) * factor;
     if (diff !== 0) return diff;
-    return userDisplayName(a).localeCompare(userDisplayName(b), "de-DE");
+    return userDisplayName(a).localeCompare(userDisplayName(b), localeTag());
   });
 }

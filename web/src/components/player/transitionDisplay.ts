@@ -8,6 +8,8 @@ import {
   resolveTransitionProgress,
   type LiveTransitionClockSample,
 } from "@/lib/playbackClock";
+import { formatNumber } from "@/lib/i18n";
+import { playerStrings } from "./playerStrings";
 
 /** Duration (ms) for the outgoing track to leave after a transition completes naturally. */
 export const TRANSITION_EXIT_MS = 320;
@@ -44,15 +46,16 @@ export type TransitionDisplayState =
   | ActiveTransitionDisplay
   | ExitingTransitionDisplay;
 
+/** In the active language: call it while rendering. */
 export function transitionKindLabel(kind: TrackTransitionKind): string {
   switch (kind) {
     case "smart-crossfade":
-      return "Smart-Übergang";
+      return playerStrings.smartTransition;
     case "crossfade":
-      return "Übergang";
+      return playerStrings.transition;
     default: {
       const exhaustive: never = kind;
-      throw new Error(`Unbekannter Übergangstyp: ${String(exhaustive)}`);
+      throw new Error(`Unknown transition kind: ${String(exhaustive)}`);
     }
   }
 }
@@ -64,11 +67,12 @@ export function transitionKindLabel(kind: TrackTransitionKind): string {
 export function formatTransitionRemaining(remainingSec: number): string {
   if (!Number.isFinite(remainingSec) || remainingSec < 0) {
     throw new RangeError(
-      `Verbleibende Übergangszeit muss eine nicht-negative endliche Zahl sein; erhalten: ${String(remainingSec)}.`,
+      `Remaining transition time must be a non-negative finite number; received ${String(remainingSec)}.`,
     );
   }
   if (remainingSec < 0.95) {
-    return `${Math.max(0.1, remainingSec).toFixed(1).replace(".", ",")} s`;
+    const tenths = Number(Math.max(0.1, remainingSec).toFixed(1));
+    return `${formatNumber(tenths, { minimumFractionDigits: 1 })} s`;
   }
   return `${Math.ceil(remainingSec)} s`;
 }
@@ -84,12 +88,12 @@ export function computeRemainingExitMs(
 ): number {
   if (!Number.isFinite(endedAtMs) || !Number.isFinite(nowMs)) {
     throw new RangeError(
-      `Übergangszeitstempel müssen endlich sein (endedAtMs=${String(endedAtMs)}, nowMs=${String(nowMs)}).`,
+      `Transition timestamps must be finite (endedAtMs=${String(endedAtMs)}, nowMs=${String(nowMs)}).`,
     );
   }
   if (!Number.isFinite(exitDurationMs) || exitDurationMs < 0) {
     throw new RangeError(
-      `Exit-Dauer muss nicht-negativ und endlich sein; erhalten: ${String(exitDurationMs)}.`,
+      `Exit duration must be non-negative and finite; received ${String(exitDurationMs)}.`,
     );
   }
   if (exitDurationMs === 0) return 0;
@@ -145,18 +149,18 @@ export function resolveTransitionDisplay(input: {
   } = input;
 
   if (!Number.isFinite(nowMs)) {
-    throw new RangeError(`nowMs muss endlich sein; erhalten: ${String(nowMs)}.`);
+    throw new RangeError(`nowMs must be finite; received ${String(nowMs)}.`);
   }
   if (!Number.isFinite(exitDurationMs) || exitDurationMs < 0) {
     throw new RangeError(
-      `exitDurationMs muss nicht-negativ und endlich sein; erhalten: ${String(exitDurationMs)}.`,
+      `exitDurationMs must be non-negative and finite; received ${String(exitDurationMs)}.`,
     );
   }
 
   if (transition !== null) {
     if (!Number.isFinite(transition.durationMs) || transition.durationMs <= 0) {
       throw new RangeError(
-        `Übergangsdauer muss positiv und endlich sein; erhalten: ${String(transition.durationMs)}.`,
+        `Transition duration must be positive and finite; received ${String(transition.durationMs)}.`,
       );
     }
     const progress = resolveTransitionProgress(transition, liveClock);
@@ -213,7 +217,7 @@ export function transitionBlendWeights(progress: number): {
 } {
   if (!Number.isFinite(progress) || progress < 0 || progress > 1) {
     throw new RangeError(
-      `Übergangsfortschritt muss im Bereich [0, 1] liegen; erhalten: ${String(progress)}.`,
+      `Transition progress must be in [0, 1]; received ${String(progress)}.`,
     );
   }
   return {

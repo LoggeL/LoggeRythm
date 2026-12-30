@@ -110,6 +110,12 @@ export function installDom() {
     location: new URL("https://loggerythm.test/"),
   });
   view.window = view;
+  const stored = new Map();
+  view.localStorage ??= {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => void stored.set(key, String(value)),
+    removeItem: (key) => void stored.delete(key),
+  };
   page.defaultView = view;
   Object.assign(globalThis, { window: view, document: page, Element: FakeElement, HTMLElement: FakeElement, Node: FakeNode, IS_REACT_ACT_ENVIRONMENT: true });
   return page;

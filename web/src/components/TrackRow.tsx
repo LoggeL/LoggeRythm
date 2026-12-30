@@ -16,6 +16,8 @@ import EqualizerBars from "@/components/EqualizerBars";
 import TrackMenu, { TrackActionsMenu } from "@/components/TrackMenu";
 import type { ContextMenuItem } from "@/components/ContextMenu";
 import Cover from "@/components/ui/Cover";
+import { useStrings } from "@/hooks/useStrings";
+import { trackStrings } from "./trackStrings";
 import styles from "./trackList.module.css";
 
 /** Map a Deezer rank (0–~1,000,000) to a 0–100 popularity percentage. */
@@ -76,6 +78,7 @@ function TrackRow({
   plays,
   note,
 }: TrackRowProps) {
+  const s = useStrings(trackStrings);
   // Two booleans instead of the track itself: a song change then renders the
   // row it leaves and the row it reaches, not the whole list.
   const isCurrent = usePlayerStore((s) => inCurrentQueue && currentTrack(s)?.id === track.id);
@@ -84,8 +87,8 @@ function TrackRow({
   const toggle = usePlayerStore((s) => s.toggle);
 
   const moveItems: ContextMenuItem[] = [];
-  if (onMoveUp) moveItems.push({ label: "Nach oben verschieben", onClick: onMoveUp });
-  if (onMoveDown) moveItems.push({ label: "Nach unten verschieben", onClick: onMoveDown });
+  if (onMoveUp) moveItems.push({ label: s.menu.moveUp, onClick: onMoveUp });
+  if (onMoveDown) moveItems.push({ label: s.menu.moveDown, onClick: onMoveDown });
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   const titleClass = `block truncate text-[0.9375rem] font-medium leading-snug ${isCurrent ? "text-accent" : "text-foreground"}`;
@@ -144,7 +147,7 @@ function TrackRow({
           type="button"
           onClick={handlePlay}
           className={`track-row-play ${styles.play}`}
-          aria-label={`${playingThis ? "Pausieren" : "Abspielen"}: ${track.title}`}
+          aria-label={playingThis ? s.pauseTrack(track.title) : s.playTrack(track.title)}
         >
           {playingThis ? <PauseIcon /> : <PlayIcon />}
         </button>
@@ -207,13 +210,13 @@ function TrackRow({
         {showPopularity && plays && plays.plays > 0 ? (
           <span
             className={`${styles.popularity} mr-auto items-center gap-1.5 text-xs tabular-nums text-muted`}
-            title={`${plays.plays.toLocaleString("de-DE")} Wiedergaben · ${plays.listeners.toLocaleString("de-DE")} Hörer (Last.fm)`}
+            title={s.plays(plays.plays, plays.listeners)}
           >
             <PlayIcon width={11} height={11} className="opacity-70" aria-hidden="true" />
             {formatCompact(plays.plays)}
           </span>
         ) : showPopularity && track.rank ? (
-          <span className={`${styles.popularity} mr-auto items-center`} role="img" aria-label={`Popularität ${popularityPct(track.rank)} %`} title={`Popularität ${popularityPct(track.rank)} %`}>
+          <span className={`${styles.popularity} mr-auto items-center`} role="img" aria-label={s.popularity(popularityPct(track.rank))} title={s.popularity(popularityPct(track.rank))}>
             <span className="h-1 w-14 overflow-hidden rounded-full bg-white/10">
               <span className="block h-full rounded-full bg-accent" style={{ width: `${popularityPct(track.rank)}%` }} />
             </span>

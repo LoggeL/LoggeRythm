@@ -57,7 +57,7 @@ export function altText(id: ExhibitId, parts: (string | null | undefined)[]): st
 
 /** Payload of an available exhibit; throws if the server sent none. */
 export function need<T>(value: T | null, id: ExhibitId): T {
-  if (value === null) throw new Error(`Hörjahr: Exponat ${id} wird gemalt, hat aber keine Daten (nicht verfügbar).`);
+  if (value === null) throw new Error(`Exhibition: exhibit ${id} is painted but has no data (not available).`);
   return value;
 }
 

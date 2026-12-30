@@ -8,6 +8,8 @@ import { midiToNoteName } from "@/lib/karaoke/scoring";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
+import { useStrings } from "@/hooks/useStrings";
+import { songbookStrings } from "./songbookStrings";
 import styles from "./studio.module.css";
 
 type Bounds = Pick<KaraokeSongFilter, "lowest" | "highest">;
@@ -18,6 +20,7 @@ const notes = Array.from({ length: 73 }, (_, index) => 24 + index);
 export default function RangeFilter({ lowest, highest, onChange }: Bounds & {
   onChange: (selection: Bounds) => void;
 }) {
+  const s = useStrings(songbookStrings).rangeFilter;
   const stageOpen = useKaraokeQueueStore((s) => s.stageTrack !== null);
   const volume = usePlayerStore((s) => s.muted ? 0 : s.volume);
   const [playing, setPlaying] = useState<keyof Bounds | null>(null);
@@ -36,7 +39,7 @@ export default function RangeFilter({ lowest, highest, onChange }: Bounds & {
       await playReferenceTone(midi, volume, current.signal);
     } catch (error) {
       if (!current.signal.aborted || error !== current.signal.reason) {
-        toast.error(`Referenzton fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+        toast.error(s.toneFailed(error instanceof Error ? error.message : String(error)));
       }
     } finally {
       if (preview.current === current) {
@@ -48,11 +51,11 @@ export default function RangeFilter({ lowest, highest, onChange }: Bounds & {
 
   return (
     <fieldset id="karaoke-range" className={styles.rangeControls}>
-      <legend className="sr-only">Persönlicher Tonumfang</legend>
+      <legend className="sr-only">{s.legend}</legend>
       {(["lowest", "highest"] as const).map((key) => {
-        const name = key === "lowest" ? "Tiefster Ton" : "Höchster Ton";
+        const name = key === "lowest" ? s.lowest : s.highest;
         const selected = key === "lowest" ? lowest : highest;
-        const description = selected === null ? `${name} anhören` : `${name} ${midiToNoteName(selected)} anhören`;
+        const description = s.listen(name, selected === null ? null : midiToNoteName(selected));
         return (
           <div className={styles.rangeNote} key={key}>
             <label htmlFor={`karaoke-${key}`}>{name}</label>
@@ -61,7 +64,7 @@ export default function RangeFilter({ lowest, highest, onChange }: Bounds & {
               value={selected ?? ""}
               onChange={({ target }) => onChange({ lowest, highest, [key]: target.value === "" ? null : Number(target.value) })}
             >
-              <option value="">Offen</option>
+              <option value="">{s.any}</option>
               {notes.map((midi) => (
                 <option
                   key={midi}
@@ -87,8 +90,8 @@ export default function RangeFilter({ lowest, highest, onChange }: Bounds & {
           </div>
         );
       })}
-      <p>Wähle die Töne, die du bequem erreichst. Der Filter zeigt nur Songs, deren erkannte Noten in diesem Bereich liegen.</p>
-      {volume === 0 && <p>Schalte den Player laut, um die Töne anzuhören.</p>}
+      <p>{s.hint}</p>
+      {volume === 0 && <p>{s.muted}</p>}
     </fieldset>
   );
 }

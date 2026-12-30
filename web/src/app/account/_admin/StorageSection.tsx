@@ -9,11 +9,15 @@ import type { StorageInfo } from "@/types";
 import { formatBytes, formatCount, Metric, SectionError, SettingsCard } from "@/app/account/presentation";
 import { HeartIcon } from "@/components/icons";
 import type { LikesDeduplicationResult } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
+import { serverText } from "@/lib/serverStrings";
 import { userMessage } from "@/lib/userMessage";
 import { DiskIcon } from "./statusIcons";
+import { storageStrings } from "./storageStrings";
 
 /** "Speicher" admin section: cache metrics, disk utilization and manual cleanup. */
 export default function StorageSection() {
+  const s = useStrings(storageStrings);
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const { data, isLoading, isFetching, error, refetch } = useQuery<StorageInfo>({
@@ -23,28 +27,25 @@ export default function StorageSection() {
   const cleanup = useMutation({
     mutationFn: api.adminStorageCleanup,
     onSuccess: (result) => {
-      toast.success(
-        result.removed
-          ? `${result.removed} Titel entfernt (${formatBytes(result.freed_bytes)} frei).`
-          : "Nichts zu entfernen.",
-      );
+      const text = storageStrings.cleanup;
+      toast.success(result.removed ? text.done(result.removed, formatBytes(result.freed_bytes)) : text.nothing);
       setConfirming(false);
       qc.invalidateQueries({ queryKey: ["admin-storage"] });
       qc.invalidateQueries({ queryKey: ["admin-usage"] });
     },
-    onError: (err) => toast.error(`Aufräumen fehlgeschlagen: ${userMessage(err)}`),
+    onError: (err) => toast.error(storageStrings.cleanup.failed(userMessage(err))),
   });
   const usedPct = data && data.disk_total > 0 ? (data.disk_used / data.disk_total) * 100 : null;
 
   return (
     <SettingsCard
-      title="Speicher"
+      title={s.title}
       description={
         data
           ? data.retention_days > 0
-            ? `Titel, die ${data.retention_days} Tage nicht gespielt wurden, werden automatisch gelöscht. Lieblingssongs und Titel in Playlists bleiben erhalten.`
-            : "Es ist keine automatische Löschung eingerichtet."
-          : "Belegung des Titel-Caches auf dem Server."
+            ? s.retention(data.retention_days)
+            : s.noRetention
+          : s.description
       }
       icon={<DiskIcon width={18} height={18} />}
       action={
@@ -54,24 +55,24 @@ export default function StorageSection() {
           disabled={cleanup.isPending || !data}
           className="action-secondary"
         >
-          Jetzt aufräumen
+          {s.cleanup.action}
         </button>
       }
     >
       <ConfirmDialog
         open={confirming}
-        title="Speicher jetzt aufräumen?"
-        confirmLabel="Aufräumen"
+        title={s.cleanup.title}
+        confirmLabel={s.cleanup.confirm}
         destructive
         busy={cleanup.isPending}
         onCancel={() => setConfirming(false)}
         onConfirm={() => cleanup.mutate()}
       >
-        Lange nicht gespielte Titel werden vom Server gelöscht. Sie werden beim nächsten Abspielen erneut geladen.
+        {s.cleanup.body}
       </ConfirmDialog>
 
       {isLoading && (
-        <div role="status" aria-label="Speicher wird geladen" className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div role="status" aria-label={s.loading} className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {Array.from({ length: 4 }).map((_, index) => (
             <span key={index} className="skeleton block h-12 rounded-lg" />
           ))}
@@ -79,7 +80,7 @@ export default function StorageSection() {
       )}
       {error && (
         <SectionError
-          label="Die Speicherdaten"
+          label={s.data}
           error={error}
           retrying={isFetching}
           onRetry={() => void refetch()}
@@ -88,16 +89,16 @@ export default function StorageSection() {
       {data && (
         <>
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <Metric value={formatCount(data.track_count)} label="Titel" />
-            <Metric value={formatBytes(data.total_bytes)} label="Belegt durch Titel" />
-            <Metric value={formatBytes(data.disk_free)} label="Frei" />
-            <Metric value={formatBytes(data.disk_total)} label="Gesamt" />
+            <Metric value={formatCount(data.track_count)} label={s.tracks} />
+            <Metric value={formatBytes(data.total_bytes)} label={s.usedByTracks} />
+            <Metric value={formatBytes(data.disk_free)} label={s.free} />
+            <Metric value={formatBytes(data.disk_total)} label={s.total} />
           </dl>
           {usedPct !== null && (
             <div className="mt-5">
               <div
                 role="progressbar"
-                aria-label="Speicherauslastung"
+                aria-label={s.usage}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(usedPct)}
@@ -109,8 +110,7 @@ export default function StorageSection() {
                 />
               </div>
               <p className="mt-2 text-xs text-muted">
-                {formatBytes(data.disk_used)} von {formatBytes(data.disk_total)} belegt ·{" "}
-                {formatBytes(data.disk_free)} frei
+                {s.usedOf(formatBytes(data.disk_used), formatBytes(data.disk_total), formatBytes(data.disk_free))}
               </p>
             </div>
           )}
@@ -121,6 +121,7 @@ export default function StorageSection() {
 }
 
 export function LikesDeduplicationSection() {
+  const s = useStrings(storageStrings).duplicates;
   const qc = useQueryClient();
   const [lastResult, setLastResult] = useState<LikesDeduplicationResult | null>(null);
   const run = useMutation({
@@ -129,43 +130,40 @@ export function LikesDeduplicationSection() {
       setLastResult(result);
       qc.invalidateQueries({ queryKey: ["likes"] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
+      const text = storageStrings.duplicates;
       if (result.errors.length > 0) {
-        toast.error(
-          `Zusammenführung mit ${result.errors.length} Fehler(n) abgeschlossen (${result.likes_removed} Duplikate entfernt).`,
-        );
+        toast.error(text.doneWithErrors(result.errors.length, result.likes_removed));
       } else if (result.likes_removed > 0) {
-        toast.success(
-          `${result.likes_removed} doppelte Likes in ${result.duplicate_groups_merged} Song-Gruppe(n) zusammengeführt.`,
-        );
+        toast.success(text.done(result.likes_removed, result.duplicate_groups_merged));
       } else {
-        toast.success("Keine doppelten Likes gefunden.");
+        toast.success(text.nothing);
       }
     },
-    onError: (err) => toast.error(`Zusammenführen fehlgeschlagen: ${userMessage(err)}`),
+    onError: (err) => toast.error(storageStrings.duplicates.failed(userMessage(err))),
   });
 
   return (
     <SettingsCard
-      title="Song-Duplikate zusammenführen"
-      description="Doppelte Likes per ISRC – bevorzugt Album vor EP vor Single. Ergänzt fehlende ISRCs."
+      title={s.title}
+      description={s.description}
       icon={<HeartIcon width={18} height={18} />}
       action={
         <button type="button" onClick={() => run.mutate()} disabled={run.isPending} className="action-secondary">
-          {run.isPending ? "Wird geprüft…" : "Jetzt zusammenführen"}
+          {run.isPending ? s.busy : s.action}
         </button>
       }
     >
       {lastResult && (
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Metric value={formatCount(lastResult.likes_scanned)} label="Likes geprüft" />
-          <Metric value={formatCount(lastResult.likes_removed)} label="Duplikate entfernt" />
-          <Metric value={formatCount(lastResult.isrc_backfilled)} label="Like-ISRCs ergänzt" />
-          <Metric value={formatCount(lastResult.playlist_tracks_backfilled)} label="Playlist-ISRCs" />
+          <Metric value={formatCount(lastResult.likes_scanned)} label={s.scanned} />
+          <Metric value={formatCount(lastResult.likes_removed)} label={s.removed} />
+          <Metric value={formatCount(lastResult.isrc_backfilled)} label={s.likesBackfilled} />
+          <Metric value={formatCount(lastResult.playlist_tracks_backfilled)} label={s.playlistsBackfilled} />
         </dl>
       )}
       {lastResult && lastResult.errors.length > 0 && (
         <p role="alert" className="mt-3 text-xs text-danger">
-          {lastResult.errors.length} Fehler bei Deezer-Abfragen (erster Fehler: {lastResult.errors[0]})
+          {s.errors(lastResult.errors.length, serverText(lastResult.errors[0]))}
         </p>
       )}
     </SettingsCard>

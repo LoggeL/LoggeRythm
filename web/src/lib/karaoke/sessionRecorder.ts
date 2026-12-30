@@ -8,6 +8,7 @@
  */
 
 import type { KaraokePitchData } from "@/types";
+import { recordingStrings } from "./recordingStrings";
 import type { KaraokeScoreSnapshot } from "./scoring";
 
 export interface SessionTelemetryFrame {
@@ -1001,56 +1002,28 @@ export function analyzeSessionRecording(
   // ---- AEC / OS Voice Isolation Gate-Cliff Detection ---------------------
   const gateCliffs = detectAudioGateCliffs(samples, safeRate);
 
-  // ---- German human-readable summary & actionable recommendations --------
-  let micSummary: string;
+  // ---- Human-readable summary & actionable recommendations ---------------
+  const micSummary = recordingStrings.summary[micHealth];
   const recommendations: string[] = [];
 
   if (gateCliffs.warning) {
-    recommendations.push(
-      `${gateCliffs.cliffCount} plötzliche Stummschaltungen (Audio-Gate / AEC) erkannt: Aktiviere den Kopfhörer-Modus und stelle unter macOS in der Menüleiste das Mikrofon auf „Standard“ statt „Stimmisolation“.`,
-    );
+    recommendations.push(recordingStrings.gateCliffs(gateCliffs.cliffCount));
   }
 
-  switch (micHealth) {
-    case "uebersteuert":
-      micSummary = "Mikrofon übersteuert (Clipping erkannt).";
-      recommendations.push(
-        "Senke den Mikrofon-Eingangspegel im System oder singe etwas weiter vom Mikrofon entfernt.",
-      );
-      break;
-    case "leise":
-      micSummary = "Eingangssignal ist sehr leise.";
-      recommendations.push(
-        "Erhöhe den Mikrofon-Pegel im Betriebssystem oder gehe näher ans Mikrofon.",
-      );
-      break;
-    case "verrauscht":
-      micSummary = "Starke Hintergrundgeräusche oder Lautsprecher-Übersprechen erkannt.";
-      recommendations.push(
-        "Nutze Kopfhörer und aktiviere den Kopfhörer-Modus in der Kalibrierung für deutlich sauberere Tonhöhen.",
-      );
-      break;
-    default:
-      micSummary = "Sauberer Mikrofon-Pegel mit gutem Rauschabstand.";
-      break;
-  }
+  if (micHealth !== "gut") recommendations.push(recordingStrings.advice[micHealth]);
 
   if (largeJumpCount >= 8) {
-    recommendations.push(
-      `Es gab ${largeJumpCount} größere Tonhöhensprünge (>7 Halbtöne) – mit Kopfhörern & aktiviertem Kopfhörer-Modus stabilisiert sich die Erkennung spürbar.`,
-    );
+    recommendations.push(recordingStrings.pitchJumps(largeJumpCount));
   }
   if (offsetConfidence >= 0.35 && Math.abs(estimatedOffsetMs - currentLatencyMs) >= 25) {
-    const sign = estimatedOffsetMs > 0 ? "+" : "";
-    recommendations.push(
-      `Geschätzter Latenz-Offset liegt bei ${sign}${estimatedOffsetMs} ms (aktuell ${currentLatencyMs > 0 ? "+" : ""}${currentLatencyMs} ms) – direkt per Klick übernehmbar.`,
-    );
+    const signed = (ms: number) => `${ms > 0 ? "+" : ""}${ms}`;
+    recommendations.push(recordingStrings.latency(signed(estimatedOffsetMs), signed(currentLatencyMs)));
   }
   if (Math.abs(meanSignedErrorSt) >= 0.7 && signedDeltas.length >= 20) {
     recommendations.push(
       meanSignedErrorSt > 0
-        ? `Deine Stimme lag im Schnitt ${meanSignedErrorSt.toFixed(1)} Halbtöne über der Referenz.`
-        : `Deine Stimme lag im Schnitt ${Math.abs(meanSignedErrorSt).toFixed(1)} Halbtöne unter der Referenz.`,
+        ? recordingStrings.tooHigh(meanSignedErrorSt.toFixed(1))
+        : recordingStrings.tooLow(Math.abs(meanSignedErrorSt).toFixed(1)),
     );
   }
 

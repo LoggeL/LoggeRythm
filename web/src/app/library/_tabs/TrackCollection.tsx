@@ -3,22 +3,20 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import TrackRow from "@/components/TrackRow";
 import { PlayIcon, ShuffleIcon } from "@/components/icons";
+import { useLocale, useStrings } from "@/hooks/useStrings";
+import { localeTag } from "@/lib/i18n";
 import { usePlayerStore } from "@/store/player";
 import type { Track } from "@/types";
+import { libraryStrings } from "../libraryStrings";
 import ListFilter, { NoFilterMatch } from "./ListFilter";
 import { FILTER_THRESHOLD, matchesTrackFilter } from "./filter";
 
-type SortKey = "added" | "title" | "artist";
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "added", label: "Zuletzt hinzugefügt" },
-  { key: "title", label: "Titel A bis Z" },
-  { key: "artist", label: "Künstler A bis Z" },
-];
+const SORTS = ["added", "title", "artist"] as const;
+type SortKey = (typeof SORTS)[number];
 
-const collator = new Intl.Collator("de");
-
-function sortTracks(tracks: Track[], sort: SortKey): Track[] {
+function sortTracks(tracks: Track[], sort: SortKey, language: string): Track[] {
   if (sort === "added") return tracks;
+  const collator = new Intl.Collator(language);
   return [...tracks].sort((a, b) => collator.compare(a[sort], b[sort]));
 }
 
@@ -45,10 +43,12 @@ const CollectionRow = memo(function CollectionRow({ track, index, onPlayAt }: { 
  * `context` names the queue, e.g. "Lieblingssongs".
  */
 export default function TrackCollection({ tracks, context, filterLabel, sortable = false }: { tracks: Track[]; context: string; filterLabel: string; sortable?: boolean }) {
+  const s = useStrings(libraryStrings).list;
+  const language = localeTag(useLocale());
   const playQueue = usePlayerStore((state) => state.playQueue);
   const [term, setTerm] = useState("");
   const [sort, setSort] = useState<SortKey>("added");
-  const sorted = useMemo(() => sortTracks(tracks, sort), [tracks, sort]);
+  const sorted = useMemo(() => sortTracks(tracks, sort, language), [tracks, sort, language]);
   const listed = useMemo(() => sorted.filter((track) => matchesTrackFilter(term, track)), [sorted, term]);
   const rows = useMemo(() => withRowKeys(listed), [listed]);
   // Rows start the list as it is on screen, without receiving it as a prop.
@@ -62,10 +62,10 @@ export default function TrackCollection({ tracks, context, filterLabel, sortable
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <button type="button" className="play-fab h-12 w-12" aria-label={`${context} abspielen`} disabled={listed.length === 0} onClick={() => playQueue(listed, 0, context)}>
+        <button type="button" className="play-fab h-12 w-12" aria-label={s.play(context)} disabled={listed.length === 0} onClick={() => playQueue(listed, 0, context)}>
           <PlayIcon width={20} height={20} />
         </button>
-        <button type="button" className="action-icon" aria-label={`${context} zufällig abspielen`} title="Zufällig abspielen" disabled={listed.length === 0} onClick={() => playQueue(listed, "shuffle", context)}>
+        <button type="button" className="action-icon" aria-label={s.shuffleName(context)} title={s.shuffle} disabled={listed.length === 0} onClick={() => playQueue(listed, "shuffle", context)}>
           <ShuffleIcon width={20} height={20} />
         </button>
         {long && (
@@ -73,21 +73,21 @@ export default function TrackCollection({ tracks, context, filterLabel, sortable
           <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 max-sm:contents">
             <ListFilter
               label={filterLabel}
-              placeholder="Titel oder Interpret"
+              placeholder={s.filterPlaceholder}
               value={term}
               onChange={setTerm}
               className="flex-1 max-sm:order-1 max-sm:basis-full sm:max-w-72"
             />
             {sortable && (
               <select
-                aria-label="Titel sortieren"
+                aria-label={s.sortBy}
                 value={sort}
                 onChange={(event) => setSort(event.target.value as SortKey)}
                 className="field-input ml-auto w-auto shrink-0 rounded-full sm:ml-0 py-2 pl-4 pr-3 text-xs font-semibold sm:min-h-10"
               >
                 {SORTS.map((item) => (
-                  <option key={item.key} value={item.key}>
-                    {item.label}
+                  <option key={item} value={item}>
+                    {s.sort[item]}
                   </option>
                 ))}
               </select>

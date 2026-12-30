@@ -10,6 +10,7 @@ import {
 } from "@/lib/karaoke/library";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
+import { useStrings } from "@/hooks/useStrings";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import QueryError from "@/components/ui/QueryError";
@@ -19,9 +20,11 @@ import KaraokeQueueImport from "@/components/karaoke/KaraokeQueueImport";
 import KaraokeFullscreenStage from "@/components/karaoke/KaraokeFullscreenStage";
 import { MicrophoneIcon, PlusIcon, QueueIcon, RefreshIcon } from "@/components/icons";
 import Songbook from "./Songbook";
+import { songbookStrings } from "./songbookStrings";
 import styles from "./studio.module.css";
 
 export default function KaraokeHubPage() {
+  const s = useStrings(songbookStrings);
   const [composerOpen, setComposerOpen] = useState(false);
   const switchAnchor = useRef<HTMLDivElement>(null);
   const queueItems = useKaraokeQueueStore((s) => s.items);
@@ -71,24 +74,24 @@ export default function KaraokeHubPage() {
       <div className={styles.studio}>
         <header className={styles.heading}>
           <div className="min-w-0">
-            <h1>Karaoke-Studio</h1>
+            <h1>{s.title}</h1>
             <div className={styles.stats}>
               {library.isSuccess && entries && (
                 <>
-                  <span>{entries.length} {entries.length === 1 ? "Song bereit" : "Songs bereit"}</span>
+                  <span>{s.songsReady(entries.length)}</span>
                   {entries.length > 0 && entries.every((entry) => entry.storage_bytes != null) && (
                     <span>{formatKaraokeStorageBytes(entries.reduce((sum, entry) => sum + entry.storage_bytes!, 0))}</span>
                   )}
                 </>
               )}
-              {activeJobs > 0 && <span className="text-accent">{activeJobs} in Vorbereitung</span>}
+              {activeJobs > 0 && <span className="text-accent">{s.inPreparation(activeJobs)}</span>}
             </div>
           </div>
           {library.isSuccess && next && (
             <button type="button" className={styles.next} onClick={() => selectSong(next)}>
               <Cover src={next.cover} className="h-12 w-12 rounded-md" />
               <span className="min-w-0 flex-1">
-                <span className={styles.nextLabel}>Als Nächstes singen</span>
+                <span className={styles.nextLabel}>{s.singNext}</span>
                 <span className="block truncate text-base font-semibold">{next.title}</span>
                 <span className="block truncate text-xs text-muted">{trackArtistLabel(next)}</span>
               </span>
@@ -99,8 +102,8 @@ export default function KaraokeHubPage() {
             type="button"
             onClick={() => void library.refetch()}
             disabled={library.isFetching}
-            aria-label="Bereite Karaoke-Songs aktualisieren"
-            title="Aktualisieren"
+            aria-label={s.reloadLabel}
+            title={s.reload}
             className={`action-icon ${styles.reload}`}
           >
             <RefreshIcon width={17} height={17} className={library.isFetching ? "animate-spin" : undefined} aria-hidden />
@@ -109,46 +112,45 @@ export default function KaraokeHubPage() {
 
         <KaraokeQueueImport />
         <div ref={switchAnchor} className={styles.anchor} />
-        <div role="group" aria-label="Karaoke-Ansicht" className={styles.switch}>
+        <div role="group" aria-label={s.view} className={styles.switch}>
           <button type="button" aria-controls="karaoke-library" aria-pressed={!composerOpen} onClick={() => showComposer(false)}>
             <MicrophoneIcon width={16} height={16} aria-hidden />
-            Singen
+            {s.sing}
           </button>
           <button type="button" aria-controls="karaoke-composer" aria-pressed={composerOpen} onClick={() => showComposer(true)}>
             <QueueIcon width={16} height={16} aria-hidden />
-            Warteschlange{queueItems.length > 0 && ` · ${queueItems.length}`}
+            {s.queue}{queueItems.length > 0 && ` · ${queueItems.length}`}
           </button>
         </div>
 
         <div className={styles.columns} data-composer={composerOpen}>
-          <section id="karaoke-library" aria-label="Bereite Karaoke-Songs" className={styles.library}>
+          <section id="karaoke-library" aria-label={s.readySongs} className={styles.library}>
             {streamError && (
               <div role="alert" className={`error-panel ${styles.streamError}`}>
                 <p className="break-words">{streamError}</p>
-                <button type="button" className="mt-2 underline" onClick={() => showComposer(true)}>Warteschlange öffnen</button>
+                <button type="button" className="mt-2 underline" onClick={() => showComposer(true)}>{s.openQueue}</button>
               </div>
             )}
             {library.isPending ? (
               <RowListSkeleton count={6} />
             ) : library.isError ? (
-              <QueryError label="Deine Karaoke-Songs" query={library} />
+              <QueryError label={s.librarySource} query={library} />
             ) : entries && entries.length > 0 ? (
               <Songbook entries={entries} queuePositions={queuePositions} onSing={selectSong} />
             ) : (
               <EmptyState
                 icon={<MicrophoneIcon width={24} height={24} />}
-                title={activeJobs > 0 ? "Deine Songs werden vorbereitet" : "Noch keine Songs bereit"}
+                title={activeJobs > 0 ? s.emptyPreparing : s.empty}
               >
-                Wähle in der Warteschlange einen Song aus der Suche, deinen Lieblingssongs oder einer Playlist.
-                Sobald er bereit ist, kannst du hier singen.
+                {s.emptyHint}
               </EmptyState>
             )}
             <button type="button" className={`action-secondary ${styles.prepare}`} onClick={() => showComposer(true)}>
-              <PlusIcon width={17} height={17} aria-hidden /> Songs vorbereiten
+              <PlusIcon width={17} height={17} aria-hidden /> {s.prepareSongs}
             </button>
           </section>
 
-          <section id="karaoke-composer" aria-label="Warteschlange und Vorbereitung" className={styles.composer}>
+          <section id="karaoke-composer" aria-label={s.composer} className={styles.composer}>
             <KaraokeQueueManager
               embedded
               activeStageTrackId={stageTrack ? String(stageTrack.id) : null}

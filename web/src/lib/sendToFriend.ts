@@ -4,6 +4,8 @@
  * contract drift surfaces loudly instead of rendering placeholder rows.
  */
 
+import { sendToFriendStrings } from "./sendToFriendStrings";
+
 export interface SocialUser {
   id: number;
   display_name: string | null;
@@ -30,13 +32,13 @@ type JsonObject = Record<string, unknown>;
 
 function object(value: unknown, path: string): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${path} muss ein Objekt sein`);
+    throw new Error(sendToFriendStrings.mustBeObject(path));
   }
   return value as JsonObject;
 }
 
 function string(value: unknown, path: string): string {
-  if (typeof value !== "string") throw new Error(`${path} muss ein Text sein`);
+  if (typeof value !== "string") throw new Error(sendToFriendStrings.mustBeText(path));
   return value;
 }
 
@@ -45,19 +47,19 @@ function optionalString(value: unknown, path: string): string | null {
 }
 
 function boolean(value: unknown, path: string): boolean {
-  if (typeof value !== "boolean") throw new Error(`${path} muss ein Wahrheitswert sein`);
+  if (typeof value !== "boolean") throw new Error(sendToFriendStrings.mustBeBoolean(path));
   return value;
 }
 
 function positiveId(value: unknown, path: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`${path} muss eine positive Konto-ID sein`);
+    throw new Error(sendToFriendStrings.mustBeAccountId(path));
   }
   return value;
 }
 
 function array<T>(value: unknown, path: string, decode: (item: unknown, path: string) => T): T[] {
-  if (!Array.isArray(value)) throw new Error(`${path} muss eine Liste sein`);
+  if (!Array.isArray(value)) throw new Error(sendToFriendStrings.mustBeList(path));
   return value.map((item, index) => decode(item, `${path}[${index}]`));
 }
 

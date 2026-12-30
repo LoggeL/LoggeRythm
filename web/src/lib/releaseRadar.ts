@@ -1,9 +1,10 @@
 import type { RadarTrack } from "@/types";
+import { releaseRadarStrings as s } from "./releaseRadarStrings";
 
 type TrackIdentity = { id: string | number };
 
-function invalid(path: string, expected: string): never {
-  throw new Error(`Ungültige Release-Radar-Antwort: ${path} muss ${expected} sein.`);
+function invalid(path: string, expected: keyof typeof s.expected): never {
+  throw new Error(s.invalid(path, s.expected[expected]));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -16,37 +17,35 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * of being shown as a radar that cannot explain itself.
  */
 export function decodeReleaseRadar(value: unknown): RadarTrack[] {
-  if (!Array.isArray(value)) invalid("radar", "eine Liste");
+  if (!Array.isArray(value)) invalid("radar", "list");
   value.forEach((track: unknown, index) => {
     const path = `radar[${index}]`;
-    if (!isRecord(track)) invalid(path, "ein Objekt");
+    if (!isRecord(track)) invalid(path, "object");
     if (typeof track.id !== "string" || !track.id.trim()) {
-      invalid(`${path}.id`, "eine nichtleere Track-ID");
+      invalid(`${path}.id`, "trackId");
     }
     if (!("radar_reason" in track)) {
-      throw new Error(
-        `Ungültige Release-Radar-Antwort: ${path}.radar_reason fehlt – der Server nennt nicht, warum dieser Song im Release Radar ist.`,
-      );
+      throw new Error(s.reasonMissing(path));
     }
     const reason = track.radar_reason;
     const reasonPath = `${path}.radar_reason`;
-    if (!isRecord(reason)) invalid(reasonPath, "ein Objekt");
+    if (!isRecord(reason)) invalid(reasonPath, "object");
     if (reason.kind !== "followed" && reason.kind !== "played") {
-      invalid(`${reasonPath}.kind`, '"followed" oder "played"');
+      invalid(`${reasonPath}.kind`, "kind");
     }
     if (typeof reason.artist_id !== "string" || !/^[0-9]+$/.test(reason.artist_id)) {
-      invalid(`${reasonPath}.artist_id`, "eine numerische Künstler-ID als Text");
+      invalid(`${reasonPath}.artist_id`, "artistId");
     }
     // Legitimately "" when the account's follow/play rows never stored a name.
     if (typeof reason.artist_name !== "string") {
-      invalid(`${reasonPath}.artist_name`, "Text");
+      invalid(`${reasonPath}.artist_name`, "text");
     }
     if (
       typeof reason.play_count !== "number" ||
       !Number.isSafeInteger(reason.play_count) ||
       reason.play_count < 0
     ) {
-      invalid(`${reasonPath}.play_count`, "eine nichtnegative ganze Zahl");
+      invalid(`${reasonPath}.play_count`, "count");
     }
   });
   return value as RadarTrack[];
@@ -57,7 +56,7 @@ export function radarTrackIds(tracks: readonly TrackIdentity[]): string[] {
   for (const track of tracks) {
     const id = String(track.id);
     if (!id) {
-      throw new Error("Release Radar enthielt einen Song ohne Track-ID.");
+      throw new Error(s.trackIdMissing);
     }
     ids.add(id);
   }

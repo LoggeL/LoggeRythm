@@ -2,6 +2,8 @@
 
 import { useRef } from "react";
 import { DevicesIcon, LaptopIcon, PhoneIcon, SpeakerIcon, TabletIcon, TvIcon, UsersIcon } from "@/components/icons";
+import { useStrings } from "@/hooks/useStrings";
+import { deviceStrings } from "@/components/player/deviceStrings";
 import { activeRemoteDevice, shouldShowPlayerBarDeviceSelector, useConnectStore } from "@/store/connect";
 import { usePartyStore } from "@/store/party";
 import type { DeviceType } from "@/types";
@@ -49,6 +51,7 @@ export function DeviceSelectorTrigger({
   compact?: boolean;
   className?: string;
 }) {
+  const strings = useStrings(deviceStrings);
   const enabled = useConnectStore((s) => s.enabled);
   const status = useConnectStore((s) => s.status);
   const activeDeviceId = useConnectStore((s) => s.activeDeviceId);
@@ -68,12 +71,12 @@ export function DeviceSelectorTrigger({
   if (!visible) return null;
 
   const label = remote
-    ? `Geräte & Connect – Wiedergabe auf ${remote.name}`
+    ? strings.titlePlayingOn(remote.name)
     : partyActive
-      ? "Geräte & aktive Jam"
+      ? strings.titleJam
       : status === "connected"
-        ? `Geräte & Connect (${devices.length} verbunden)`
-        : "Geräte & Connect";
+        ? strings.titleConnected(devices.length)
+        : strings.title;
 
   const handleToggle = () => {
     setSelectorOpen(!selectorOpen, buttonRef.current);

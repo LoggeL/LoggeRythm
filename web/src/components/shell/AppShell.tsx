@@ -31,11 +31,14 @@ import { KaraokeQueueWatcher } from "@/hooks/useKaraokeQueueSync";
 import { useAmbientColor } from "@/hooks/useAmbientColor";
 import { SearchProvider } from "@/hooks/useSearchNavigation";
 import { PageTransition, usePageMotion, useTraversalMorph } from "@/components/motion/Morph";
+import { useLocale, useStrings } from "@/hooks/useStrings";
 import { userMessage } from "@/lib/userMessage";
+import { appShellStrings } from "./appShellStrings";
 
 function SplashScreen() {
+  const s = useStrings(appShellStrings);
   return (
-    <div role="status" aria-label="LoggeRythm wird geladen" className="grid h-full place-items-center bg-background">
+    <div role="status" aria-label={s.loading} className="grid h-full place-items-center bg-background">
       <Logo size={48} className="animate-pulse motion-reduce:animate-none" />
     </div>
   );
@@ -71,24 +74,25 @@ function SessionError({
   onRetry: () => void;
   onOpenOffline: () => void;
 }) {
+  const s = useStrings(appShellStrings);
   return (
     <div className="h-full overflow-y-auto bg-background">
       <AuthShell compact>
         <section role="alert" aria-labelledby="session-error-title">
           <h1 id="session-error-title" className="text-[clamp(2rem,5vw,2.75rem)] font-extrabold leading-none tracking-[-0.04em] [text-wrap:balance]">
-            Sitzung konnte nicht geladen werden
+            {s.sessionFailed}
           </h1>
           <p className="mt-3 text-[15px] leading-relaxed text-muted">
             {canOpenOffline
-              ? "Der Server ist gerade nicht erreichbar. Du kannst deine lokal gespeicherten Downloads trotzdem im schreibgeschützten Offline-Modus abspielen."
-              : "Die Anmeldung ließ sich nicht prüfen. Die App bleibt gesperrt, bis das klappt."}
+              ? s.sessionFailedOffline
+              : s.sessionFailedLocked}
           </p>
           <div className="error-panel mt-8">
-            <p className="label-mono mb-1.5 text-danger">Fehlermeldung</p>
+            <p className="label-mono mb-1.5 text-danger">{s.errorMessage}</p>
             <p className="text-[15px] font-semibold [overflow-wrap:anywhere]">{message}</p>
             {offlineError && (
               <p className="mt-2 text-xs text-danger/90 [overflow-wrap:anywhere]">
-                Offline-Index konnte nicht gelesen werden: {offlineError}
+                {s.offlineIndexFailed(offlineError)}
               </p>
             )}
           </div>
@@ -96,7 +100,7 @@ function SessionError({
             {canOpenOffline && (
               <button type="button" onClick={onOpenOffline} className="action-primary min-h-12 flex-1 text-[15px]">
                 <DownloadedIcon width={18} height={18} aria-hidden="true" />
-                Offline-Downloads öffnen
+                {s.openDownloads}
               </button>
             )}
             <button
@@ -107,7 +111,7 @@ function SessionError({
               className={`${canOpenOffline ? "action-secondary" : "action-primary"} min-h-12 flex-1 text-[15px]`}
             >
               {retrying && <SpinnerIcon width={18} height={18} aria-hidden className="animate-spin motion-reduce:animate-none" />}
-              {retrying ? "Lädt…" : "Erneut versuchen"}
+              {retrying ? s.retrying : s.retry}
             </button>
           </div>
         </section>
@@ -122,6 +126,7 @@ function SessionError({
  * local cached downloads through the player and service worker.
  */
 function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => void; reconnecting: boolean }) {
+  const s = useStrings(appShellStrings);
   useAmbientColor();
   const hasTrack = usePlayerStore((state) => !!currentTrack(state));
   return (
@@ -131,7 +136,7 @@ function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => vo
           <Logo size={26} decorative />
           <Wordmark className="max-sm:hidden" />
           <span role="status" className="label-mono whitespace-nowrap rounded-full border border-hairline bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-success">
-            Offline<span className="max-sm:sr-only">-Modus</span>
+            {s.offline}<span className="max-sm:sr-only">{s.offlineSuffix}</span>
           </span>
         </div>
         <button
@@ -141,7 +146,7 @@ function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => vo
           className="action-secondary min-h-11 gap-2 px-3 text-xs sm:min-h-9"
         >
           <RefreshIcon width={14} height={14} className={reconnecting ? "animate-spin" : undefined} />
-          {reconnecting ? "Verbindet…" : "Erneut verbinden"}
+          {reconnecting ? s.reconnecting : s.reconnect}
         </button>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -167,6 +172,8 @@ function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => vo
 /** The signed-in application frame: panels, player and global overlays. */
 function Workspace({ children }: { children: React.ReactNode }) {
   const mainRef = useRef<HTMLElement>(null);
+  const s = useStrings(appShellStrings);
+  const locale = useLocale();
   const pathname = usePathname();
   useAmbientColor();
   const pageMotion = usePageMotion();
@@ -180,7 +187,7 @@ function Workspace({ children }: { children: React.ReactNode }) {
       <SearchProvider>
         <div className="flex h-full flex-col bg-backdrop">
           <a href="#main-content" className="action-primary fixed left-4 top-4 z-[150] -translate-y-24 focus:translate-y-0">
-            Zum Inhalt
+            {s.skipToContent}
           </a>
           <PwaBanner />
           <div className="flex min-h-0 flex-1">
@@ -189,7 +196,8 @@ function Workspace({ children }: { children: React.ReactNode }) {
               <PageTransition>
                 <main ref={mainRef} id="main-content" data-traverse-page={pathname} tabIndex={-1} className="scroll-area ambient-wash min-h-0 flex-1 bg-background overflow-y-auto outline-none">
                   <TopBar />
-                  <div key={pathname} className={`${pageMotion} mx-auto max-w-[96rem] px-4 pb-16 pt-3 sm:px-6 lg:px-10 lg:pt-6`}>
+                  {/* A language change remounts the page only; player and sockets keep running. */}
+                  <div key={`${locale} ${pathname}`} className={`${pageMotion} mx-auto max-w-[96rem] px-4 pb-16 pt-3 sm:px-6 lg:px-10 lg:pt-6`}>
                     {children}
                   </div>
                 </main>
@@ -228,6 +236,7 @@ export function isPartyInvitePath(pathname: string): boolean {
  * Offline Mode when local downloads exist and the server is unreachable.
  */
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  const s = useStrings(appShellStrings);
   const pathname = usePathname();
   const { data: me, isPending, isPaused, isError, error, refetch, isFetching } = useMe();
   const [offlineMode, setOfflineMode] = useState(false);
@@ -269,7 +278,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     return (
       <SessionError
-        message={isError ? userMessage(error) : "Die Anmeldung wartet auf eine Internetverbindung."}
+        message={isError ? userMessage(error) : s.sessionWaiting}
         offlineError={offline.offlineError}
         retrying={isFetching}
         canOpenOffline={offline.available}

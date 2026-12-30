@@ -2,6 +2,8 @@
 
 import { useDeferredValue, type ReactNode } from "react";
 import QueryError, { type RetryableQuery } from "@/components/ui/QueryError";
+import { browseStrings } from "@/components/browse/browseStrings";
+import { useStrings } from "@/hooks/useStrings";
 
 export interface StatefulQuery<T> extends RetryableQuery {
   data: T | undefined;
@@ -37,14 +39,15 @@ export default function QueryState<T>({
   isEmpty?: (data: T) => boolean;
   children: (data: T) => ReactNode;
 }) {
+  const s = useStrings(browseStrings);
   const deferredLoading = useDeferredValue(query.isLoading);
   const loading = query.isLoading || deferredLoading;
   return (
     <>
       <QueryError label={label} query={query} className="mb-4" />
-      {query.isError && query.data !== undefined && <p className="mb-4 text-xs text-subtle">Der zuletzt geladene Stand bleibt sichtbar.</p>}
+      {query.isError && query.data !== undefined && <p className="mb-4 text-xs text-subtle">{s.lastLoadedStays}</p>}
       {loading ? (
-        <div role="status" aria-label={`${label} werden geladen`}>
+        <div role="status" aria-label={s.loading(label)}>
           {skeleton}
         </div>
       ) : query.data === undefined ? null : isEmpty(query.data) ? (

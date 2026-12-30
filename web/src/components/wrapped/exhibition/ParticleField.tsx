@@ -8,8 +8,7 @@
 import { useEffect, useRef } from "react";
 import { flightControl, type ParticleTargets } from "@/lib/exhibition/particles";
 import { MOTION } from "@/lib/exhibition/timeline";
-
-export const PARTICLE_UNAVAILABLE = "Partikelfeld nicht verfügbar: WebGL2 fehlt.";
+import { wrappedStrings } from "./wrappedStrings";
 
 const FLOATS = 18; // from2 ctrl2 to2 c0(4) c1(4) size2 drift index
 const FLIGHT_MS = MOTION.chapterTransitionMs - MOTION.particleDelaySpreadMs;
@@ -91,11 +90,11 @@ function driftAt(t: number, i: number): [number, number] {
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
-  if (!shader) throw new Error("Hörjahr: WebGL-Shader konnte nicht angelegt werden.");
+  if (!shader) throw new Error("Exhibition: could not create a WebGL shader.");
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(`Hörjahr: Partikel-Shader kompiliert nicht: ${gl.getShaderInfoLog(shader) ?? "ohne Log"}`);
+    throw new Error(`Exhibition: the particle shader does not compile: ${gl.getShaderInfoLog(shader) ?? "no log"}`);
   }
   return shader;
 }
@@ -110,18 +109,18 @@ interface GlState {
 
 function setupGl(canvas: HTMLCanvasElement): GlState {
   const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false });
-  if (!gl) throw new Error(PARTICLE_UNAVAILABLE);
+  if (!gl) throw new Error(wrappedStrings.particlesNoWebgl);
   const program = gl.createProgram();
-  if (!program) throw new Error("Hörjahr: WebGL-Programm konnte nicht angelegt werden.");
+  if (!program) throw new Error("Exhibition: could not create a WebGL program.");
   gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERT));
   gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAG));
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`Hörjahr: Partikel-Programm linkt nicht: ${gl.getProgramInfoLog(program) ?? "ohne Log"}`);
+    throw new Error(`Exhibition: the particle program does not link: ${gl.getProgramInfoLog(program) ?? "no log"}`);
   }
   const buffer = gl.createBuffer();
   const vao = gl.createVertexArray();
-  if (!buffer || !vao) throw new Error("Hörjahr: WebGL-Puffer konnte nicht angelegt werden.");
+  if (!buffer || !vao) throw new Error("Exhibition: could not create a WebGL buffer.");
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   const attrs: [string, number, number][] = [
@@ -130,7 +129,7 @@ function setupGl(canvas: HTMLCanvasElement): GlState {
   ];
   for (const [name, size, offset] of attrs) {
     const loc = gl.getAttribLocation(program, name);
-    if (loc < 0) throw new Error(`Hörjahr: Shader-Attribut ${name} fehlt.`);
+    if (loc < 0) throw new Error(`Exhibition: shader attribute ${name} is missing.`);
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, size, gl.FLOAT, false, FLOATS * 4, offset * 4);
   }
@@ -138,7 +137,7 @@ function setupGl(canvas: HTMLCanvasElement): GlState {
   const uniforms: Record<string, WebGLUniformLocation> = {};
   for (const name of ["u_t", "u_n", "u_flight", "u_spread", "u_time", "u_visible", "u_frame", "u_px"]) {
     const loc = gl.getUniformLocation(program, name);
-    if (!loc) throw new Error(`Hörjahr: Shader-Uniform ${name} fehlt.`);
+    if (!loc) throw new Error(`Exhibition: shader uniform ${name} is missing.`);
     uniforms[name] = loc;
   }
   gl.enable(gl.BLEND);
@@ -187,14 +186,14 @@ export default function ParticleField(props: ParticleFieldProps) {
   // Context, program and render loop.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) throw new Error("Hörjahr: Partikel-Canvas fehlt.");
+    if (!canvas) throw new Error("Exhibition: the particle canvas is missing.");
     let state: GlState;
     try {
       state = setupGl(canvas);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`Hörjahr: ${message}`, error);
-      propsRef.current.onUnavailable(message.startsWith("Partikelfeld") ? message : `${PARTICLE_UNAVAILABLE} (${message})`);
+      propsRef.current.onUnavailable(message === wrappedStrings.particlesNoWebgl ? message : wrappedStrings.particlesFailed(message));
       return;
     }
     glRef.current = state;
@@ -203,7 +202,7 @@ export default function ParticleField(props: ParticleFieldProps) {
       event.preventDefault();
       console.error("Hörjahr: WebGL-Kontext des Partikelfelds verloren.");
       glRef.current = null;
-      propsRef.current.onUnavailable("Partikelfeld nicht verfügbar: WebGL-Kontext verloren.");
+      propsRef.current.onUnavailable(wrappedStrings.particlesLost);
     };
     canvas.addEventListener("webglcontextlost", onLost);
 

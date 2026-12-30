@@ -57,13 +57,13 @@ export const sternbild: Painter = {
       eyebrow: t("sternbild.eyebrow"),
       display: opts.zahlen ? fmtInt(s.unique_artists) : null,
       displayAnim: "odometer",
-      title: opts.zahlen ? null : "Sternbild",
+      title: opts.zahlen ? null : t("sternbild.title"),
       lead,
       notes,
       material: t("sternbild.material", { nodes: s.nodes.length, edges: s.edges.length }),
       masse: tn("sternbild.masse", s.constellations.length, { constellations: s.constellations.length }),
       windows: { eyebrow: [0.5, 0.7], display: [0.5, 0.85], title: [0.6, 0.85], lead: [0.8, 1], notes: [0.85, 1], werk: [0.85, 1] },
-      alt: altText("sternbild", [`${fmtInt(s.unique_artists)} Künstler.`, lead, ...notes]),
+      alt: altText("sternbild", [t("sternbild.altCount", { n: fmtInt(s.unique_artists) }), lead, ...notes]),
     };
   },
   paint(ctx, env, p) {
@@ -205,8 +205,8 @@ export const sternbild: Painter = {
     if (best < 0) return null;
     const n = s.nodes[best];
     const strongest = s.edges.filter((e) => e.a === best || e.b === best).sort((a, b) => b.w - a.w)[0];
-    const lines = [env.opts.abstrakt ? "Künstler" : env.data.artists[n.artist].name];
-    if (env.opts.zahlen) lines.push(`${fmtInt(n.plays)} Plays`);
+    const lines = [env.opts.abstrakt ? t("hit.artist") : env.data.artists[n.artist].name];
+    if (env.opts.zahlen) lines.push(t("hit.plays", { n: fmtInt(n.plays) }));
     lines.push(t("sternbild.tapFirst", { date: fmtDate(n.first_ever, env.data.year) }));
     if (strongest && !env.opts.abstrakt) {
       const other = strongest.a === best ? strongest.b : strongest.a;

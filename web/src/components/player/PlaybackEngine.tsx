@@ -40,17 +40,11 @@ import {
 } from "@/lib/playbackClock";
 import { useMe } from "@/hooks/useAuth";
 import { toast } from "@/store/toast";
+import { playerStrings } from "@/components/player/playerStrings";
 import { usePlayerSideEffects } from "@/components/player/usePlayerSideEffects";
 import type { TrackTransitionKind } from "@/types";
 import { nextTrackPreloadOptions, preloadReason } from "@/lib/nextTrackPreload";
 import { toastUnlessInline } from "@/lib/toastUnlessInline";
-
-const MEDIA_ERROR_LABELS: Record<number, string> = {
-  1: "Wiedergabe abgebrochen",
-  2: "Netzwerkfehler",
-  3: "Dekodierung fehlgeschlagen",
-  4: "Quelle nicht unterstützt",
-};
 
 // Keep transport diagnostics in the console. Only a short, actionable
 // explanation belongs in the player, even if an upstream sends a traceback.
@@ -307,8 +301,8 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       if (el.error && reason instanceof DOMException &&
         (reason.name === "NotSupportedError" || reason.name === "AbortError")) return;
       const message = reason instanceof DOMException && reason.name === "NotAllowedError"
-        ? "Tippe auf Abspielen, um die Wiedergabe zu starten."
-        : "Wiedergabe konnte nicht gestartet werden. Versuch es erneut.";
+        ? playerStrings.engine.tapToPlay
+        : playerStrings.engine.startFailed;
       console.error(`[player] play() rejected for track ${expectedId}`, reason);
       state.pause();
       state._setError(message);
@@ -950,9 +944,10 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
           reason,
         );
         toast.error(
-          `Übergang zu „${nextTrack.title}“ konnte nicht gestartet werden: ${
-            reason instanceof Error ? reason.message : String(reason)
-          }`,
+          playerStrings.engine.transitionNotStarted(
+            nextTrack.title,
+            reason instanceof Error ? reason.message : String(reason),
+          ),
         );
         cancelCrossfade();
         if (outgoing.ended) _onEnded();
@@ -1029,7 +1024,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         } catch (reason) {
           const detail =
             reason instanceof Error ? reason.message : String(reason);
-          const message = `Wiedergabeposition konnte nicht gesetzt werden: ${detail}`;
+          const message = playerStrings.engine.seekFailed(detail);
           console.error(`[player] seek failed for track ${expectedId}`, reason);
           usePlayerStore.getState()._setError(message);
           toastUnlessInline(message);
@@ -1209,12 +1204,12 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       ) {
         const detail =
           el.error?.message ||
-          MEDIA_ERROR_LABELS[el.error?.code ?? 0] ||
-          "Unbekannter Fehler";
+          playerStrings.engine.mediaErrors[el.error?.code ?? 0] ||
+          playerStrings.engine.unknownError;
         console.error(
           `[player] crossfade media error for track ${run.incomingId}: ${detail}`,
         );
-        toast.error("Der Übergang zum nächsten Titel ist fehlgeschlagen.");
+        toast.error(playerStrings.engine.transitionFailed);
         const outgoingEnded = run.outgoing.ended;
         cancelCrossfade();
         if (outgoingEnded) _onEnded();
@@ -1222,7 +1217,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         console.error(`[player] idle deck failed to buffer ${nextTrackId}`, el.error);
         setIdleBuffer({
           deck: idx, trackId: nextTrackId,
-          error: MEDIA_ERROR_LABELS[el.error?.code ?? 0] ?? "Der nächste Titel konnte nicht gepuffert werden",
+          error: playerStrings.engine.mediaErrors[el.error?.code ?? 0] ?? playerStrings.engine.nextNotBuffered,
         });
       }
       return;
@@ -1273,7 +1268,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
             } catch (reason) {
               const detail =
                 reason instanceof Error ? reason.message : String(reason);
-              const message = `Wiedergabeposition konnte nach dem erneuten Laden nicht wiederhergestellt werden: ${detail}`;
+              const message = playerStrings.engine.seekNotRestored(detail);
               console.error(`[player] retry seek failed for track ${id}`, reason);
               usePlayerStore.getState()._setError(message);
               toastUnlessInline(message);
@@ -1319,7 +1314,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       const skip = stillFailed();
       clearErrorSkip();
       if (skip) {
-        toast.info("Titel übersprungen.");
+        toast.info(playerStrings.engine.skipped);
         next();
       }
     }, 5000);

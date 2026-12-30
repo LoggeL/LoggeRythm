@@ -282,5 +282,6 @@ test("the old /radio address redirects to the stations and no navigation lists i
   );
   const icons = moduleUrl("const Icon = () => null; export { Icon as HomeIcon, Icon as SearchIcon, Icon as CompassIcon, Icon as LibraryIcon, Icon as MicrophoneIcon };");
   const { NAV_ITEMS } = await import(await compileSource("src/components/shell/navigation.ts", { "@/components/icons": icons }, "navigation"));
-  assert.deepEqual(NAV_ITEMS.map((item) => item.label), ["Start", "Suchen", "Entdecken", "Karaoke", "Bibliothek"]);
+  const { shellStrings } = await import("../src/components/shell/shellStrings.ts");
+  assert.deepEqual(NAV_ITEMS.map((item) => shellStrings.nav[item.name]), ["Start", "Suchen", "Entdecken", "Karaoke", "Bibliothek"]);
 });

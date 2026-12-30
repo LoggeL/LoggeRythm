@@ -1,3 +1,6 @@
+import { formatStrings } from "./formatStrings";
+import { formatNumber } from "./i18n";
+
 export function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const m = Math.floor(seconds / 60);
@@ -5,20 +8,15 @@ export function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-const _compact = new Intl.NumberFormat("de-DE", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-
-/** Compact German number, e.g. 1839543 → "1,8 Mio.". */
+/** Compact number, e.g. 1839543 → "1,8 Mio." or "1.8M". */
 export function formatCompact(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "0";
-  return _compact.format(n);
+  return formatNumber(n, { notation: "compact", maximumFractionDigits: 1 });
 }
 
 /**
- * Relative German release date, e.g. "heute", "gestern", "vor 5 Tagen",
- * "vor 3 Wochen". Expects an ISO date (YYYY-MM-DD); returns "" if unparseable.
+ * Relative release date, e.g. "heute", "gestern", "vor 5 Tagen" or "today",
+ * "yesterday", "5 days ago". Expects an ISO date (YYYY-MM-DD); returns "" if unparseable.
  */
 export function formatRelativeDate(iso: string | undefined): string {
   if (!iso) return "";
@@ -27,11 +25,11 @@ export function formatRelativeDate(iso: string | undefined): string {
   const startOfDay = (d: Date) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((startOfDay(new Date()) - startOfDay(then)) / 86_400_000);
-  if (days <= 0) return "heute";
-  if (days === 1) return "gestern";
-  if (days < 7) return `vor ${days} Tagen`;
-  if (days < 14) return "vor 1 Woche";
-  if (days < 31) return `vor ${Math.floor(days / 7)} Wochen`;
-  if (days < 61) return "vor 1 Monat";
-  return `vor ${Math.floor(days / 30)} Monaten`;
+  if (days <= 0) return formatStrings.today;
+  if (days === 1) return formatStrings.yesterday;
+  if (days < 7) return formatStrings.daysAgo(days);
+  if (days < 14) return formatStrings.weeksAgo(1);
+  if (days < 31) return formatStrings.weeksAgo(Math.floor(days / 7));
+  if (days < 61) return formatStrings.monthsAgo(1);
+  return formatStrings.monthsAgo(Math.floor(days / 30));
 }

@@ -6,10 +6,13 @@ import { useMe } from "@/hooks/useAuth";
 import { KARAOKE_QUEUE_STORAGE_KEY } from "@/store/karaokeQueue";
 import { importDeviceQueue, storedKaraokeItems } from "@/store/karaokeAccount";
 import { toast } from "@/store/toast";
+import { useStrings } from "@/hooks/useStrings";
 import { userMessage } from "@/lib/userMessage";
+import { queueManagerStrings } from "./queueManagerStrings";
 
 /** Older versions saved a device queue without identifying its owner. */
 export default function KaraokeQueueImport() {
+  const s = useStrings(queueManagerStrings).import;
   const { data: me } = useMe();
   const [stored] = useLocalJson<unknown>(KARAOKE_QUEUE_STORAGE_KEY, null);
   const [dismissed, setDismissed] = useState(false);
@@ -19,20 +22,19 @@ export default function KaraokeQueueImport() {
     try {
       const added = importDeviceQueue(userId);
       setDismissed(true);
-      toast.success(added === 0 ? "Alle Titel sind bereits in deiner Warteschlange." : "Karaoke-Warteschlange übernommen.");
+      toast.success(added === 0 ? s.nothingNew : s.claimed);
     } catch (error) {
-      toast.error(`Übernahme fehlgeschlagen: ${userMessage(error)}`);
+      toast.error(s.failed(userMessage(error)));
     }
   }
 
   return (
     <aside className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-hairline bg-panel p-4 text-sm">
       <p className="min-w-0 flex-1 basis-64 text-muted">
-        Auf diesem Gerät liegt eine ältere Karaoke-Warteschlange ohne Konto. Gehört sie dir?
-        Beim Übernehmen werden die Titel deinem Konto auf diesem Gerät zugeordnet.
+        {s.question}
       </p>
-      <button type="button" className="action-secondary" onClick={() => setDismissed(true)}>Später</button>
-      <button type="button" className="action-primary" onClick={() => claim(String(me.id))}>Übernehmen</button>
+      <button type="button" className="action-secondary" onClick={() => setDismissed(true)}>{s.later}</button>
+      <button type="button" className="action-primary" onClick={() => claim(String(me.id))}>{s.claim}</button>
     </aside>
   );
 }

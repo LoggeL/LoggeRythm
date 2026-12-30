@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { CatalogState } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
+import { catalogStrings } from "./catalogStrings";
 
 type LoadCatalog<T> = (refresh: boolean, signal?: AbortSignal) => Promise<CatalogState<T>>;
 
@@ -26,6 +28,7 @@ export async function refreshCatalog<T>(client: QueryClient, queryKey: QueryKey,
 }
 
 export function useCatalogSnapshot<T>(queryKey: QueryKey, load: LoadCatalog<T>, enabled = true) {
+  const s = useStrings(catalogStrings);
   const client = useQueryClient();
   const query = useQuery({
     queryKey,
@@ -40,7 +43,7 @@ export function useCatalogSnapshot<T>(queryKey: QueryKey, load: LoadCatalog<T>, 
   });
   const state = query.data;
   const data = state?.items ?? undefined;
-  const problem = state?.error || (state?.state === "failed" ? "Die Aktualisierung ist fehlgeschlagen." : null);
+  const problem = state?.error || (state?.state === "failed" ? s.refreshFailed : null);
   const error = query.error ?? (problem ? new Error(problem) : null);
   const running = enabled && !query.isPaused && (query.isFetching || (!error && state?.state === "loading"));
   const refetch = () => refreshCatalog(client, queryKey, load).then(

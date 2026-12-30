@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
 import { QueryClient } from "@tanstack/react-query";
+import { compileSource } from "./support/compile.mjs";
 
 const fixture = {
   hooks: [],
@@ -86,17 +85,7 @@ const cacheMarkerStub = moduleUrl(
   `export default function CacheMarker(props) { return { $$typeof: Symbol.for("react.transitional.element"), type: "cache-marker", props }; }`,
 );
 
-async function compile(path, given) {
-  const substitutions = { "@/lib/userMessage": new URL("../src/lib/userMessage.ts", import.meta.url).href, ...given };
-  const source = await readFile(new URL(path, import.meta.url), "utf8");
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
-    assert.ok(substitutions[name], `Unmocked party search import: ${name} (in ${path})`);
-    return `from ${JSON.stringify(substitutions[name])}`;
-  });
-  return moduleUrl(compiled);
-}
+const compile = (path, given) => compileSource(path.replace(/^\.\.\//, ""), given, "party search");
 
 const fieldUrl = await compile("../src/components/SearchField.tsx", {
   react: reactStub,

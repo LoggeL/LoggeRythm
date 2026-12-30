@@ -6,6 +6,9 @@ import { usePlayerStore } from "@/store/player";
 import { PlayIcon, ChevronRightIcon, MusicNoteIcon } from "@/components/icons";
 import CardPlayButton from "@/components/CardPlayButton";
 import { Morph, useMorphSource } from "@/components/motion/Morph";
+import { useStrings } from "@/hooks/useStrings";
+import { serverText } from "@/lib/serverStrings";
+import { cardStrings } from "./cardStrings";
 import styles from "./cards.module.css";
 
 const THEMES = ["gradient-violet", "gradient-blue", "gradient-teal", "gradient-orange"];
@@ -23,15 +26,18 @@ export default function ShelfCard({ shelf, index = 0, variant = "collection", hr
   highlighted?: boolean;
   statusBadge?: string;
 }) {
+  const s = useStrings(cardStrings);
   const playQueue = usePlayerStore((state) => state.playQueue);
   const cover = shelf.cover || shelf.tracks.find((track) => track.cover)?.cover;
   const empty = shelf.tracks.length === 0;
-  const subtitle = shelf.subtitle || `${shelf.tracks.length} Titel`;
+  const title = serverText(shelf.title);
+  const description = shelf.subtitle && serverText(shelf.subtitle);
+  const subtitle = description || s.tracks(shelf.tracks.length);
   // A shelf's own subtitle describes it (the page shows it as its description),
   // so only the plain track count lands on the page's metadata line.
-  const metaTravels = !shelf.subtitle;
-  const morph = useMorphSource(href, { title: shelf.title, cover, subtitle: metaTravels ? subtitle : undefined });
-  const play = () => playQueue(shelf.tracks, 0, shelf.title);
+  const metaTravels = !description;
+  const morph = useMorphSource(href, { title, cover, subtitle: metaTravels ? subtitle : undefined });
+  const play = () => playQueue(shelf.tracks, 0, title);
   const artwork = cover ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={cover} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
@@ -44,7 +50,7 @@ export default function ShelfCard({ shelf, index = 0, variant = "collection", hr
     </Morph>
   );
   const badge = statusBadge && <span className="absolute left-2 top-2 z-[1] rounded-[3px] bg-accent px-1.5 py-0.5 font-mono text-[0.625rem] font-semibold uppercase tracking-[0.08em] text-on-accent">{statusBadge}</span>;
-  const linkLabel = statusBadge ? `${shelf.title}, ${statusBadge}` : shelf.title;
+  const linkLabel = statusBadge ? `${title}, ${statusBadge}` : title;
 
   if (variant === "hero") {
     const className = `group surface-card relative flex min-h-40 w-full items-center gap-4 overflow-hidden p-5 text-left transition-colors hover:bg-panel-hover ${highlighted ? "new-content-highlight" : ""}`;
@@ -52,10 +58,10 @@ export default function ShelfCard({ shelf, index = 0, variant = "collection", hr
       <>
         <div className="min-w-0 flex-1">
           <Morph name={morph.title} part="title">
-            <h3 className="text-lg font-semibold leading-tight tracking-tight">{shelf.title}</h3>
+            <h3 className="text-lg font-semibold leading-tight tracking-tight">{title}</h3>
           </Morph>
-          {shelf.subtitle && <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">{shelf.subtitle}</p>}
-          <span className="mt-3 inline-flex items-center gap-2 text-xs text-muted">{shelf.tracks.length} Titel {href ? <ChevronRightIcon width={14} height={14} /> : <PlayIcon width={14} height={14} />}</span>
+          {description && <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">{description}</p>}
+          <span className="mt-3 inline-flex items-center gap-2 text-xs text-muted">{s.tracks(shelf.tracks.length)} {href ? <ChevronRightIcon width={14} height={14} /> : <PlayIcon width={14} height={14} />}</span>
         </div>
         <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg shadow-lg sm:h-28 sm:w-28">{art}</div>
         {statusBadge && <span className="absolute right-3 top-3 z-[1] rounded-[3px] bg-accent px-1.5 py-0.5 font-mono text-[0.625rem] font-semibold uppercase tracking-[0.08em] text-on-accent">{statusBadge}</span>}
@@ -64,7 +70,7 @@ export default function ShelfCard({ shelf, index = 0, variant = "collection", hr
     return href ? (
       <Link href={href} onClick={morph.arm} transitionTypes={morph.types} className={className} aria-label={linkLabel}>{contents}</Link>
     ) : (
-      <button type="button" onClick={play} disabled={empty} className={`${className} disabled:opacity-50`} aria-label={`${shelf.title} abspielen`}>{contents}</button>
+      <button type="button" onClick={play} disabled={empty} className={`${className} disabled:opacity-50`} aria-label={s.play(title)}>{contents}</button>
     );
   }
 
@@ -74,7 +80,7 @@ export default function ShelfCard({ shelf, index = 0, variant = "collection", hr
         {art}
         {badge}
         {href ? (
-          !empty && <CardPlayButton label={`${shelf.title} abspielen`} load={() => ({ tracks: shelf.tracks, context: shelf.title })} />
+          !empty && <CardPlayButton label={s.play(title)} load={() => ({ tracks: shelf.tracks, context: title })} />
         ) : (
           <span aria-hidden="true" className={`${styles.fab} pointer-events-none`}>
             <span className="play-fab h-11 w-11"><PlayIcon width={22} height={22} /></span>
@@ -83,10 +89,10 @@ export default function ShelfCard({ shelf, index = 0, variant = "collection", hr
       </div>
       {href ? (
         <Morph name={morph.title} part="title">
-          <Link href={href} title={shelf.title} onClick={morph.arm} transitionTypes={morph.types} aria-label={linkLabel} className={`${styles.link} ${styles.title} block`}>{shelf.title}</Link>
+          <Link href={href} title={title} onClick={morph.arm} transitionTypes={morph.types} aria-label={linkLabel} className={`${styles.link} ${styles.title} block`}>{title}</Link>
         </Morph>
       ) : (
-        <button type="button" title={shelf.title} onClick={play} disabled={empty} aria-label={`${shelf.title} abspielen`} className={`${styles.link} ${styles.title} block w-full text-left`}>{shelf.title}</button>
+        <button type="button" title={title} onClick={play} disabled={empty} aria-label={s.play(title)} className={`${styles.link} ${styles.title} block w-full text-left`}>{title}</button>
       )}
       <Morph name={metaTravels ? morph.meta : undefined} part="meta">
         <p className={styles.subtitle} title={subtitle}>{subtitle}</p>

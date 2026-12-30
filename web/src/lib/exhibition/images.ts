@@ -4,11 +4,12 @@
  * Werkschild footnotes and the Finissage note — never replaced silently.
  */
 import type { WrappedExhibition } from "./contract";
+import { exhibitionErrorStrings } from "./exhibitionErrorStrings";
 import type { ImageBank } from "./scene";
 
 export function artworkProxyUrl(url: string): string {
   if (typeof url !== "string" || url.trim().length === 0) {
-    throw new Error("Hörjahr: Bild-URL darf nicht leer sein.");
+    throw new Error("Exhibition: an image URL must not be empty.");
   }
   return `/api/me/stats/wrapped/artwork?url=${encodeURIComponent(url.trim())}`;
 }
@@ -53,18 +54,18 @@ class LoadedImageBank implements ImageBank {
   private closed = false;
 
   get(url: string): CanvasImageSource | null {
-    if (this.closed) throw new Error(`Hörjahr: Bild ${url} aus einer geschlossenen Szene angefordert.`);
+    if (this.closed) throw new Error(`Exhibition: image ${url} requested from a closed scene.`);
     const image = this.images.get(url);
     if (image) return image;
     if (this.errors.has(url)) return null;
-    throw new Error(`Hörjahr: Bild ${url} wurde nie angefordert (collectImageUrls unvollständig).`);
+    throw new Error(`Exhibition: image ${url} was never requested (collectImageUrls is incomplete).`);
   }
 
   failure(url: string): string | null {
-    if (this.closed) throw new Error(`Hörjahr: Bildstatus ${url} aus einer geschlossenen Szene angefordert.`);
+    if (this.closed) throw new Error(`Exhibition: state of image ${url} requested from a closed scene.`);
     if (this.errors.has(url)) return this.errors.get(url) ?? null;
     if (this.images.has(url)) return null;
-    throw new Error(`Hörjahr: Bild ${url} wurde nie angefordert (collectImageUrls unvollständig).`);
+    throw new Error(`Exhibition: image ${url} was never requested (collectImageUrls is incomplete).`);
   }
 
   close(): void {
@@ -90,7 +91,7 @@ async function loadOne(url: string, signal?: AbortSignal): Promise<CanvasImageSo
     throw new Error(`HTTP ${res.status}${detail ? ` – ${detail}` : ""}`);
   }
   const type = res.headers.get("content-type") ?? "";
-  if (!type.startsWith("image/")) throw new Error(`kein Bild (${type || "ohne Content-Type"})`);
+  if (!type.startsWith("image/")) throw new Error(exhibitionErrorStrings.notAnImage(type));
   const blob = await res.blob();
   return createImageBitmap(blob);
 }
@@ -110,7 +111,7 @@ export async function loadImageBank(urls: string[], signal?: AbortSignal): Promi
   });
   if (signal?.aborted) {
     new LoadedImageBank(images, errors).close();
-    throw signal.reason instanceof Error ? signal.reason : new Error("Hörjahr: Bildladen abgebrochen.");
+    throw signal.reason instanceof Error ? signal.reason : new Error("Exhibition: image loading was canceled.");
   }
   return new LoadedImageBank(images, errors);
 }

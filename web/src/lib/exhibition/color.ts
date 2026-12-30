@@ -4,7 +4,7 @@ export type Rgb = [number, number, number];
 
 export function parseHex(hex: string): Rgb {
   const match = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!match) throw new Error(`Hörjahr-Farbe: ungültiges Hex ${JSON.stringify(hex)}.`);
+  if (!match) throw new Error(`Exhibition color: invalid hex ${JSON.stringify(hex)}.`);
   const n = parseInt(match[1], 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }

@@ -4,7 +4,9 @@ import { useState } from "react";
 import Modal from "@/components/Modal";
 import Switch from "@/components/ui/Switch";
 import { useCreatePlaylist } from "@/hooks/useLibrary";
+import { useStrings } from "@/hooks/useStrings";
 import { userMessage } from "@/lib/userMessage";
+import { libraryStrings } from "./libraryStrings";
 
 export default function CreatePlaylistDialog({
   open,
@@ -13,6 +15,7 @@ export default function CreatePlaylistDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const s = useStrings(libraryStrings);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isCollaborative, setIsCollaborative] = useState(false);
@@ -21,12 +24,12 @@ export default function CreatePlaylistDialog({
   return (
     <Modal
       open={open}
-      title="Playlist erstellen"
+      title={s.createPlaylist}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="action-secondary" onClick={onClose}>
-            Abbrechen
+            {s.cancel}
           </button>
           <button
             type="submit"
@@ -34,7 +37,7 @@ export default function CreatePlaylistDialog({
             className="action-primary"
             disabled={!name.trim() || createPlaylist.isPending}
           >
-            {createPlaylist.isPending ? "Wird erstellt…" : "Playlist erstellen"}
+            {createPlaylist.isPending ? s.create.busy : s.createPlaylist}
           </button>
         </>
       }
@@ -64,7 +67,7 @@ export default function CreatePlaylistDialog({
       >
         <div className="flex flex-col gap-2">
           <label className="label-mono flex items-baseline justify-between gap-3" htmlFor="library-playlist-name">
-            <span>Name</span>
+            <span>{s.name}</span>
             <span aria-hidden="true" className="tabular-nums">
               {name.length}/200
             </span>
@@ -74,7 +77,7 @@ export default function CreatePlaylistDialog({
             className="field-input font-display text-lg font-bold tracking-tight placeholder:font-semibold"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Meine neue Playlist"
+            placeholder={s.create.namePlaceholder}
             maxLength={200}
             autoComplete="off"
             required
@@ -83,8 +86,8 @@ export default function CreatePlaylistDialog({
         </div>
         <div className="flex flex-col gap-2">
           <label className="label-mono flex items-baseline justify-between gap-3" htmlFor="library-playlist-description">
-            <span>Beschreibung</span>
-            <span>Optional</span>
+            <span>{s.create.description}</span>
+            <span>{s.create.optional}</span>
           </label>
           <textarea
             id="library-playlist-description"
@@ -96,18 +99,17 @@ export default function CreatePlaylistDialog({
         <div className="flex items-center justify-between gap-4 rounded-[var(--radius-control)] border border-hairline bg-foreground/[0.03] px-4 py-3">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-foreground">
-              Gemeinsame Playlist
+              {s.create.collaborative}
             </p>
             <p className="mt-0.5 text-xs leading-relaxed text-muted">
-              Eingeladene Hörer können Titel hinzufügen. Einladen kannst du sie danach in der Playlist.
+              {s.create.collaborativeHint}
             </p>
           </div>
-          <Switch label="Gemeinsame Playlist" checked={isCollaborative} disabled={createPlaylist.isPending} onChange={setIsCollaborative} />
+          <Switch label={s.create.collaborative} checked={isCollaborative} disabled={createPlaylist.isPending} onChange={setIsCollaborative} />
         </div>
         {createPlaylist.isError && (
           <p role="alert" className="error-panel">
-            Die Playlist konnte nicht erstellt werden:{" "}
-            {userMessage(createPlaylist.error)}
+            {s.create.failed(userMessage(createPlaylist.error))}
           </p>
         )}
       </form>

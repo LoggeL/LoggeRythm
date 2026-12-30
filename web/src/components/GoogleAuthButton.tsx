@@ -1,15 +1,11 @@
 "use client";
 
 import AuthDivider from "@/components/AuthDivider";
+import { authStrings } from "@/components/authStrings";
 import QueryError from "@/components/ui/QueryError";
 import { useAuthProviders } from "@/hooks/useAuth";
+import { useStrings } from "@/hooks/useStrings";
 import { buildGoogleAuthStartHref, type GoogleAuthOrigin } from "@/lib/googleAuth";
-
-const LABELS = {
-  login: "Mit Google anmelden",
-  register: "Mit Google registrieren",
-  continue: "Mit Google fortfahren",
-} as const;
 
 export function GoogleMark() {
   return (
@@ -42,17 +38,18 @@ export default function GoogleAuthButton({
   disabled = false,
   showDivider = true,
 }: {
-  mode: keyof typeof LABELS;
+  mode: "login" | "register" | "continue";
   origin: GoogleAuthOrigin;
   nextPath?: string | null;
   invite?: string | null;
   disabled?: boolean;
   showDivider?: boolean;
 }) {
+  const s = useStrings(authStrings);
   const providers = useAuthProviders();
 
   if (providers.isError) {
-    return <QueryError label="Weitere Anmeldeoptionen" query={providers} className="mt-4" />;
+    return <QueryError label={s.moreSignInOptions} query={providers} className="mt-4" />;
   }
   if (!providers.data?.google) return null;
 
@@ -69,7 +66,7 @@ export default function GoogleAuthButton({
         className={`action-secondary min-h-12 w-full text-[15px] ${disabled ? "pointer-events-none opacity-60" : ""}`}
       >
         <GoogleMark />
-        {LABELS[mode]}
+        {s.google[mode]}
       </a>
     </>
   );

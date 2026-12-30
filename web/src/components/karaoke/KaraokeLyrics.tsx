@@ -11,7 +11,9 @@ import {
   useState,
 } from "react";
 import type { KaraokeLyricsData, LyricsLine } from "@/types";
+import { useStrings } from "@/hooks/useStrings";
 import { wordKaraokeProgress } from "@/lib/audioIntelligence";
+import { stageStrings } from "./stageStrings";
 import styles from "./karaoke.module.css";
 
 export interface KaraokeLyricsHandle {
@@ -83,6 +85,7 @@ const KaraokeLyrics = forwardRef<
     seekEnabled?: boolean;
   }
 >(function KaraokeLyrics({ lyrics, onSeek, seekEnabled = true }, ref) {
+  const s = useStrings(stageStrings).lyrics;
   const lines = lyrics.lines;
   const [activeIndex, setActiveIndex] = useState(-1);
 
@@ -193,7 +196,7 @@ const KaraokeLyrics = forwardRef<
     return (
       <div className={styles.lyricsBox}>
         <p className="text-sm text-muted">
-          Für diesen Titel wurde kein gesungener Text erkannt (Instrumental).
+          {s.instrumental}
         </p>
       </div>
     );
@@ -205,7 +208,7 @@ const KaraokeLyrics = forwardRef<
   const nextNextLine = lines[activeIndex + 2] ?? null;
 
   return (
-    <div className={styles.lyricsBox} aria-label="Karaoke-Songtext">
+    <div className={styles.lyricsBox} aria-label={s.label}>
       <div
         ref={countInRowRef}
         data-visible="false"
@@ -229,7 +232,7 @@ const KaraokeLyrics = forwardRef<
           type="button" disabled={!seekEnabled}
           className={styles.linePast}
           onClick={() => onSeek(lineStart(prevLine))}
-          title="Zu dieser Zeile springen"
+          title={s.jump}
         >
           {prevLine.text || "♪"}
         </button>
@@ -251,7 +254,7 @@ const KaraokeLyrics = forwardRef<
                     type="button" disabled={!seekEnabled}
                     className={styles.wordBtn}
                     onClick={() => onSeek(word.t)}
-                    title={`Ab „${word.text}“ abspielen`}
+                    title={s.playFrom(word.text)}
                   >
                     <span
                       ref={(el) => bindWordSpan(spanKey, el)}
@@ -278,7 +281,7 @@ const KaraokeLyrics = forwardRef<
             </button>
           )
         ) : (
-          <span className="text-muted">♪ Bereit zum Einsatz…</span>
+          <span className="text-muted">{s.waiting}</span>
         )}
       </div>
 
@@ -287,7 +290,7 @@ const KaraokeLyrics = forwardRef<
           type="button" disabled={!seekEnabled}
           className={styles.lineNext}
           onClick={() => onSeek(lineStart(nextLine))}
-          title="Zu dieser Zeile springen"
+          title={s.jump}
         >
           {nextLine.text || "♪"}
         </button>
@@ -298,7 +301,7 @@ const KaraokeLyrics = forwardRef<
           type="button" disabled={!seekEnabled}
           className={styles.lineNextFar}
           onClick={() => onSeek(lineStart(nextNextLine))}
-          title="Zu dieser Zeile springen"
+          title={s.jump}
         >
           {nextNextLine.text || "♪"}
         </button>

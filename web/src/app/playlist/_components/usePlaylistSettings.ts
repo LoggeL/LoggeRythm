@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
+import { playlistPageStrings } from "./playlistPageStrings";
 
 /** Switches a playlist between public and private. */
 export function usePlaylistVisibility(id: string, isPublic: boolean) {
@@ -23,9 +24,9 @@ export function usePlaylistVisibility(id: string, isPublic: boolean) {
         queryClient.invalidateQueries({ queryKey: ["playlist", id] }),
         queryClient.invalidateQueries({ queryKey: ["playlists"] }),
       ]);
-      toast.success(next ? "Playlist ist jetzt öffentlich." : "Playlist ist jetzt privat.");
+      toast.success(next ? playlistPageStrings.nowPublic : playlistPageStrings.nowPrivate);
     } catch (error) {
-      toast.error(`Sichtbarkeit konnte nicht geändert werden: ${userMessage(error)}`);
+      toast.error(playlistPageStrings.visibilityFailed(userMessage(error)));
     } finally {
       running.current = false;
       setPending(false);
@@ -48,9 +49,9 @@ export function usePlaylistCoverUpload(id: string) {
         queryClient.invalidateQueries({ queryKey: ["playlist", id] }),
         queryClient.invalidateQueries({ queryKey: ["playlists"] }),
       ]);
-      toast.success("Cover aktualisiert.");
+      toast.success(playlistPageStrings.coverUpdated);
     } catch (error) {
-      toast.error(`Cover-Upload fehlgeschlagen: ${userMessage(error)}`);
+      toast.error(playlistPageStrings.coverFailed(userMessage(error)));
     } finally {
       setUploading(false);
     }

@@ -14,6 +14,7 @@ import { toast } from "@/store/toast";
 import type { Track } from "@/types";
 import type { SmartShuffleControl } from "./CollectionActions";
 import { isSmartShuffleQueue } from "./collectionPlayback";
+import { collectionStrings } from "./collectionStrings";
 
 /**
  * Smart Shuffle for a saved playlist: fetch fitting suggestions, then play the
@@ -45,13 +46,12 @@ export function useSmartShuffle(playlistId: string, tracks: Track[], context: st
       );
       const current = usePlayerStore.getState();
       if (current.accountId !== accountId || current.queue !== queue || current.partyBridge !== partyBridge) {
-        throw new Error("Konto oder Warteschlange hat sich inzwischen geändert. Starte Smart Shuffle erneut.");
+        throw new Error(collectionStrings.smartShuffle.queueChanged);
       }
       playSmartShuffle(tracks, smartShuffleSuggestions(fetched, tracks), context);
     } catch (cause) {
       console.error("[LoggeRythm] Smart Shuffle fehlgeschlagen:", cause);
-      const detail = userMessage(cause);
-      toast.error(`Smart Shuffle konnte nicht starten. ${detail}`);
+      toast.error(collectionStrings.smartShuffle.failed(userMessage(cause)));
     } finally {
       setPending(false);
     }

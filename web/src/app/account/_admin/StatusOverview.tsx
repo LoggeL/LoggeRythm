@@ -1,11 +1,15 @@
 import Link from "next/link";
+import { useStrings } from "@/hooks/useStrings";
+import { formatDate, formatNumber } from "@/lib/i18n";
+import { serverText } from "@/lib/serverStrings";
 import type { SystemStatus } from "@/types";
 import { userMessage } from "@/lib/userMessage";
 import { ContentIcon, DiskIcon, ExternalLinkIcon, KeyIcon, PlugIcon, RefreshIcon, ServerIcon, UsersIcon } from "./statusIcons";
+import { adminStatusStrings } from "./adminStatusStrings";
 import { buildAdminSectionHref } from "./sections";
 import { DeezerArlForm } from "./DeezerArlForm";
 import { formatBytes } from "./statusModel";
-import { formatNumber, Metric, MetricGrid, Panel, Pill, Row, Signal, TONE_FILL, ToneGlyph, type StatusTone } from "./statusParts";
+import { Metric, MetricGrid, Panel, Pill, Row, Signal, TONE_FILL, ToneGlyph, type StatusTone } from "./statusParts";
 
 const DISK_CRITICAL_PCT = 90;
 const linkClass = "section-link inline-flex min-h-11 items-center";
@@ -22,14 +26,15 @@ type DeezerCheck = {
 };
 
 export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deezerCheck: DeezerCheck }) {
+  const s = useStrings(adminStatusStrings);
   const diskPct = (status.storage.disk_used / status.storage.disk_total) * 100;
   const diskShown = Math.floor(diskPct);
   const diskTone: StatusTone = diskPct >= DISK_CRITICAL_PCT ? "critical" : "ok";
   const cleanupStopped =
     status.storage.cleanup_stopped_at !== null && status.storage.cleanup_error !== null
       ? {
-          at: new Date(status.storage.cleanup_stopped_at).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }),
-          error: status.storage.cleanup_error,
+          at: formatDate(status.storage.cleanup_stopped_at, { dateStyle: "medium", timeStyle: "short" }),
+          error: serverText(status.storage.cleanup_error),
         }
       : null;
   const environmentIsProduction = status.system.app_env === "production" || status.system.app_env === "prod";
@@ -37,10 +42,10 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
   const systemNeedsCheck = !status.system.jwt_secure || cookiesAreCritical;
   const unverified = status.deezer.arl_ok === null;
   const deezerTone = deezerCheck.error ? "critical" : unverified ? "neutral" : status.deezer.arl_ok ? "ok" : "critical";
-  const deezerLabel = deezerCheck.busy ? "Wird geprüft…" : deezerCheck.error ? "Prüfung fehlgeschlagen"
-    : unverified ? "Prüfung ausstehend" : status.deezer.arl_ok ? "Verbunden"
-      : status.deezer.arl_configured ? "Zugriff abgelehnt" : "Nicht eingerichtet";
-  const diskUsage = `${formatBytes(status.storage.disk_used)} von ${formatBytes(status.storage.disk_total)} belegt`;
+  const deezerLabel = deezerCheck.busy ? s.checking : deezerCheck.error ? s.deezer.checkFailed
+    : unverified ? s.overview.pending : status.deezer.arl_ok ? s.deezer.connected
+      : status.deezer.arl_configured ? s.deezer.rejected : s.deezer.notSetUp;
+  const diskUsage = s.storage.usedOf(formatBytes(status.storage.disk_used), formatBytes(status.storage.disk_total));
   const integrationsConfigured =
     Number(status.integrations.spotify_configured) +
     Number(status.integrations.lastfm_configured) +
@@ -49,29 +54,29 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
 
   const faults: Fault[] = [];
   if (deezerCheck.error) {
-    faults.push({ target: "status-deezer", area: "Deezer", message: "Der Serverzugriff konnte nicht geprüft werden." });
+    faults.push({ target: "status-deezer", area: "Deezer", message: s.faults.deezerUnchecked });
   } else if (status.deezer.arl_ok === false) {
     faults.push({
       target: "status-deezer",
       area: "Deezer",
-      message: status.deezer.arl_configured ? "Deezer hat den Serverzugriff abgelehnt." : "Die Serversitzung fehlt.",
+      message: status.deezer.arl_configured ? s.faults.deezerRejected : s.faults.deezerMissing,
     });
   }
   if (diskTone === "critical") {
-    faults.push({ target: "status-storage", area: "Speicher", message: `Der Datenträger ist zu ${diskShown} % belegt.` });
+    faults.push({ target: "status-storage", area: s.storage.title, message: s.faults.diskFull(diskShown) });
   }
   if (cleanupStopped) {
     faults.push({
       target: "status-storage",
-      area: "Speicher",
-      message: `Die automatische Löschung ist seit ${cleanupStopped.at} gestoppt und läuft erst nach einem Neustart der API wieder.`,
+      area: s.storage.title,
+      message: s.faults.cleanupStopped(cleanupStopped.at),
     });
   }
   if (!status.system.jwt_secure) {
-    faults.push({ target: "status-system", area: "System", message: "Das JWT-Secret steht noch auf dem Standardwert." });
+    faults.push({ target: "status-system", area: s.system.title, message: s.faults.jwtDefault });
   }
   if (cookiesAreCritical) {
-    faults.push({ target: "status-system", area: "System", message: "Secure-Cookies sind in der Produktionsumgebung ausgeschaltet." });
+    faults.push({ target: "status-system", area: s.system.title, message: s.faults.insecureCookies });
   }
   const healthy = faults.length === 0;
 
@@ -80,21 +85,21 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
       <section aria-labelledby="system-overview-title">
         <p className={`flex items-center gap-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.16em] ${healthy ? "text-success" : "text-danger"}`}>
           <ToneGlyph tone={healthy ? "ok" : "critical"} />
-          <span className="text-muted">Gesamtzustand</span>
+          <span className="text-muted">{s.overview.state}</span>
           <span aria-hidden="true" className="text-subtle">
             /
           </span>
-          <span>{healthy && unverified ? "Prüfung ausstehend" : healthy ? "OK" : "Gestört"}</span>
+          <span>{healthy && unverified ? s.overview.pending : healthy ? s.overview.ok : s.overview.faulty}</span>
         </p>
         <h2
           id="system-overview-title"
           className={`mt-3 text-[clamp(2rem,5.4vw,3.75rem)] font-extrabold leading-[0.98] tracking-[-0.045em] [overflow-wrap:anywhere] [text-wrap:balance] ${healthy ? "" : "text-danger"}`}
         >
-          {healthy && unverified ? "Deezer-Anmeldung noch ungeprüft" : healthy ? "Alle Kernsysteme laufen" : faults.length === 1 ? "1 Störung braucht deine Aufmerksamkeit" : `${faults.length} Störungen brauchen deine Aufmerksamkeit`}
+          {healthy && unverified ? s.overview.unverifiedTitle : healthy ? s.overview.okTitle : s.overview.faultsTitle(faults.length)}
         </h2>
 
         {!healthy && (
-          <ul aria-label="Störungen" className="mt-6 border-t border-danger/40">
+          <ul aria-label={s.overview.faults} className="mt-6 border-t border-danger/40">
             {faults.map((fault) => (
               <li key={fault.message} className="border-b border-hairline">
                 <a
@@ -104,7 +109,7 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
                   <span className="label-mono w-20 shrink-0 text-danger">{fault.area}</span>
                   <span className="min-w-0 flex-1 basis-48 font-medium [overflow-wrap:anywhere]">{fault.message}</span>
                   <span aria-hidden="true" className="label-mono group-hover:text-foreground">
-                    Details ↓
+                    {s.overview.details}
                   </span>
                 </a>
               </li>
@@ -114,9 +119,9 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
 
         <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
           <Signal label="Deezer" value={deezerLabel} tone={deezerTone} />
-          <Signal label="Speicher" value={`${diskShown} % belegt`} tone={diskTone} />
-          <Signal label="JWT-Secret" value={status.system.jwt_secure ? "Sicher" : "Standardwert"} tone={status.system.jwt_secure ? "ok" : "critical"} />
-          <Signal label="Umgebung" value={status.system.app_env} tone={environmentIsProduction ? "ok" : "neutral"} />
+          <Signal label={s.storage.title} value={s.storage.percentUsed(diskShown)} tone={diskTone} />
+          <Signal label={s.system.jwtSecret} value={status.system.jwt_secure ? s.system.secure : s.system.defaultValue} tone={status.system.jwt_secure ? "ok" : "critical"} />
+          <Signal label={s.system.environment} value={status.system.app_env} tone={environmentIsProduction ? "ok" : "neutral"} />
         </dl>
       </section>
 
@@ -128,19 +133,19 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
           Icon={KeyIcon}
           summary={<span role="status"><Pill tone={deezerTone}>{deezerLabel}</Pill></span>}
         >
-          <Row label="Serverzugriff">
+          <Row label={s.deezer.serverAccess}>
             {deezerCheck.busy || deezerCheck.error || !deezerCheck.checkedAt
-              ? deezerLabel : `Geprüft um ${deezerCheck.checkedAt}`}
+              ? deezerLabel : s.deezer.checkedAt(deezerCheck.checkedAt)}
           </Row>
-          <Row label="Audioqualität">{status.deezer.quality}</Row>
+          <Row label={s.deezer.quality}>{status.deezer.quality}</Row>
           {deezerCheck.error && (
             <p role="alert" className="error-panel mt-3 [overflow-wrap:anywhere]">
-              Die Prüfung ist fehlgeschlagen. {userMessage(deezerCheck.error)}
+              {s.deezer.checkError(userMessage(deezerCheck.error))}
             </p>
           )}
           {status.deezer.arl_ok === false && (
             <p className="mt-3 text-sm leading-relaxed text-foreground">
-              Gespeicherte Titel bleiben verfügbar. Für neue Streams brauchst du einen gültigen ARL.
+              {s.deezer.needsArl}
             </p>
           )}
           <DeezerArlForm onSaved={deezerCheck.onSaved} />
@@ -152,36 +157,35 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
               onClick={deezerCheck.onOpen}
               className="action-secondary max-sm:w-full"
             >
-              Bei Deezer anmelden
+              {s.deezer.signIn}
               <ExternalLinkIcon className="h-4 w-4" />
-              <span className="sr-only"> (neuer Tab)</span>
+              <span className="sr-only">{s.deezer.newTab}</span>
             </a>
             <button type="button" onClick={deezerCheck.onCheck} disabled={deezerCheck.busy}
               className="action-secondary max-sm:w-full">
               <RefreshIcon className={`h-4 w-4 ${deezerCheck.busy ? "animate-spin motion-reduce:animate-none" : ""}`} />
-              Zugriff prüfen
+              {s.deezer.checkAccess}
             </button>
           </div>
           <p className="mt-3 text-sm leading-relaxed text-muted">
-            Anmeldung und CAPTCHA bleiben bei Deezer. Der Browser-Login ändert die Serversitzung nicht.
-            Wenn du zurückkehrst, prüft LoggeRythm den Serverzugriff erneut.
+            {s.deezer.loginHint}
           </p>
         </Panel>
 
-        <Panel id="status-system" index="02" title="System" Icon={ServerIcon} summary={<Pill tone={systemNeedsCheck ? "critical" : "ok"}>{systemNeedsCheck ? "Prüfen" : "Sicher"}</Pill>}>
-          <Row label="Umgebung">
+        <Panel id="status-system" index="02" title={s.system.title} Icon={ServerIcon} summary={<Pill tone={systemNeedsCheck ? "critical" : "ok"}>{systemNeedsCheck ? s.system.check : s.system.secure}</Pill>}>
+          <Row label={s.system.environment}>
             <Pill tone={environmentIsProduction ? "ok" : "neutral"}>{status.system.app_env}</Pill>
           </Row>
-          <Row label="Datenbank">{status.system.database}</Row>
-          <Row label="JWT-Secret">
-            <Pill tone={status.system.jwt_secure ? "ok" : "critical"}>{status.system.jwt_secure ? "Sicher" : "Standardwert"}</Pill>
+          <Row label={s.system.database}>{status.system.database}</Row>
+          <Row label={s.system.jwtSecret}>
+            <Pill tone={status.system.jwt_secure ? "ok" : "critical"}>{status.system.jwt_secure ? s.system.secure : s.system.defaultValue}</Pill>
           </Row>
-          <Row label="Secure-Cookies">
-            <Pill tone={status.system.cookie_secure ? "ok" : cookiesAreCritical ? "critical" : "neutral"}>{status.system.cookie_secure ? "Aktiv" : "Aus"}</Pill>
+          <Row label={s.system.secureCookies}>
+            <Pill tone={status.system.cookie_secure ? "ok" : cookiesAreCritical ? "critical" : "neutral"}>{status.system.cookie_secure ? s.system.on : s.system.off}</Pill>
           </Row>
         </Panel>
 
-        <Panel id="status-storage" index="03" title="Speicher" Icon={DiskIcon} wide summary={cleanupStopped ? <Pill tone="critical">Löschung gestoppt</Pill> : <Pill tone={diskTone}>{diskShown} % belegt</Pill>}>
+        <Panel id="status-storage" index="03" title={s.storage.title} Icon={DiskIcon} wide summary={cleanupStopped ? <Pill tone="critical">{s.storage.cleanupStopped}</Pill> : <Pill tone={diskTone}>{s.storage.percentUsed(diskShown)}</Pill>}>
           <div className="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-end">
             <div className="min-w-0">
               <p className="flex items-baseline gap-3">
@@ -189,12 +193,12 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
                   {diskShown}
                   <span className="ml-1 text-[0.45em] tracking-normal">%</span>
                 </span>
-                <span className="label-mono">belegt</span>
+                <span className="label-mono">{s.storage.used}</span>
               </p>
               <div className="relative mt-4 pb-5">
                 <div
                   role="progressbar"
-                  aria-label="Speicherauslastung"
+                  aria-label={s.storage.usage}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={diskShown}
@@ -205,75 +209,75 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
                 </div>
                 <span aria-hidden="true" className="absolute top-0 h-3.5 w-px bg-danger" style={{ left: `${DISK_CRITICAL_PCT}%` }} />
                 <span aria-hidden="true" className="label-mono absolute right-0 bottom-0 text-[10px]">
-                  Warnschwelle {DISK_CRITICAL_PCT} %
+                  {s.storage.warnAt(DISK_CRITICAL_PCT)}
                 </span>
               </div>
               <p className="text-sm tabular-nums text-muted">{diskUsage}</p>
             </div>
             <dl className="grid grid-cols-2 gap-x-6 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
-              <Metric value={status.storage.track_count} label="Titel im Cache" />
-              <Metric value={formatBytes(status.storage.total_bytes)} label="Belegt durch Titel" />
-              <Metric value={formatBytes(status.storage.disk_free)} label="Frei" />
-              <Metric value={formatBytes(status.storage.disk_total)} label="Gesamt" />
+              <Metric value={status.storage.track_count} label={s.storage.cachedTracks} />
+              <Metric value={formatBytes(status.storage.total_bytes)} label={s.storage.usedByTracks} />
+              <Metric value={formatBytes(status.storage.disk_free)} label={s.storage.free} />
+              <Metric value={formatBytes(status.storage.disk_total)} label={s.storage.total} />
             </dl>
           </div>
           {cleanupStopped ? (
             <p role="alert" className="mt-4 border-t border-hairline pt-2 text-sm text-danger [overflow-wrap:anywhere]">
-              Automatische Löschung seit {cleanupStopped.at} gestoppt (bis zum Neustart der API): {cleanupStopped.error}
+              {s.storage.cleanupStoppedSince(cleanupStopped.at, cleanupStopped.error)}
             </p>
           ) : null}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t border-hairline pt-2">
             <span className="text-sm text-muted">
               {status.storage.retention_days > 0
-                ? `Automatische Löschung nach ${status.storage.retention_days} inaktiven Tagen, außer Lieblingssongs und Titeln in Playlists`
-                : "Keine automatische Löschung"}
+                ? s.storage.retention(status.storage.retention_days)
+                : s.storage.noRetention}
             </span>
             <Link href={buildAdminSectionHref("storage")} className={linkClass}>
-              Speicher verwalten
+              {s.storage.manage}
             </Link>
           </div>
         </Panel>
 
-        <Panel id="status-users" index="04" title="Benutzer" Icon={UsersIcon} summary={<Pill tone="neutral">{formatNumber(status.users.total)} Benutzer</Pill>}>
+        <Panel id="status-users" index="04" title={s.users.title} Icon={UsersIcon} summary={<Pill tone="neutral">{s.users.count(status.users.total, formatNumber(status.users.total))}</Pill>}>
           <dl className="grid grid-cols-2 gap-x-6">
-            <Metric value={status.users.total} label="Gesamt" />
-            <Metric value={status.users.approved} label="Freigegeben" />
-            <Metric value={status.users.pending} label="Ausstehend" />
-            <Metric value={status.users.admins} label="Admins" />
+            <Metric value={status.users.total} label={s.users.total} />
+            <Metric value={status.users.approved} label={s.users.approved} />
+            <Metric value={status.users.pending} label={s.users.pending} />
+            <Metric value={status.users.admins} label={s.users.admins} />
           </dl>
           {status.users.pending > 0 && (
             <div className="border-t border-hairline pt-1">
               <Link href={buildAdminSectionHref("users")} className={`${linkClass} whitespace-normal`}>
-                {formatNumber(status.users.pending)} ausstehende {status.users.pending === 1 ? "Freigabe" : "Freigaben"} bearbeiten
+                {s.users.handlePending(status.users.pending, formatNumber(status.users.pending))}
               </Link>
             </div>
           )}
         </Panel>
 
-        <Panel id="status-integrations" index="05" title="Integrationen" Icon={PlugIcon} summary={<Pill tone="neutral">{integrationsConfigured} / 4 konfiguriert</Pill>}>
-          <Row label="Spotify · Link-Import">
-            <Pill tone={status.integrations.spotify_configured ? "ok" : "neutral"}>{status.integrations.spotify_configured ? "Konfiguriert" : "Nicht konfiguriert"}</Pill>
+        <Panel id="status-integrations" index="05" title={s.integrations.title} Icon={PlugIcon} summary={<Pill tone="neutral">{s.integrations.configuredCount(integrationsConfigured)}</Pill>}>
+          <Row label={s.integrations.spotify}>
+            <Pill tone={status.integrations.spotify_configured ? "ok" : "neutral"}>{status.integrations.spotify_configured ? s.integrations.configured : s.integrations.notConfigured}</Pill>
           </Row>
-          <Row label="Last.fm · Empfehlungen">
-            <Pill tone={status.integrations.lastfm_configured ? "ok" : "neutral"}>{status.integrations.lastfm_configured ? "Konfiguriert" : "Nicht konfiguriert"}</Pill>
+          <Row label={s.integrations.lastfm}>
+            <Pill tone={status.integrations.lastfm_configured ? "ok" : "neutral"}>{status.integrations.lastfm_configured ? s.integrations.configured : s.integrations.notConfigured}</Pill>
           </Row>
-          <Row label="Resend · Mail">
-            <Pill tone={status.integrations.mail_configured ? "ok" : "neutral"}>{status.integrations.mail_configured ? "Konfiguriert" : "Nicht konfiguriert"}</Pill>
+          <Row label={s.integrations.resend}>
+            <Pill tone={status.integrations.mail_configured ? "ok" : "neutral"}>{status.integrations.mail_configured ? s.integrations.configured : s.integrations.notConfigured}</Pill>
           </Row>
-          <Row label="Google · OAuth-Login">
-            <Pill tone={status.integrations.google_oauth_configured ? "ok" : "neutral"}>{status.integrations.google_oauth_configured ? "Konfiguriert" : "Nicht konfiguriert"}</Pill>
+          <Row label={s.integrations.google}>
+            <Pill tone={status.integrations.google_oauth_configured ? "ok" : "neutral"}>{status.integrations.google_oauth_configured ? s.integrations.configured : s.integrations.notConfigured}</Pill>
           </Row>
         </Panel>
 
-        <Panel id="status-content" index="06" title="Inhalte" Icon={ContentIcon} wide summary={<Pill tone="neutral">{formatNumber(status.content.playlists)} Playlists</Pill>}>
+        <Panel id="status-content" index="06" title={s.content.title} Icon={ContentIcon} wide summary={<Pill tone="neutral">{s.content.playlistCount(status.content.playlists, formatNumber(status.content.playlists))}</Pill>}>
           <MetricGrid>
-            <Metric value={status.content.playlists} label="Playlists" />
-            <Metric value={status.content.likes} label="Likes" />
-            <Metric value={status.content.follows} label="Gefolgte Künstler" />
-            <Metric value={status.content.plays} label="Wiedergaben" />
-            <Metric value={status.content.stored_lyrics} label="Songtexte" />
-            <Metric value={status.content.parties} label="Party-Sessions" />
-            <Metric value={`${formatNumber(status.content.invites_used)} / ${formatNumber(status.content.invites_total)}`} label="Einladungen genutzt" />
+            <Metric value={status.content.playlists} label={s.content.playlists} />
+            <Metric value={status.content.likes} label={s.content.likes} />
+            <Metric value={status.content.follows} label={s.content.follows} />
+            <Metric value={status.content.plays} label={s.content.plays} />
+            <Metric value={status.content.stored_lyrics} label={s.content.lyrics} />
+            <Metric value={status.content.parties} label={s.content.parties} />
+            <Metric value={`${formatNumber(status.content.invites_used)} / ${formatNumber(status.content.invites_total)}`} label={s.content.invitesUsed} />
           </MetricGrid>
         </Panel>
       </div>

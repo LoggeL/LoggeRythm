@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useMe } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
-import { loadRadio, parseStation, radioHref, type RadioPreview } from "@/lib/radioStation";
+import { loadRadio, parseStation, radioHref, stationText, type RadioPreview } from "@/lib/radioStation";
 import { startTrackListRadio } from "@/lib/radio";
 import { usePlayerStore } from "@/store/player";
 import TrackRow from "@/components/TrackRow";
@@ -17,8 +17,13 @@ import CollectionHero from "@/app/playlist/_components/CollectionHero";
 import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
 import { CollectionSkeleton, useLoadingPlaceholder } from "@/app/playlist/_components/CollectionPageState";
 import { CollectionMenu, useQueueAllItem, useSaveAsPlaylistItem } from "@/app/playlist/_components/CollectionActions";
+import { uiStrings } from "@/components/ui/uiStrings";
+import { useStrings } from "@/hooks/useStrings";
+import { radioPageStrings } from "./radioPageStrings";
 
 export default function RadioPage({ params }: { params: Promise<{ station: string[] }> }) {
+  const s = useStrings(radioPageStrings);
+  const ui = useStrings(uiStrings);
   const { station: parts } = use(params);
   const station = parseStation(parts);
   const account = useMe();
@@ -27,7 +32,7 @@ export default function RadioPage({ params }: { params: Promise<{ station: strin
   const query = useQuery({
     queryKey: ["radio-preview", account.data?.id ?? null, ...parts],
     queryFn: ({ client, signal }) => {
-      if (!station) throw new Error("Unbekanntes Radio.");
+      if (!station) throw new Error("Unknown radio station.");
       return loadRadio(station, api, client, signal);
     },
     enabled: !!station && !account.isLoading && (!account.isError || !!account.data) && !signedOut,
@@ -38,34 +43,37 @@ export default function RadioPage({ params }: { params: Promise<{ station: strin
   const loading = useLoadingPlaceholder(account.isLoading || query.isLoading);
   if (!station) {
     return (
-      <EmptyState heading title="Radio nicht gefunden" action={<Link className="action-secondary" href="/genre">Radios entdecken</Link>}>
-        Der Link zu diesem Radio ist ungültig.
+      <EmptyState heading title={s.notFound} action={<Link className="action-secondary" href="/genre">{s.discover}</Link>}>
+        {s.notFoundBody}
       </EmptyState>
     );
   }
-  if (loading) return <CollectionSkeleton pageTitle="Radio" />;
-  if (account.isError && !account.data) return <QueryError pageTitle="Radio" label="Dein Konto" query={account} />;
+  if (loading) return <CollectionSkeleton pageTitle={s.radio} />;
+  if (account.isError && !account.data) return <QueryError pageTitle={s.radio} label={s.account} query={account} />;
   if ((!account.data && account.isPaused) || (!query.data && query.isPaused)) {
-    return <EmptyState heading title="Keine Verbindung">Das Radio wird geladen, sobald du wieder online bist.</EmptyState>;
+    return <EmptyState heading title={ui.noConnection}>{s.offline}</EmptyState>;
   }
   if (signedOut) {
     return (
-      <EmptyState heading title="Melde dich für dieses Radio an" action={<Link href="/login" className="action-primary">Anmelden</Link>}>
-        Dieses Radio basiert auf deiner Bibliothek.
+      <EmptyState heading title={s.signInTitle} action={<Link href="/login" className="action-primary">{ui.signIn}</Link>}>
+        {s.signInBody}
       </EmptyState>
     );
   }
-  if (!query.data) return <QueryError pageTitle="Radio" label="Das Radio" query={query} />;
+  if (!query.data) return <QueryError pageTitle={s.radio} label={s.station} query={query} />;
+  // The preview is cached with the names of the language it was loaded in.
+  const preview = { ...query.data, ...stationText(station, query.data.title) };
   return (
     <div>
-      <QueryError label="Dein Konto" query={account} className="mb-4" />
-      <QueryError label="Das Radio" query={query} className="mb-4" />
-      <StationView key={parts.join("/")} station={query.data} path={station.kind === "liked" ? "/radio/liked" : radioHref(station.kind, station.id)} />
+      <QueryError label={s.account} query={account} className="mb-4" />
+      <QueryError label={s.station} query={query} className="mb-4" />
+      <StationView key={parts.join("/")} station={preview} path={station.kind === "liked" ? "/radio/liked" : radioHref(station.kind, station.id)} />
     </div>
   );
 }
 
 function StationView({ station, path }: { station: RadioPreview; path: string }) {
+  const s = useStrings(radioPageStrings);
   const { tracks, title, type, context, subtitle } = station;
   const active = usePlayerStore((s) => s.radioActive && s.radioStation === path);
   const playing = usePlayerStore((s) => s.isPlaying) && active;
@@ -80,7 +88,7 @@ function StationView({ station, path }: { station: RadioPreview; path: string })
         eyebrow={type}
         title={title}
         description={subtitle}
-        metadata={tracks.length ? `${tracks.length} Titel zum Start · Danach geht es automatisch weiter` : undefined}
+        metadata={tracks.length ? s.summary(tracks.length) : undefined}
         coverUrl={cover}
         artwork={
           <div className="relative h-full w-full overflow-hidden rounded-[inherit]">
@@ -94,16 +102,16 @@ function StationView({ station, path }: { station: RadioPreview; path: string })
           <>
             <button type="button" className="action-primary min-h-11 gap-2" onClick={() => active ? toggle() : startTrackListRadio(tracks, context, 0, path)}>
               {playing ? <PauseIcon aria-hidden="true" width={18} height={18} /> : <PlayIcon aria-hidden="true" width={18} height={18} />}
-              {playing ? "Pausieren" : active ? "Fortsetzen" : "Radio starten"}
+              {playing ? s.pause : active ? s.resume : s.start}
             </button>
-            <CollectionMenu label="Weitere Optionen für dieses Radio" items={[save, enqueue]} />
+            <CollectionMenu label={s.moreOptions} items={[save, enqueue]} />
           </>
         ) : undefined}
       />
       <CollectionTracks count={tracks.length}>
         {!tracks.length ? (
-          <EmptyState title="Keine passenden Titel" action={<Link href="/genre" className="action-secondary">Weitere Radios</Link>}>
-            Für dieses Radio gibt es gerade keine Empfehlungen.
+          <EmptyState title={s.empty} action={<Link href="/genre" className="action-secondary">{s.moreStations}</Link>}>
+            {s.emptyBody}
           </EmptyState>
         ) : (
           tracks.map((track, i) => <TrackRow key={track.id} track={track} index={i} inCurrentQueue={active} onPlay={() => startTrackListRadio(tracks, context, i, path)} />)

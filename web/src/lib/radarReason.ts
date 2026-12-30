@@ -1,11 +1,9 @@
 import type { RadarReason } from "@/types";
-
-/** The rule that puts a track into the Release Radar, as one sentence. */
-export const RADAR_RULE =
-  "Neue Releases von Künstler:innen, denen du folgst oder die du in den letzten 90 Tagen mindestens zweimal gehört hast.";
+import { formatNumber } from "@/lib/i18n";
+import { releaseRadarStrings as s } from "./releaseRadarStrings";
 
 /**
- * Why one track is in the Release Radar, as short German text. Split so the
+ * Why one track is in the Release Radar, as short text. Split so the
  * watched artist's name can be rendered as a link to that artist.
  */
 export interface RadarReasonLabel {
@@ -35,18 +33,14 @@ export function radarReasonLabel(reason: RadarReason): RadarReasonLabel {
   const { kind } = reason;
 
   if (kind === "followed") {
-    return name ? label("Du folgst ", name) : namelessLabel("Von dir gefolgt");
+    return name ? label(s.followedBefore, name) : namelessLabel(s.followed);
   }
   if (kind === "played") {
     if (reason.play_count < 1) {
-      throw new Error(
-        `Widersprüchlicher Release-Radar-Grund für Künstler-ID ${reason.artist_id}: "played" mit ${reason.play_count} Wiedergaben.`,
-      );
+      throw new Error(s.contradictoryReason(reason.artist_id, reason.play_count));
     }
-    const plays = `${reason.play_count.toLocaleString("de-DE")}× gehört`;
-    return name ? label(`${plays}: `, name) : namelessLabel(plays);
+    const plays = formatNumber(reason.play_count);
+    return name ? label(s.playedBefore(plays), name) : namelessLabel(s.played(plays));
   }
-  throw new Error(
-    `Unbekannter Release-Radar-Grund "${String(kind satisfies never)}" für Künstler-ID ${reason.artist_id}.`,
-  );
+  throw new Error(s.unknownReason(String(kind satisfies never), reason.artist_id));
 }
