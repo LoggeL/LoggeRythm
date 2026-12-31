@@ -7,13 +7,15 @@ import type { ReleaseRadarEntry } from '../api/types';
  */
 
 export const RELEASE_NOTIFY_STATE_PREFIX = 'lr.release-notify.v1:';
-/** Bounded so the state cannot grow forever; far more than the radar ever holds (100 tracks). */
+/** Keep the entire current album feed, with a history floor for albums that rotated out. */
 export const RELEASE_NOTIFY_MAX_REMEMBERED = 500;
 
 export interface ReleaseNotifyState {
   version: 1;
   /** Album ids already notified or seen in the radar (any reason), most recent last. */
   notifiedAlbumIds: string[];
+  /** Release dates keep still-eligible albums deduplicated after large rotations. */
+  recent?: Record<string, string>;
 }
 
 export interface NewRelease {
@@ -51,7 +53,14 @@ export function decodeReleaseNotifyState(raw: string | null): ReleaseNotifyState
   ) {
     throw new Error('Saved release notification state must be {version: 1, notifiedAlbumIds: string[]}');
   }
-  return { version: 1, notifiedAlbumIds: ids as string[] };
+  const recent = (value as { recent?: unknown }).recent;
+  if (recent === undefined) return { version: 1, notifiedAlbumIds: ids as string[] };
+  if (recent === null || typeof recent !== 'object' || Array.isArray(recent)
+    || !Object.entries(recent).every(([id, date]) =>
+      id.length > 0 && typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date))) {
+    throw new Error('Saved recent release dates must be an album-to-date mapping');
+  }
+  return { version: 1, notifiedAlbumIds: ids as string[], recent: recent as Record<string, string> };
 }
 
 /** The followed artists' releases in radar order, one per album. */
@@ -111,26 +120,34 @@ export function planReleaseNotifications(
 ): ReleaseNotifyPlan {
   const followed = followedReleases(entries);
   const known = new Set(state?.notifiedAlbumIds ?? []);
+  const recent = new Map(Object.entries(state?.recent ?? {}));
+  for (const [id, date] of recent) {
+    if (releaseAgeDays(date, id, now) > RELEASE_NOTIFY_MAX_AGE_DAYS) recent.delete(id);
+    else known.add(id);
+  }
   const releaseDates = new Map<string, string>();
   for (const entry of entries) {
     const albumId = albumIdOf(entry);
     if (!releaseDates.has(albumId)) releaseDates.set(albumId, entry.track.release_date);
   }
+  for (const [id, date] of releaseDates) {
+    const age = releaseAgeDays(date, id, now);
+    if (age >= 0 && age <= RELEASE_NOTIFY_MAX_AGE_DAYS) recent.set(id, date.trim());
+    else recent.delete(id);
+  }
   const releases = state === null
     ? []
-    : followed.filter((release) =>
-      !known.has(release.albumId)
-      && releaseAgeDays(releaseDates.get(release.albumId) ?? '', release.albumId, now) <= RELEASE_NOTIFY_MAX_AGE_DAYS);
-  const merged = [...(state?.notifiedAlbumIds ?? [])];
-  for (const albumId of releaseDates.keys()) {
-    if (!known.has(albumId)) {
-      merged.push(albumId);
-      known.add(albumId);
-    }
-  }
+    : followed.filter(({ albumId }) => !known.has(albumId) && recent.has(albumId));
+  // The notification feed is not subject to the 100-track shelf cap. Do
+  // not evict albums that are still present and announce them again.
+  const history = [...known].filter((id) => !releaseDates.has(id));
+  const merged = [...history, ...releaseDates.keys()];
+  const capacity = Math.max(RELEASE_NOTIFY_MAX_REMEMBERED, releaseDates.size);
   return {
     releases,
-    nextState: { version: 1, notifiedAlbumIds: merged.slice(-RELEASE_NOTIFY_MAX_REMEMBERED) },
+    nextState: {
+      version: 1, notifiedAlbumIds: merged.slice(-capacity), recent: Object.fromEntries(recent),
+    },
     seeded: state === null,
   };
 }

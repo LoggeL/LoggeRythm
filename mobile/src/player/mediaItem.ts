@@ -1,6 +1,7 @@
 import type { MediaItem } from './player';
 import type { AudioQualityTier, Track } from '../api/types';
 import { trackArtistLabel } from '../api/trackArtists';
+import { resolveServerUrl } from '../api/url';
 import { calculateLoudnessGain, loudnessMetadataFromTrack } from './loudness';
 import {
   audioMimeTypeForQuality,
@@ -97,7 +98,9 @@ export function trackToMediaItem(
     title: track.title,
     artist: trackArtistLabel(track),
     albumTitle: track.album,
-    artworkUrl: track.cover || undefined,
+    // Saved metadata (including a lyric hit) can point at an API cover.
+    // The native player requires an absolute URI even for same-origin images.
+    artworkUrl: track.cover.startsWith('/') ? resolveServerUrl(track.cover, apiBase) : track.cover || undefined,
     duration: track.duration_sec,
     extras,
   };

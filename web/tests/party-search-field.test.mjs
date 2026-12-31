@@ -244,6 +244,7 @@ const pageUrl = await compile(party("page.tsx"), {
   "@/store/toast": toastStub,
   "./GuestParty": nullStub,
   "./MembersCard": membersUrl,
+  "./KaraokeRoom": nullStub,
   "./PartyQueue": queueUrl,
   "./PartySearch": searchPanelUrl,
   "./PartyStates": statesUrl,

@@ -1,7 +1,7 @@
 import { localeTag } from "../../lib/i18n";
 import type { Track } from "../../types";
 
-export type SearchTab = "all" | "track" | "album" | "artist" | "playlist" | "profile";
+export type SearchTab = "all" | "track" | "album" | "artist" | "playlist" | "profile" | "lyrics";
 export type SearchSort = "relevance" | "title" | "dur-asc" | "dur-desc";
 
 export function sortSearchTracks(tracks: Track[], sort: SearchSort): Track[] {

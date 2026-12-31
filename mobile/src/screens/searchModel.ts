@@ -4,7 +4,7 @@ import type { AlbumCard } from '../domain/catalog';
 import { strings, type AppLocale } from '../localization';
 import type { playTracks } from '../player/controller';
 
-export const SEARCH_TABS = ['all', 'track', 'album', 'artist', 'playlist', 'profile'] as const;
+export const SEARCH_TABS = ['all', 'track', 'lyrics', 'album', 'artist', 'playlist', 'profile'] as const;
 export type SearchTab = (typeof SEARCH_TABS)[number];
 
 export const SEARCH_SORTS = ['relevance', 'title', 'dur-asc', 'dur-desc'] as const;
@@ -135,9 +135,16 @@ export function scheduleSearchDebounce(
   return () => clearTimeout(timer);
 }
 
-export function wantedSearchEntities(tab: SearchTab): Readonly<Record<SearchEntity, boolean>> {
+export function lyricSearchInput(query: string): 'ready' | 'short' | 'long' {
+  const terms = query.replace(/['’‘]/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (terms.length > 24 || query.length > 160) return 'long';
+  return terms.length >= 2 || (terms[0]?.length ?? 0) >= 4 ? 'ready' : 'short';
+}
+
+export function wantedSearchEntities(tab: SearchTab, query = ''): Readonly<Record<SearchEntity, boolean>> {
   return {
     track: tab === 'all' || tab === 'track',
+    lyrics: tab === 'lyrics' || (tab === 'all' && lyricSearchInput(query) === 'ready'),
     album: tab === 'all' || tab === 'album',
     artist: tab === 'all' || tab === 'artist',
     playlist: tab === 'all' || tab === 'playlist',
@@ -189,6 +196,7 @@ export function resultLimit(
   // everything (sideways costs no extra stop) and the track list is longer.
   if (tvMode) return entity === 'track' ? TV_TRACK_RESULT_LIMIT : undefined;
   if (entity === 'track') return 6;
+  if (entity === 'lyrics') return 3;
   // Listeners on this server: a short list under "Alle", the rest under "Leute".
   if (entity === 'profile') return 3;
   return 5;

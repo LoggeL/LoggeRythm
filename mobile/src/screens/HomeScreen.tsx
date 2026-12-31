@@ -14,7 +14,11 @@ import { FriendsListeningSection } from '../components/home/FriendsListeningSect
 import { ForYouHomeSection } from '../components/home/ForYouHomeSection';
 import { HomeShelfRail, HomeTrackRail } from '../components/home/HomeRails';
 import { HomeSection, type HomeSectionSkeletonProps } from '../components/home/HomeSection';
-import { AppText, FilterChip, ScreenHeader } from '../components/ui';
+import { showDevicePicker } from '../components/connect/devicePicker';
+import { ActionButton, AppText, FilterChip, ScreenHeader } from '../components/ui';
+import { useActiveConnectSelector } from '../connect/activeConnect';
+import { selectPartyFollowing, useActivePartySelector } from '../party/activeParty';
+import { usePausedPosition } from '../player/player';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope } from '../data';
 import type { RecentPlay } from '../domain/listeningStats';
@@ -154,6 +158,9 @@ export default function HomeScreen(props: HomeScreenProps) {
   const focusPrimary = tv.isTv && isFocused && primaryFocusRequested;
   // Without any listening history the first „Für dich" card is the primary action.
   const noHistory = feed.stats.data !== undefined && quickGridRecent.length === 0;
+  const pausedPosition = usePausedPosition();
+  const remote = useActiveConnectSelector(snapshot => snapshot.isControllingRemote);
+  const following = useActivePartySelector(selectPartyFollowing);
   const recentOccurrence = useMemo(
     () => ({ queueContext: { type: 'recent' as const, id: String(user.id) } }),
     [user.id],
@@ -228,6 +235,8 @@ export default function HomeScreen(props: HomeScreenProps) {
                 play={play}
                 testID={tileTestID}
                 occurrence={recentOccurrence}
+                pausedPosition={pausedPosition}
+                sharedPlayback={remote || following}
                 busy={playback.recentPlaybackIndex === index}
                 disabled={playback.recentPlaybackIndex !== null}
                 tileHeight={quickTileHeight}
@@ -432,6 +441,14 @@ export default function HomeScreen(props: HomeScreenProps) {
           </View>
 
           {activeMood.tag === null ? renderDiscovery() : renderMood()}
+          <View style={styles.gutter}>
+            <ActionButton
+              testID="home-karaoke"
+              label={strings.home.karaokeJam}
+              variant="secondary"
+              onPress={() => showDevicePicker('karaoke')}
+            />
+          </View>
         </ScrollView>
       </View>
     </TvFocusScope>

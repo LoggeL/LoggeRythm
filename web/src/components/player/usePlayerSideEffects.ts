@@ -10,6 +10,7 @@ import {
   shouldFetchAutoRadio,
   stampAutoRadioTracks,
 } from "@/lib/autoRadio";
+import { readRadioBatch } from "@/lib/radioRecovery";
 import { useConnectStore } from "@/store/connect";
 import { useUiModalsStore } from "@/store/uiModals";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
@@ -85,7 +86,13 @@ function useAutoRadio(offlineOnly: boolean) {
   const awaitingAutoRadio = usePlayerStore((s) => s.awaitingAutoRadio);
   const retryNonce = usePlayerStore((s) => s.autoRadioRetryNonce);
 
-  const inFlightTag = useRef<string | null>(null);
+  const accountId = usePlayerStore((s) => s.accountId);
+  const approvedId = me?.is_approved ? String(me.id) : null;
+  const inFlight = useRef<{ key: string; abort: AbortController } | null>(null);
+  useEffect(() => () => {
+    inFlight.current?.abort.abort();
+    inFlight.current = null;
+  }, []);
   const failedKey = useRef<string | null>(null);
   const seed = selectAutoRadioSeed(queue, index, radioActive);
   const seedId = seed ? String(seed.id) : null;
@@ -102,8 +109,6 @@ function useAutoRadio(offlineOnly: boolean) {
   }, [radioActive, settingsQuery.isError, settingsQuery.error, awaitingAutoRadio]);
 
   useEffect(() => {
-    if (!seedId) return;
-    if (!radioActive && !settingsLoaded) return;
     const eligibleInput = {
       index,
       queueLength: queueLen,
@@ -116,22 +121,32 @@ function useAutoRadio(offlineOnly: boolean) {
       remoteActive,
       offlineOnly,
     };
-    if (!shouldFetchAutoRadio({ ...eligibleInput, awaitingAutoRadio })) {
+    if (!seedId || !accountId || accountId !== approvedId ||
+        (!radioActive && !settingsLoaded) ||
+        !shouldFetchAutoRadio({ ...eligibleInput, awaitingAutoRadio })) {
+      if (inFlight.current) {
+        inFlight.current.abort.abort();
+        inFlight.current = null;
+        usePlayerStore.getState()._setAutoRadioStatus({ loading: false });
+      }
       return;
     }
 
     const mode = radioActive ? "radio" : "auto";
-    const baseTag = `${radioSession}:${mode}:${seedId}:${queueLen}`;
-    const attemptKey = `${baseTag}:${retryNonce}`;
-    if (inFlightTag.current === baseTag || failedKey.current === attemptKey) return;
+    const attemptKey = JSON.stringify([accountId, radioSession, mode, seedId, queueLen, retryNonce]);
+    if (inFlight.current?.key === attemptKey || failedKey.current === attemptKey) return;
 
-    inFlightTag.current = baseTag;
-    const requestSession = radioSession;
+    inFlight.current?.abort.abort();
+    const abort = new AbortController();
+    inFlight.current = { key: attemptKey, abort };
     usePlayerStore.getState()._setAutoRadioStatus({ loading: true, error: null });
 
     const stillEligible = () => {
       const state = usePlayerStore.getState();
-      if (state.radioSession !== requestSession) return false;
+      if (abort.signal.aborted || state.accountId !== accountId || state.radioSession !== radioSession ||
+          state.autoRadioRetryNonce !== retryNonce || state.radioActive !== radioActive ||
+          state.queue.length !== queueLen ||
+          String(selectAutoRadioSeed(state.queue, state.index, state.radioActive)?.id) !== seedId) return false;
       return shouldFetchAutoRadio({
         index: state.index,
         queueLength: state.queue.length,
@@ -147,31 +162,32 @@ function useAutoRadio(offlineOnly: boolean) {
       });
     };
 
-    (async () => {
-      const initial = await api.radio(seedId);
-      if (!stillEligible()) return;
-      let state = usePlayerStore.getState();
-      let fresh = pickAutoRadioBatch(initial, state.queue, AUTO_RADIO_BATCH_SIZE);
-      if (fresh.length === 0) {
-        const excludeIds = state.queue.map((item) => String(item.id)).slice(-500);
-        const seeded = await api.radioSeed({
-          track_ids: [seedId],
-          exclude_ids: excludeIds,
-          limit: 20,
-        });
-        if (!stillEligible()) return;
-        state = usePlayerStore.getState();
-        fresh = pickAutoRadioBatch(seeded, state.queue, AUTO_RADIO_BATCH_SIZE);
-      }
+    void readRadioBatch(async () => {
+      const initial = await api.radio(seedId, abort.signal);
+      if (!stillEligible()) return initial;
+      const currentQueue = usePlayerStore.getState().queue;
+      if (pickAutoRadioBatch(initial, currentQueue, AUTO_RADIO_BATCH_SIZE).length) return initial;
+      return api.radioSeed({
+        track_ids: [seedId],
+        exclude_ids: currentQueue.map((item) => String(item.id)).slice(-500),
+        limit: 20,
+      }, abort.signal);
+    }, stillEligible, () => {
+      if (usePlayerStore.getState().awaitingAutoRadio) toast.info(playerStrings.engine.radioRetry);
+    }).then((batch) => {
+      if (!batch || !stillEligible()) return;
+      const state = usePlayerStore.getState();
+      const fresh = pickAutoRadioBatch(batch, state.queue, AUTO_RADIO_BATCH_SIZE);
       if (fresh.length === 0) {
         throw new Error(playerStrings.engine.noSimilarTracks);
       }
       const toAppend = state.radioActive ? fresh : stampAutoRadioTracks(fresh, seedTitle);
       state.appendToQueue(toAppend);
       usePlayerStore.getState()._setAutoRadioStatus({ loading: false, error: null });
-    })()
+    })
       .catch((error: unknown) => {
-        if (usePlayerStore.getState().radioSession !== requestSession) return;
+        if (abort.signal.aborted || usePlayerStore.getState().accountId !== accountId ||
+            usePlayerStore.getState().radioSession !== radioSession) return;
         failedKey.current = attemptKey;
         const detail = userMessage(error);
         const message = radioActive
@@ -181,8 +197,8 @@ function useAutoRadio(offlineOnly: boolean) {
         toast.error(message);
       })
       .finally(() => {
-        if (inFlightTag.current === baseTag) {
-          inFlightTag.current = null;
+        if (inFlight.current?.abort === abort) {
+          inFlight.current = null;
           if (usePlayerStore.getState().autoRadioLoading) {
             usePlayerStore.getState()._setAutoRadioStatus({ loading: false });
           }
@@ -205,6 +221,8 @@ function useAutoRadio(offlineOnly: boolean) {
     offlineOnly,
     awaitingAutoRadio,
     retryNonce,
+    accountId,
+    approvedId,
   ]);
 }
 

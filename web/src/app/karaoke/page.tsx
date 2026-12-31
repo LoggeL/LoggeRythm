@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Track } from "@/types";
@@ -75,6 +76,9 @@ export default function KaraokeHubPage() {
         <header className={styles.heading}>
           <div className="min-w-0">
             <h1>{s.title}</h1>
+            <Link href="/karaoke/party" className="action-secondary mt-3 min-h-10 gap-2 px-4 text-sm">
+              <MicrophoneIcon width={16} height={16} aria-hidden />{s.karaokeJam}
+            </Link>
             <div className={styles.stats}>
               {library.isSuccess && entries && (
                 <>

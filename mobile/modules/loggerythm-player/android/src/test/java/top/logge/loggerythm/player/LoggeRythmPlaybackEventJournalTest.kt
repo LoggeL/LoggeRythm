@@ -606,6 +606,28 @@ class LoggeRythmPlaybackEventJournalTest {
         .put("release_date", "2026-07-16"),
     )
 
+  @Test
+  fun radioRecoveryKeepsTheOriginalFavoriteLeaseBeforeAndAfterJournalCommit() {
+    for (committed in listOf(true, false)) {
+      val journal = LoggeRythmPlaybackEventJournal(
+        listOf(radioEvent(1)),
+        uuidFactory(uuid(2), uuid(3), uuid(4)),
+      )
+      journal.commit(journal.previewEnqueueFavorite(metadata("42"), "playlist:1:0:42", true, NOW))
+      val claim = JSONObject(journal.claim(binding, 8, 60_000L, NOW))
+      val lease = claim.getString("leaseId")
+      assertEquals(2, claim.getJSONArray("events").length())
+      val ack = journal.previewAck(lease, uuid(1), NOW + 1L)
+      if (committed) journal.commit(ack)
+      journal.abort(ack)
+      journal.replace(ack.candidateEvents, NOW + 2L, invalidateLeases = false)
+      assertEquals(listOf(uuid(2)), journal.snapshot().map { it.eventId })
+      assertEquals(0, JSONObject(journal.claim(binding, 8, 60_000L, NOW + 3L)).getJSONArray("events").length())
+      assertTrue(journal.commit(journal.previewAck(lease, uuid(2), NOW + 4L)))
+      assertTrue(journal.snapshot().isEmpty())
+    }
+  }
+
   private fun metadata(id: String = "84"): LoggeRythmPlaybackEventTrackMetadata =
     LoggeRythmPlaybackEventTrackMetadata(
       id = id,

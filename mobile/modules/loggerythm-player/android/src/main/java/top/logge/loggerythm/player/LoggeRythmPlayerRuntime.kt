@@ -616,6 +616,11 @@ internal object LoggeRythmPlayerRuntime {
     if (mediaItems.isEmpty()) null else RuntimeBrowseSelection(mediaItems, 0)
   }
 
+  fun karaokeCookie(binding: LoggeRythmPersistedSessionBinding): String? = synchronized(lock) {
+    if (sessionBinding != binding) return@synchronized null
+    sessionCookieForCurrentOrigin()?.takeIf { it.first == binding.origin }?.second
+  }
+
   fun cookieFor(url: String): String? = synchronized(lock) {
     cookieVault.cookieFor(url)
   }

@@ -331,6 +331,8 @@ class PlayIdempotencyMigrationTests(unittest.TestCase):
         ]
         self.assertEqual(len(history_indexes), 1)
         self.assertEqual(history_indexes[0]["column_names"], ["user_id", "played_at"])
+        self.assertEqual([i["column_names"] for i in inspector.get_indexes("plays")
+                          if i["name"] == "ix_plays_user_deezer_id"], [["user_id", "deezer_id"]])
 
         event_id = uuid4().hex
         with engine.begin() as connection:

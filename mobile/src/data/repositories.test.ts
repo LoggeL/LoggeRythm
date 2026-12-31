@@ -5,6 +5,11 @@ import { musicRepository } from './repositories';
 
 const endpoints = vi.hoisted(() => ({
   searchTracks: vi.fn(),
+  searchLyrics: vi.fn(),
+  getKaraokeSongs: vi.fn(),
+  getKaraokeData: vi.fn(),
+  createKaraokeJam: vi.fn(),
+  karaokeTurn: vi.fn(),
   searchAlbums: vi.fn(),
   searchArtists: vi.fn(),
   searchPlaylists: vi.fn(),

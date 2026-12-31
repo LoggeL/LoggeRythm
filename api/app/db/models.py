@@ -428,6 +428,9 @@ class Play(Base):
         # order (history paging, stats windows, radar, Tagesmix seeds). The
         # implicit rowid makes the (played_at desc, id desc) cursor sort-free.
         Index("ix_plays_user_played_at", "user_id", "played_at"),
+        # Each candidate lyric hit checks scope. A user-only index makes a
+        # common word scan the entire history once per matching recording.
+        Index("ix_plays_user_deezer_id", "user_id", "deezer_id"),
         # The Hörjahr artwork proxy allowlists a URL by looking it up among the
         # user's play covers; without this index that probe scans all plays.
         Index("ix_plays_user_cover_url", "user_id", "cover_url"),
@@ -496,6 +499,8 @@ class PartySession(Base):
     playback_revision: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # A Karaoke Jam owns its own catalog and turns, never the player's music queue.
+    karaoke_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Party Auto-DJ: automatically append radio picks when queue runs low.
     auto_dj: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
@@ -586,6 +591,27 @@ class PartyGuest(Base):
     last_seen: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     session: Mapped["PartySession"] = relationship(back_populates="guests")
+
+
+class WeeklySelection(Base):
+    """The first non-empty weekly draw is shared by the app, Web and download jobs."""
+    __tablename__ = "weekly_selections"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    monday: Mapped[str] = mapped_column(String(10), nullable=False)
+    ticket: Mapped[str] = mapped_column(String(32), nullable=False)
+    tracks_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class RadarSource(Base):
+    """Last successful response for one listener and artist, across server restarts."""
+    __tablename__ = "radar_sources"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    artist_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    retry_after: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    tracks_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
 
 
 class StoredLyrics(Base):

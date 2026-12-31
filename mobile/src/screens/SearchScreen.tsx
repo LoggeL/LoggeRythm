@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Genre, Track } from '../api/types';
 import { ActionButton, EmptyState, ScreenHeader, SectionHeader, TrackRowSkeleton } from '../components/ui';
 import { RecentSearches } from '../components/search/RecentSearches';
+import { LyricResultRow } from '../components/search/LyricResultRow';
 import { SearchBar } from '../components/search/SearchBar';
 import {
   SearchLibraryLikesNotice,
@@ -242,10 +243,10 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   });
 
   const rememberCurrentQuery = useCallback(() => {
-    if (isSearchableQuery(normalizedInput)) {
+    if (tab !== 'lyrics' && isSearchableQuery(normalizedInput)) {
       recentSearches.remember(normalizedInput);
     }
-  }, [normalizedInput, recentSearches]);
+  }, [normalizedInput, recentSearches, tab]);
 
   const openTrackAlbum = useCallback(
     (params: AlbumRouteParams) => {
@@ -364,13 +365,14 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   // they are rows of the same result list, so a different tap semantic per
   // section would be surprising.
   const playWithRadio = useCallback(
-    (track: Track) => {
+    (track: Track, startAt?: number, fromLyrics = false) => {
       playlistRequest.current += 1;
       setStartingPlaylist(null);
       Keyboard.dismiss();
-      rememberCurrentQuery();
+      if (!fromLyrics) rememberCurrentQuery();
       setActionError(null);
-      void playTrackWithRadio(track).catch((error: unknown) => {
+      const playing = startAt === undefined ? playTrackWithRadio(track) : playTrackWithRadio(track, startAt);
+      void playing.catch((error: unknown) => {
         console.error('Search track playback failed', error);
         const base =
           error instanceof TrackRadioError ? strings.search.radioFailed : strings.search.playFailed;
@@ -510,7 +512,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
         />
       ) : null}
       {/* No result tabs or sort control on TV: the results follow the field directly. */}
-      {!tv.isTv && !importing && inputIsSearchable ? (
+      {!tv.isTv && !importing && (inputIsSearchable || browsing) ? (
         <SearchTabs
           tab={tab}
           onSelect={setTab}
@@ -545,7 +547,9 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
     </View>
   );
 
-  const browseBody = browsing ? (
+  const browseBody = browsing && tab === 'lyrics' ? (
+    <EmptyState testID="search-lyrics-idle" icon="text-search" title={strings.search.lyricShort} />
+  ) : browsing ? (
     <>
       <RecentSearches
         recent={recentSearches.recent}
@@ -601,7 +605,13 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
 
   // Progress, failures and the empty state of the remote search. Rendered as
   // the list row below the library section, so that section never moves.
-  const remoteStatus = !ready ? (
+  const remoteStatus = ready && tab === 'lyrics' && results.lyricInput !== 'ready' ? (
+    <EmptyState
+      testID="search-lyrics-hint"
+      icon="text-search"
+      title={results.lyricInput === 'short' ? strings.search.lyricShort : strings.search.lyricLong}
+    />
+  ) : !ready ? (
     <View style={styles.debounceWrap}>
       <SearchLoadingStatus
         testID="search-debounce-status"
@@ -668,6 +678,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             libraryTracks: library.shown,
             libraryNotice: library.likesIssue !== null,
             remoteStatus: true,
+            lyrics: ready && wanted.lyrics && results.lyricInput === 'ready' ? results.shownLyrics : [],
             artists: showRemoteRows && wanted.artist ? results.shownArtists : [],
             tracks: showRemoteRows && wanted.track ? results.shownTracks : EMPTY_TRACKS,
             albums: showRemoteRows && wanted.album ? results.shownAlbums : [],
@@ -696,6 +707,10 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       results.shownArtists,
       results.shownPlaylists,
       results.shownProfiles,
+      results.shownLyrics,
+      results.lyricInput,
+      ready,
+      wanted.lyrics,
       results.shownTracks,
       showRemoteRows,
       sharedTrackId,
@@ -750,6 +765,19 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             retryAfterSeconds={library.likesIssue.retryAfterSeconds}
             retryBusy={library.likesIssue.retryBusy}
             onRetry={library.likesIssue.retry}
+          />
+        );
+      case 'lyrics-header':
+        return (
+          <View testID="search-section-lyrics" style={styles.trackSectionHeader}>
+            <SectionHeader title={strings.search.tabs.lyrics} />
+          </View>
+        );
+      case 'lyric':
+        return (
+          <LyricResultRow
+            hit={row.hit}
+            onPlay={(at) => playWithRadio(row.hit.track, at, true)}
           />
         );
       case 'remote-status':

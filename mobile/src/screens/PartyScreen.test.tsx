@@ -58,6 +58,7 @@ vi.mock('../components/party/ConnectedPartyParts', () => ({
   ConnectedPartyQueueRow: 'QueueRow',
   ConnectedPartySearchResultRow: 'SearchResultRow',
 }));
+vi.mock('../components/party/KaraokeRoom', () => ({ KaraokeRoom: 'KaraokeRoom' }));
 vi.mock('../components/party/PartyHeader', () => ({ PartyHeader: 'PartyHeader' }));
 vi.mock('../components/party/PartyMembers', () => ({ PartyMembers: 'PartyMembers' }));
 vi.mock('../components/party/PartyNotices', () => ({

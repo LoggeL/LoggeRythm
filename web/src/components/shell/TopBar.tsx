@@ -48,7 +48,7 @@ export default function TopBar() {
           onSubmit={() => search.submit()}
           onClear={search.clear}
           inputRef={inputRef}
-          placeholder={s.nav.search}
+          placeholder={search.tab === "lyrics" ? s.searchLine : s.searchMusic}
           className="w-full max-w-xl max-sm:gap-2 max-sm:px-3"
           inputProps={{
             "data-global-search-input": "",

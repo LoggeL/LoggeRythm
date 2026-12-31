@@ -5,7 +5,7 @@ export const releaseRadarStrings = defineStrings({
   de: {
     title: "Dein Release Radar",
     /** The rule that puts a track into the Release Radar, as one sentence. */
-    rule: "Neue Releases von Künstler:innen, denen du folgst oder die du in den letzten 90 Tagen mindestens zweimal gehört hast.",
+    rule: "Wir prüfen deine Abos im Wechsel mit den meistgehörten Künstler:innen, die du in den letzten 90 Tagen mindestens zweimal gehört hast.",
     /** `…Before` texts are followed by the artist's name. */
     followedBefore: "Du folgst ",
     followed: "Von dir gefolgt",
@@ -36,7 +36,7 @@ export const releaseRadarStrings = defineStrings({
   },
   en: {
     title: "Your Release Radar",
-    rule: "New releases from artists you follow or have played at least twice in the last 90 days.",
+    rule: "We rotate through the artists you follow and your most played artists with at least two plays in the last 90 days.",
     followedBefore: "You follow ",
     followed: "Followed by you",
     playedBefore: (plays) => `Played ${plays}×: `,

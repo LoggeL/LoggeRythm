@@ -683,6 +683,15 @@ class LoggeRythmPersistedStateTest {
     }
   }
 
+  @Test
+  fun radioRestorationKeepsASkipDuringSaveOnlyForAnExactQueueIdentity() {
+    val saved = sampleState()
+    assertEquals(saved.copy(activeIndex = 0, positionMs = 930L), saved.withRadioPlayhead(0, "one", 930L))
+    assertEquals(saved, saved.withRadioPlayhead(1, "one", 800L))
+    assertEquals(saved, saved.withRadioPlayhead(-1, null, 800L))
+    assertEquals(0L, saved.withRadioPlayhead(1, "two", -1L).positionMs)
+  }
+
   private fun sampleState(
     sleep: LoggeRythmPersistedSleepState? = null,
     activeIndex: Int = 1,

@@ -3,6 +3,7 @@ import { defineStrings } from "@/lib/i18n";
 /** The karaoke page: songbook with filters, song details and the empty state. */
 export const songbookStrings = defineStrings({
   de: {
+    karaokeJam: "Karaoke-Runde",
     title: "Karaoke-Studio",
     songsReady: (count: number) => `${count} ${count === 1 ? "Song bereit" : "Songs bereit"}`,
     inPreparation: (count: number) => `${count} in Vorbereitung`,
@@ -105,6 +106,7 @@ export const songbookStrings = defineStrings({
     },
   },
   en: {
+    karaokeJam: "Karaoke Jam",
     title: "Karaoke studio",
     songsReady: (count) => `${count} ${count === 1 ? "song" : "songs"} ready`,
     inPreparation: (count) => `${count} being prepared`,

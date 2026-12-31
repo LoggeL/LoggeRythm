@@ -990,7 +990,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     this.enqueueQueue(logicalName, mediaItems, startIndex, 0, false);
   }
 
-  async startQueue(mediaItems: readonly MediaItem[], startIndex: number): Promise<void> {
+  async startQueue(mediaItems: readonly MediaItem[], startIndex: number, position = 0): Promise<void> {
     // A separate play command could resume the previous song if native rejects
     // the new timeline. replaceQueue validates the whole request before playing.
     if (mediaItems.length > MAX_NATIVE_QUEUE_ITEMS) {
@@ -999,7 +999,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
       );
     }
     return new Promise<void>((resolve, reject) => {
-      this.enqueueQueue('replaceQueue', mediaItems, startIndex, 0, true, (failure) => {
+      this.enqueueQueue('replaceQueue', mediaItems, startIndex, position, true, (failure) => {
         if (failure !== undefined) reject(failure);
         else resolve();
       });

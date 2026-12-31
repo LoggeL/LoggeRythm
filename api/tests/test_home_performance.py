@@ -255,16 +255,16 @@ class MixesSingleFlightTests(unittest.TestCase):
         now = time.monotonic()
         with home._mixes_cache.lock:
             for index in range(home._MIXES_CACHE_MAX):
-                home._mixes_cache.cache[(_owner(index), frozenset())] = (now - 256 + index, [])
+                home._mixes_cache.cache[(_owner(index), frozenset(), home.date.today())] = (now - 256 + index, [])
 
         with patch.object(home, "_build_mixes", return_value=[]):
             home.mixes(_fake_user(999), Session())
 
         with home._mixes_cache.lock:
             self.assertEqual(len(home._mixes_cache.cache), home._MIXES_CACHE_MAX)
-            self.assertNotIn((_owner(0), frozenset()), home._mixes_cache.cache)
-            self.assertIn((_owner(1), frozenset()), home._mixes_cache.cache)
-            self.assertIn((_owner(999), frozenset()), home._mixes_cache.cache)
+            self.assertNotIn((_owner(0), frozenset(), home.date.today()), home._mixes_cache.cache)
+            self.assertIn((_owner(1), frozenset(), home.date.today()), home._mixes_cache.cache)
+            self.assertIn((_owner(999), frozenset(), home.date.today()), home._mixes_cache.cache)
 
 
 class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):

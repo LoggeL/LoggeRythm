@@ -166,6 +166,29 @@ function harness(initialActive: number | null = 1) {
 describe('PartySession', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('streams karaoke turns without publishing, detaching or replacing personal playback', async () => {
+    const h = harness(null);
+    const song = { track_id: '13', title: 'Moon', artist: 'Test' };
+    const next = { id: '1', singer: 'Me', singer_key: 'u:2', song };
+    const room = { revision: 1, songs: [song], current: null, queue: [next] };
+    const state = party({ karaoke: room, current_index: -1, is_playing: false, tracks: [] });
+    h.session.enter(state.code, state);
+    await h.settle();
+    h.playerChanged();
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    h.tick(PARTY_FOLLOW_INTERVAL_MS);
+    h.streams[0].onState({ ...state, karaoke: { ...room, revision: 2, current: next, queue: [] } });
+    h.session.receiveKaraoke(state);
+    await h.settle();
+    expect(h.session.getSnapshot().party?.karaoke?.current).toEqual(next);
+    expect(h.session.getSnapshot().detached).toBe(false);
+    expect(h.session.isFollowingParty()).toBe(false);
+    expect(h.deps.syncQueue).not.toHaveBeenCalled();
+    expect(h.deps.repository.partySetPlayback).not.toHaveBeenCalled();
+    expect(h.deps.player.pause).not.toHaveBeenCalled();
+    expect(h.deps.player.play).not.toHaveBeenCalled();
+  });
+
   it('joins, opens the live stream and mirrors the party into the player', async () => {
     const h = harness();
     h.session.enter('ABC123');

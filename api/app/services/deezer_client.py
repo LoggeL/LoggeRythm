@@ -28,7 +28,7 @@ from urllib3.exceptions import ReadTimeoutError
 
 from ..config import DEEZER_ARL, DEEZER_PUBLIC_API, DEEZER_QUALITY
 from ..identifiers import is_deezer_id
-from . import deezer, deezer_settings
+from . import catalog_requests, deezer, deezer_settings
 from .deezer_rate_limit import (
     DeezerClientError,
     DeezerRateLimiter,
@@ -548,6 +548,7 @@ def _public_get(
         next_acquire_wait = max_wait_sec
 
         try:
+            catalog_requests.attempted()
             resp = _public_session.get(
                 f"{DEEZER_PUBLIC_API}{path}",
                 timeout=_SEARCH_HTTP_TIMEOUT if interactive else _PUBLIC_HTTP_TIMEOUT,
@@ -1186,7 +1187,7 @@ def normalize_public_tracks(
         with ThreadPoolExecutor(max_workers=worker_count) as pool:
             for track_id, refs in zip(
                 missing_ids,
-                pool.map(_full_public_artist_refs, missing_ids),
+                pool.map(catalog_requests.worker(_full_public_artist_refs), missing_ids),
                 strict=True,
             ):
                 fetched_refs[track_id] = refs
@@ -1197,7 +1198,7 @@ def normalize_public_tracks(
         with ThreadPoolExecutor(max_workers=worker_count) as pool:
             for track_id, isrc in zip(
                 missing_isrc_ids,
-                pool.map(track_isrc, missing_isrc_ids),
+                pool.map(catalog_requests.worker(track_isrc), missing_isrc_ids),
                 strict=True,
             ):
                 fetched_isrcs[track_id] = isrc

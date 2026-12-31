@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getGuestPartyState: vi.fn(),
   guestSearchTracks: vi.fn(),
   guestAddPartyTrack: vi.fn(),
+  guestKaraokeTurn: vi.fn(),
   guestLeaveParty: vi.fn(),
   stateSlots: [] as unknown[],
   stateCursor: 0,
@@ -58,8 +59,11 @@ vi.mock('../../api/guestParty', () => ({
   getGuestPartyState: mocks.getGuestPartyState,
   guestSearchTracks: mocks.guestSearchTracks,
   guestAddPartyTrack: mocks.guestAddPartyTrack,
+  guestKaraokeTurn: mocks.guestKaraokeTurn,
   guestLeaveParty: mocks.guestLeaveParty,
 }));
+
+vi.mock('./GuestKaraoke', () => ({ GuestKaraoke: 'GuestKaraoke' }));
 
 vi.mock('../ui', () => ({
   ActionButton: 'ActionButton',
@@ -100,10 +104,10 @@ function press(tree: ReturnType<typeof renderEntry>, testID: string) {
   return (byTestId(tree, testID).props.onPress as () => void | Promise<void>)();
 }
 
-async function joinGuest(code = 'ABC123') {
+async function joinGuest(code = 'ABC123', party = sampleParty) {
   mocks.joinPartyAsGuest.mockResolvedValueOnce({
     session: { origin: 'https://loggerythm.logge.top', code, cookieHeader: 'sf_party_guest=sample' },
-    state: { ...sampleParty, code },
+    state: { ...party, code },
   });
   await press(renderEntry(), 'login-guest-jam');
   const form = renderEntry();
@@ -117,6 +121,40 @@ describe('GuestJamEntry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.stateSlots = [];
+  });
+
+  it('uses the guest cookie and only the setlist, keeping newer live turns over a late refresh', async () => {
+    const karaoke = { revision: 1, queue: [], current: null, songs: [{ track_id: '13', title: 'Moon', artist: 'Test' }] };
+    const state = { ...sampleParty, karaoke };
+    const guest = await joinGuest('ABC123', state);
+    expect(queryByTestId(guest, 'guest-jam-search-input')).toBeNull();
+    expect(queryByTestId(guest, 'guest-jam-queue')).toBeNull();
+    const props = byTestId(guest, 'guest-jam-karaoke').props;
+    mocks.guestKaraokeTurn.mockResolvedValueOnce({ ...state, karaoke: { ...karaoke, revision: 2 } });
+    await (props.onAction as (action: string, target: string) => Promise<void>)('request', '13');
+    expect(mocks.guestKaraokeTurn).toHaveBeenCalledWith(props.session, 'request', '13');
+    expect(mocks.guestAddPartyTrack).not.toHaveBeenCalled();
+    mocks.getGuestPartyState.mockResolvedValueOnce(state);
+    await press(renderEntry(), 'guest-jam-refresh');
+    expect((byTestId(renderEntry(), 'guest-jam-karaoke').props.party as PartyState).karaoke?.revision).toBe(2);
+    (props.onLost as (issue: string) => void)('closed');
+    expect(queryByTestId(renderEntry(), 'guest-jam-karaoke')).toBeNull();
+  });
+
+  it('does not report a kick when its own karaoke leave races the membership stream', async () => {
+    const karaoke = { revision: 1, queue: [], current: null, songs: [{ track_id: '13', title: 'Moon', artist: 'Test' }] };
+    const state = { ...sampleParty, karaoke };
+    const guest = await joinGuest('ABC123', state);
+    const props = byTestId(guest, 'guest-jam-karaoke').props;
+    mocks.guestLeaveParty.mockImplementationOnce(async () => {
+      (props.onState as (latest: PartyState) => void)({ ...state, members: [] });
+      (props.onLost as (message: string) => void)('Kicked');
+    });
+    await press(guest, 'guest-jam-leave');
+    (props.onState as (latest: PartyState) => void)(state);
+    expect(queryByTestId(renderEntry(), 'guest-jam-error')).toBeNull();
+    expect(byTestId(renderEntry(), 'guest-jam-modal').props.visible).toBe(false);
+    expect(queryByTestId(renderEntry(), 'guest-jam-karaoke')).toBeNull();
   });
 
   it.each([401, 403, 404])('clears the queue and allows a new code on an HTTP %i guest refresh', async (status) => {

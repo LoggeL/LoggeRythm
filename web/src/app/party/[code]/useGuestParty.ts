@@ -60,6 +60,7 @@ export function useGuestParty(code: string) {
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamRetry, setStreamRetry] = useState(0);
   const busy = useRef(false);
+  const exiting = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -96,10 +97,19 @@ export function useGuestParty(code: string) {
   };
 
   const joined = phase.kind === "joined";
+  const singing = phase.kind === "joined" && !!phase.party.karaoke;
+  const receiveKaraoke = useCallback((party: PartyLiveState) => {
+    const receivedAt = Date.now();
+    setPhase(prev => {
+      if (prev.kind !== "joined" || prev.party.code !== party.code) return prev;
+      if (prev.party.karaoke && party.karaoke && prev.party.karaoke.revision > party.karaoke.revision) return prev;
+      return { kind: "joined", party, receivedAt };
+    });
+  }, []);
   useEffect(() => {
-    if (!joined) return;
+    if (!joined || leaving) return;
     let cancelled = false;
-    void api
+    if (!singing) void api
       .partyCachedTracks(code)
       .then((res) => {
         if (cancelled) return;
@@ -120,6 +130,8 @@ export function useGuestParty(code: string) {
         toast.error(message);
       });
     const dispose = openPartyStream(code, (party) => {
+      // A voluntary leave can trigger the member update before the HTTP response.
+      if (cancelled || exiting.current) return;
       if (party.ended) {
         const reason = partyStrings.endedByHost;
         toast.info(reason);
@@ -131,6 +143,10 @@ export function useGuestParty(code: string) {
         const reason = partyStrings.removedByHost;
         toast.error(reason);
         setPhase({ kind: "ended", reason });
+        return;
+      }
+      if (party.karaoke) {
+        receiveKaraoke(party);
         return;
       }
       const newlyStored = party.tracks
@@ -154,7 +170,7 @@ export function useGuestParty(code: string) {
       cancelled = true;
       dispose();
     };
-  }, [code, joined, streamRetry]);
+  }, [code, joined, leaving, singing, receiveKaraoke, streamRetry]);
 
   const join = async (nickname: string) => {
     setJoining(true);
@@ -190,6 +206,7 @@ export function useGuestParty(code: string) {
   const leave = async () => {
     if (busy.current) return;
     busy.current = true;
+    exiting.current = true;
     setLeaving(true);
     try {
       await api.leaveParty(code);
@@ -198,6 +215,7 @@ export function useGuestParty(code: string) {
       toast.error(partyFailureMessage(partyStrings.leaveFailed, cause));
     } finally {
       busy.current = false;
+      exiting.current = false;
       setLeaving(false);
     }
   };
@@ -208,6 +226,7 @@ export function useGuestParty(code: string) {
 
   return {
     phase,
+    receiveKaraoke,
     cachedIds,
     cacheError,
     streamError,

@@ -88,10 +88,11 @@ export default function HomePage() {
       {recent.length > 0 ? (
         <section aria-labelledby="resume-heading">
           <SectionHeader id="resume-heading" title={s.resume} href="/library?tab=recent" linkLabel={s.openHistory} />
-          <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:gap-3 lg:grid-cols-3">
             {recent.slice(0, QUICK_TILE_COUNT).map((track, index) => (
               <QuickTile
                 key={`${track.id}-${index}`}
+                trackId={track.id}
                 title={track.title}
                 subtitle={trackArtistLabel(track)}
                 cover={track.cover}

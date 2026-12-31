@@ -830,7 +830,7 @@ class LoggeRythmPlayerModule(
           completion,
         ) { result ->
           result.fold(
-            onSuccess = { promise.resolve(null) },
+            onSuccess = { outcome -> promise.resolve(outcome.wireValue) },
             onFailure = { error -> reject(promise, error) },
           )
         }

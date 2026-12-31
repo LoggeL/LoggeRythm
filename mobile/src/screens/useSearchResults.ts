@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { ArtistSummary, PlaylistSearchResult, Track } from '../api/types';
+import type { ArtistSummary, LyricHit, PlaylistSearchResult, Track } from '../api/types';
 import type { SearchIssueOwner } from '../components/search/SearchFeedback';
 import { musicQueries } from '../data';
 import type { AlbumCard } from '../domain/catalog';
@@ -9,6 +9,7 @@ import type { Friend } from '../social/sendToFriend/api';
 import { usePeopleSearch } from '../social/sendToFriend/queries';
 import { withoutLibraryTracks } from './searchLibraryModel';
 import {
+  lyricSearchInput,
   resultLimit,
   sortSearchTracks,
   wantedSearchEntities,
@@ -22,6 +23,7 @@ import {
   type SearchRemoteQueryLike,
 } from './searchRemoteState';
 
+const EMPTY_LINES: readonly LyricHit[] = [];
 const EMPTY_TRACKS: readonly Track[] = [];
 const EMPTY_ALBUMS: readonly AlbumCard[] = [];
 const EMPTY_ARTISTS: readonly ArtistSummary[] = [];
@@ -80,7 +82,14 @@ export function useSearchResults({
   libraryTracks,
   tvMode = false,
 }: SearchResultsInput) {
-  const wanted = useMemo(() => wantedSearchEntities(tab), [tab]);
+  const wanted = useMemo(() => wantedSearchEntities(tab, query), [tab, query]);
+  const lyricInput = lyricSearchInput(query);
+  const lyricsQuery = useQuery({
+    ...musicQueries.searchLyrics(accountScope, query),
+    enabled: ready && wanted.lyrics && lyricInput === 'ready',
+  });
+  const lines = lyricsQuery.data ?? EMPTY_LINES;
+  const shownLyrics = useMemo(() => limited(lines, tab, 'lyrics', tvMode), [lines, tab, tvMode]);
 
   const tracksQuery = useQuery({
     ...musicQueries.searchTracks(accountScope, query),
@@ -153,6 +162,12 @@ export function useSearchResults({
   });
 
   const entityQueries: OwnedQuery<SearchEntity>[] = [
+    ...(wanted.lyrics ? [{
+      key: 'lyrics' as const,
+      query: lyricsQuery,
+      itemCount: lines.length,
+      retry: () => { void lyricsQuery.refetch(); },
+    }] : []),
     ...(wanted.track ? [{
       key: 'track' as const,
       query: tracksQuery,
@@ -220,6 +235,8 @@ export function useSearchResults({
 
   return {
     wanted,
+    lyricInput,
+    shownLyrics,
     foundTracks,
     tracks,
     shownTracks,

@@ -10,6 +10,7 @@ from ..db.upsert import upsert
 from ..identifiers import is_deezer_id
 from ..schemas.track import ArtistSummary
 from ..services.library_pins import unpin
+from ..services.radar_rotation import prune_sources
 
 router = APIRouter(prefix="/api/me/following/artists", tags=["follows"])
 
@@ -87,5 +88,6 @@ def unfollow_artist(
         )
     )
     unpin(db, "artist", [artist_id], user_id=user.id)
+    prune_sources(db, user.id)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

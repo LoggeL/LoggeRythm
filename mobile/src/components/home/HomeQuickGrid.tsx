@@ -155,6 +155,8 @@ export interface RecentCardProps extends TvFocusProps {
   play: RecentPlay;
   testID: string;
   occurrence: TrackOccurrenceTarget;
+  pausedPosition?: number | null;
+  sharedPlayback?: boolean;
   busy: boolean;
   disabled: boolean;
   onPlay: () => void;
@@ -179,6 +181,8 @@ export function HomeRecentCard({
   play,
   testID,
   occurrence,
+  pausedPosition,
+  sharedPlayback,
   busy,
   disabled,
   onPlay,
@@ -193,7 +197,13 @@ export function HomeRecentCard({
   focused = false,
   focusedStyle,
 }: RecentCardProps) {
-  const presentation = useTrackPresentation({ trackId: play.id, ...occurrence });
+  const local = useTrackPresentation({ trackId: play.id, ...occurrence });
+  const presentation = sharedPlayback ? { ...local, active: false, playback: 'inactive' as const } : local;
+  const time = presentation.active && pausedPosition != null && pausedPosition > 0
+    ? Math.floor(pausedPosition / 60) + ':' + String(pausedPosition % 60).padStart(2, '0')
+    : null;
+  const status = presentation.playback === 'playing' ? strings.home.playingNow
+    : time ? strings.home.resumeAt(time) : null;
   const working = busy || presentation.playback === 'buffering';
   const artistLabel = trackArtistLabel(play);
   const [focusController] = useState(createFocusRingController);
@@ -202,7 +212,9 @@ export function HomeRecentCard({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={strings.home.playTrack(play.title, artistLabel)}
+      accessibilityLabel={status
+        ? [play.title, artistLabel, presentation.playback === 'playing' ? strings.common.pause : status].join(', ')
+        : strings.home.playTrack(play.title, artistLabel)}
       accessibilityState={{ disabled, busy: working, selected: presentation.active }}
       disabled={disabled}
       focusable={focusable ?? !disabled}
@@ -259,7 +271,11 @@ export function HomeRecentCard({
           >
             {play.title}
           </AppText>
-          {artistLabel.length > 0 ? (
+          {status ? (
+            <AppText variant="caption" color="accent" numberOfLines={1} style={subtitleStyle}>
+              {status}
+            </AppText>
+          ) : artistLabel.length > 0 ? (
             <AppText
               variant="caption"
               color="secondary"

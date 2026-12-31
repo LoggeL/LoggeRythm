@@ -43,6 +43,8 @@ export const queryKeys = {
     root: () => [...root, 'search'] as const,
     scoped: (scope: QueryScope) =>
       [...queryKeys.search.root(), 'scope', scalar(scope, 'search scope')] as const,
+    lyrics: (scope: QueryScope, query: string) =>
+      [...queryKeys.search.scoped(scope), 'lyrics', normalizeSearchQuery(query)] as const,
     tracks: (scope: QueryScope, query: string) =>
       [...queryKeys.search.scoped(scope), 'track', normalizeSearchQuery(query)] as const,
     albums: (scope: QueryScope, query: string) =>

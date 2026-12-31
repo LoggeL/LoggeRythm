@@ -54,6 +54,7 @@ export default function PartySessionManager() {
   const code = usePartyStore((s) => s.code);
   const active = usePartyStore((s) => s.active);
   const party = usePartyStore((s) => s.party);
+  const musicJam = active && !party?.karaoke;
   const isHost = usePartyStore((s) => s.isHost);
   const guestsCanControl = usePartyStore((s) => s.guestsCanControl);
   const listenLocally = usePartyStore((s) => s.listenLocally);
@@ -169,6 +170,11 @@ export default function PartySessionManager() {
         return;
       }
 
+      if (next.karaoke) {
+        usePartyStore.getState().applyPartyState(next);
+        return;
+      }
+
       const storedIds = next.tracks
         .filter((track) => track.is_stored || track.load_state === "ready")
         .map((track) => track.deezer_id);
@@ -273,7 +279,7 @@ export default function PartySessionManager() {
   useEffect(() => {
     const reattached = prevDetachedRef.current && !detached;
     prevDetachedRef.current = detached;
-    if (!reattached || !active || !party) return;
+    if (!reattached || !active || !party || party.karaoke) return;
     const tracks = party.tracks.map(partyTrackToTrack);
     const itemIds = party.tracks.map((entry) => entry.id);
     applyingPartyFrameDepth.current += 1;
@@ -294,7 +300,7 @@ export default function PartySessionManager() {
 
   // Install/refresh PartyBridge & local audio suppression whenever Jam permissions or tracks change.
   useEffect(() => {
-    if (!code || !party || !active || detached) {
+    if (!code || !party || !active || party.karaoke || detached) {
       releaseLocalPartyOwnership();
       return;
     }
@@ -367,7 +373,7 @@ export default function PartySessionManager() {
   // Detach when local player starts non-party music; as host, broadcast valid
   // party playback transitions, manual seeks, track advances, and heartbeats.
   useEffect(() => {
-    if (!code || !active || detached) return;
+    if (!code || !musicJam || detached) return;
 
     const broadcast = (reason: "change" | "heartbeat", posOverride?: number) => {
       const partyStore = usePartyStore.getState();
@@ -390,7 +396,7 @@ export default function PartySessionManager() {
     const unsubscribe = usePlayerStore.subscribe((state, previous) => {
       if (applyingPartyFrameDepth.current > 0) return;
       const partyStore = usePartyStore.getState();
-      if (partyStore.exitingCode === code || partyStore.detached) return;
+      if (partyStore.exitingCode === code || partyStore.detached || partyStore.party?.karaoke) return;
 
       // Playing a track/playlist outside the Jam detaches local playback instead
       // of spamming 409 errors or having the next Jam frame clobber local audio.
@@ -432,11 +438,11 @@ export default function PartySessionManager() {
       unsubscribe();
       window.clearInterval(interval);
     };
-  }, [code, active, isHost, detached]);
+  }, [code, musicJam, isHost, detached]);
 
   // Non-host signed-in member: follow host playback (locally or display-only).
   useEffect(() => {
-    if (!code || !active || isHost || detached) return;
+    if (!code || !musicJam || isHost || detached) return;
     const reconcile = () => {
       // The final SSE frame or a detach can beat React's interval cleanup.
       const current = usePartyStore.getState();
@@ -463,7 +469,7 @@ export default function PartySessionManager() {
     reconcile();
     const interval = window.setInterval(reconcile, 1000);
     return () => window.clearInterval(interval);
-  }, [code, active, isHost, detached, listenLocally, hostIsPlaying, hostPosition, hostUpdatedAt]);
+  }, [code, musicJam, isHost, detached, listenLocally, hostIsPlaying, hostPosition, hostUpdatedAt]);
 
   return null;
 }

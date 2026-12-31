@@ -143,6 +143,8 @@ export interface PlaybackEventDrainerDependencies {
     track: Track,
     requestedLiked: boolean,
   ): Promise<void>;
+  onRadioInterrupted?(restored: boolean): void;
+  onFavoriteSyncFailed?(error: unknown): void;
   onFavoriteFailed?(
     track: Track,
     requestedLiked: boolean,
@@ -581,6 +583,7 @@ export class PlaybackEventDrainer {
     let completed = 0;
     let retried = 0;
     for (const event of claim.events) {
+      let acknowledged = false;
       try {
         if (event.type === 'PLAY') {
           await this.dependencies.recordPlay(
@@ -627,6 +630,7 @@ export class PlaybackEventDrainer {
             event.eventId,
           );
           completed += 1;
+          acknowledged = true;
           if (this.dependencies.onFavoriteUpdated !== undefined) {
             try {
               await this.dependencies.onFavoriteUpdated(
@@ -637,11 +641,8 @@ export class PlaybackEventDrainer {
             } catch (reconcileError) {
               // The server favorite and native state are already confirmed; surface reconciliation
               // failure loudly without rolling back the confirmed server mutation.
-              this.dependencies.onFavoriteFailed?.(
-                track,
-                event.requestedLiked,
-                reconcileError,
-              );
+              if (!this.dependencies.onFavoriteSyncFailed) throw reconcileError;
+              this.dependencies.onFavoriteSyncFailed(reconcileError);
             }
           }
         } else {
@@ -659,14 +660,26 @@ export class PlaybackEventDrainer {
             expectedActiveMediaId: event.activeMediaId,
             items,
           });
-          await this.dependencies.native.completeRadioPlaybackEvent(
+          const outcome = await this.dependencies.native.completeRadioPlaybackEvent(
             claim.leaseId,
             event.eventId,
             payload,
           );
           completed += 1;
+          acknowledged = true;
+          if (outcome === 'radio-restored' || outcome === 'radio-reopen') {
+            this.dependencies.onRadioInterrupted?.(outcome === 'radio-restored');
+          } else if (outcome != null && outcome !== 'radio-superseded') {
+            throw new PlaybackEventDrainError('radio-publication-outcome-invalid');
+          }
+          if (outcome === 'radio-reopen' || outcome === 'radio-superseded') {
+            // Leases for this account are no longer valid. Reclaim remaining events on rebind.
+            this.followUpRequested = false;
+            break;
+          }
         }
       } catch (error) {
+        if (acknowledged) throw error;
         const invalidationAuthority =
           this.dependencies.authoritativeSessionInvalidation(error);
         if (invalidationAuthority !== null) {

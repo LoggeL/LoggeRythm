@@ -81,7 +81,7 @@ from .services import (
     storage,
 )
 from .services import diagnostics as diagnostics_service
-from .services import lyrics_jobs
+from .services import lyric_search, lyrics_jobs
 from .services.dj import service as dj_service
 from .services.karaoke import service as karaoke_service
 
@@ -198,6 +198,7 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     PartySession.__table__.c.playback_changed_by,
     PartySession.__table__.c.playback_revision,
     PartySession.__table__.c.auto_dj,
+    PartySession.__table__.c.karaoke_json,
     StoredTrack.__table__.c.requested_by_user_id,
     StoredTrack.__table__.c.request_source,
     StoredTrack.__table__.c.audio_format,
@@ -290,7 +291,7 @@ _PORTABLE_INDEX_MIGRATIONS = (
         index
         for index in Play.__table__.indexes
         if index.name
-        in {"uq_play_user_event_id", "ix_plays_user_played_at", "ix_plays_user_cover_url"}
+        in {"uq_play_user_event_id", "ix_plays_user_played_at", "ix_plays_user_cover_url", "ix_plays_user_deezer_id"}
     ),
     *(
         index
@@ -533,6 +534,7 @@ def _startup() -> ExitStack:
     init_db()
     _run_column_migrations()
     _run_data_migrations()
+    lyric_search.install_index(engine)
     _bootstrap_admin()
     import_jobs.fail_interrupted()  # jobs a previous process left running
     deezer_client.init_session()

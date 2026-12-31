@@ -33,6 +33,9 @@ const nullComponent = moduleUrl(
   "export default function Component() { return null; }",
 );
 const stubs = {
+  "@/lib/api": moduleUrl("export const api = {};"),
+  "@/hooks/useAuth": moduleUrl("export const useMe = () => ({ data: { id: 17 } });"),
+  "@/lib/format": new URL("../src/lib/format.ts", import.meta.url).href,
   react: moduleUrl(
     `import * as React from ${JSON.stringify(reactUrl)}; export * from ${JSON.stringify(reactUrl)}; export function useState(initial) { const fixture = globalThis.__searchScreenFixture; const index = fixture.stateIndex++; return React.useState(index in fixture.states ? fixture.states[index] : initial); }`,
   ),
@@ -114,6 +117,7 @@ await compileInto(stubs, [
   ["@/components/icons", "src/components/icons.tsx"],
   ["@/components/feedbackIcons", "src/components/feedbackIcons.tsx"],
   ["@/hooks/useCatalogSearch", "src/hooks/useCatalogSearch.ts"],
+  ["@/hooks/useLyricSearch", "src/hooks/useLyricSearch.ts"],
   ["@/lib/searchFeedback", "src/lib/searchFeedback.ts"],
   ["@/components/SearchFeedback", "src/components/SearchFeedback.tsx"],
   ["@/components/browse/BrowseTile", "src/components/browse/BrowseTile.tsx"],
@@ -124,6 +128,7 @@ await compileInto(stubs, [
   ["./_components/ResultSection", "src/app/search/_components/ResultSection.tsx"],
   ["./_components/TopHit", "src/app/search/_components/TopHit.tsx"],
   ["./_components/TrackResults", "src/app/search/_components/TrackResults.tsx"],
+  ["./_components/LyricResults", "src/app/search/_components/LyricResults.tsx"],
   ["./_components/LibraryResults", "src/app/search/_components/LibraryResults.tsx"],
   ["./_components/ArtistResults", "src/app/search/_components/ArtistResults.tsx"],
   ["./_components/AlbumResults", "src/app/search/_components/AlbumResults.tsx"],
@@ -205,15 +210,18 @@ function screen({
     clear: () => fixture.historyCalls.push(["clear"]),
   };
   fixture.radio = [];
+  fixture.seeks = [];
   fixture.toggles = 0;
   fixture.player = {
     radioSession: 0,
+    seek: (t) => fixture.seeks.push(t),
     queue: [],
     index: -1,
     toggle: () => {
       fixture.toggles += 1;
     },
     playQueue: (tracks, index, title, radio) => {
+      fixture.player.queue = tracks; fixture.player.index = index; fixture.player.isPlaying = true;
       if (radio) fixture.radio.push(radio.station);
       fixture.played.push({ tracks, index, title });
     },
@@ -232,7 +240,7 @@ function requestedEntities() {
 test("empty search makes no catalog requests and directs browsing to Discover", () => {
   const html = screen();
   assert.deepEqual(requestedEntities(), []);
-  assert.equal(fixture.requests.length, 5);
+  assert.equal(fixture.requests.length, 6);
   assert.doesNotMatch(html, /<input|role="search"/);
   assert.match(html, /href="\/genre"/);
   assert.match(html, /href="\/genre#stimmungen"/);
@@ -250,6 +258,7 @@ test("search fetches just the selected entity while All includes each entity", (
     "album",
     "playlist",
     "profile",
+    "lyrics",
   ]);
   screen({ query: "Jörg", tab: "profile" });
   assert.deepEqual(requestedEntities(), ["profile"]);
@@ -384,7 +393,8 @@ test("starting a result records the search however playback was triggered", () =
   const topHit = fixture.buttons.find((button) => button["aria-label"] === "Zulu von undefined abspielen");
   assert.ok(topHit, "the top-hit track card is rendered");
   topHit.onClick();
-  assert.equal(fixture.played.length, 2);
+  assert.equal(fixture.played.length, 1, "the current track keeps its queue");
+  assert.equal(fixture.toggles, 1);
   assert.deepEqual(fixture.historyCalls, [["remember", "Zulu"], ["remember", "Zulu"]]);
 });
 
@@ -592,6 +602,7 @@ test("preparing, single-entity tabs, and import detach disabled query keys immed
       ["album", "", false],
       ["playlist", "", false],
       ["profile", "", false],
+      ["lyrics", "", false],
     ],
   );
   screen({ query: "Queen", tab: "track" });
@@ -603,6 +614,7 @@ test("preparing, single-entity tabs, and import detach disabled query keys immed
       ["album", "", false],
       ["playlist", "", false],
       ["profile", "", false],
+      ["lyrics", "", false],
     ],
   );
   screen({ query: "Queen", importing: true });
@@ -687,4 +699,36 @@ test("rate limits share one countdown, while unrelated failures remain retryable
   screen({ query: "Queen", errors: { track: ready, artist: ready, playlist: "HTTP 503" } });
   buttonWithText("Erneut versuchen").onClick();
   assert.deepEqual(fixture.retries, ["track", "artist", "playlist"]);
+});
+
+test("a single main search word keeps the catalog hit and direct access to the last chorus", () => {
+  const song = songs[0];
+  const data = { track: songs, lyrics: [{ track: song, excerpt: "An der Haltestelle",
+    highlights: [2], times: [4, 20, 33, 56, 83], approximate: false }] };
+  const all = screen({ query: "Haltestelle", data });
+  assert.match(all, /Alle 5 Stellen/);
+  assert.match(all, /1:23/);
+  assert.doesNotMatch(all, /ab 0:33 abspielen/);
+  assert.ok(all.indexOf("Top-Treffer") >= 0 && all.indexOf("Top-Treffer") < all.indexOf("Songtexte<\/h2>"));
+  screen({ query: "und", data });
+  assert.ok(!requestedEntities().includes("lyrics"));
+});
+
+test("lyrics appear in the main search and the lyrics filter never starts catalog requests", () => {
+  const song = { id: "345", title: "Test", artist: "Example", cover: "" };
+  const data = { lyrics: [{ track: song, excerpt: "Der letzte Bus", highlights: [1, 2], times: [29, 83], approximate: true }] };
+  const all = screen({ query: "letzte Bus", data });
+  assert.match(all, /<h2>Songtexte/);
+  assert.match(all, /Ähnliche Zeile/);
+  assert.ok(requestedEntities().includes("lyrics"));
+  const lyric = screen({ tab: "lyrics", query: "letzte Bus", data });
+  assert.deepEqual(requestedEntities(), ["lyrics"]);
+  assert.match(lyric, /1:23/);
+  fixture.buttons.find(b => b["aria-label"] === "Test ab 1:23 abspielen").onClick();
+  assert.deepEqual(fixture.seeks, [83]);
+  assert.equal(fixture.played.length, 1);
+  fixture.buttons.find(b => b["aria-label"] === "Test ab 0:29 abspielen").onClick();
+  assert.equal(fixture.played.length, 1);
+  assert.deepEqual(fixture.seeks, [83, 29]);
+  assert.deepEqual(fixture.historyCalls, []);
 });

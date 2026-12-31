@@ -26,6 +26,13 @@ const track: Track = {
   release_date: '2026-07-15',
 };
 
+it('resolves server-relative covers of saved lyric hits while preserving the original track', () => {
+  const saved = { ...track, cover: '/api/tracks/123/cover' };
+  const item = trackToMediaItem(saved, 'https://api.test/', {});
+  expect(item.artworkUrl).toBe('https://api.test/api/tracks/123/cover');
+  expect(mediaItemToTrack(item)?.cover).toBe(saved.cover);
+});
+
 describe('trackToMediaItem album position', () => {
   it('stores the album position extra the native gapless policy reads', () => {
     const item = trackToMediaItem(track, 'https://api.test', {}, {

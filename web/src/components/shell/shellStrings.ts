@@ -13,6 +13,8 @@ export const shellStrings = defineStrings({
 
     back: "Zurück",
     forward: "Vor",
+    searchMusic: "Musik und Songtexte",
+    searchLine: "Textzeile suchen",
     quickSearchHint: "Schnellsuche (⌘ K / Strg K)",
     openQuickSearch: "Schnellsuche öffnen",
     account: "Konto",
@@ -66,6 +68,8 @@ export const shellStrings = defineStrings({
 
     back: "Back",
     forward: "Forward",
+    searchMusic: "Music and lyrics",
+    searchLine: "Search lyrics",
     quickSearchHint: "Quick search (⌘ K / Ctrl K)",
     openQuickSearch: "Open quick search",
     account: "Account",

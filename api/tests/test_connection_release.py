@@ -20,7 +20,7 @@ from support import create_schema, memory_engine, use_sessions
 from app.auth import create_token
 from app.config import SESSION_COOKIE
 from app.db import session as db_session
-from app.db.models import Like, Play, Playlist, PlaylistTrack, User
+from app.db.models import Like, Play, Playlist, PlaylistTrack, User, WeeklySelection
 from app.db.session import release_connection
 from app.main import app
 from app.routers import home, playlists, radio, stream
@@ -149,8 +149,18 @@ class ConnectionReleaseTests(unittest.TestCase):
                 ),
                 patch.object(dc, "dedupe_public_tracks", side_effect=lambda tracks, **_: tracks),
             ):
+                # Exercise a cold provider call on both routes. A selection made by
+                # /mixes is intentionally reused by the weekly shelf for seven days.
+                if path.endswith("key=weekly"):
+                    with Session(self.engine) as db:
+                        db.query(WeeklySelection).delete()
+                        db.commit()
                 self.held.clear()
                 self.assert_released(self.client.get(path))
+                if path.endswith("key=weekly"):
+                    self.held.clear()
+                    self.assertEqual(self.client.get(path).status_code, 200)
+                    self.assertEqual(self.held, [])
 
     def test_release_radar(self) -> None:
         with (

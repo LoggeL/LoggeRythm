@@ -78,7 +78,7 @@ function AccountFavoriteSync({ scope }: AccountFavoriteSyncProps) {
         return syncNativeLikedTrackIds(ids);
       })
       .catch((cause) => {
-        if (!cancelled) reportPlayerError(strings.player.likeFailed, cause);
+        if (!cancelled) reportPlayerError(strings.player.favoriteSyncFailed, cause);
       });
     return () => {
       cancelled = true;

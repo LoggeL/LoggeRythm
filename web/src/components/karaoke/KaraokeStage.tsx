@@ -115,7 +115,12 @@ export interface KaraokeStageHandle {
   requestClose: () => void;
 }
 
-export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<KaraokeStageHandle> }) {
+export default function KaraokeStage({ track, ref, closeJamStage }: {
+  track: Track;
+  ref?: Ref<KaraokeStageHandle>;
+  closeJamStage?: () => void;
+}) {
+  const inJam = closeJamStage !== undefined;
   const s = useStrings(stageStrings);
   const karaoke = useKaraoke(track);
   const setKaraokeAudioOwned = usePlayerStore((s) => s.setKaraokeAudioOwned);
@@ -124,7 +129,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   const queueItems = useKaraokeQueueStore((s) => s.items);
   const queueStatuses = useKaraokeQueueStore((s) => s.statuses);
   const readyIds = useKaraokeQueueStore((s) => s.readyIds);
-  const drawerOpen = useKaraokeQueueStore((s) => s.drawerOpen);
+  const drawerOpen = useKaraokeQueueStore((s) => !inJam && s.drawerOpen);
   const setDrawerOpen = useKaraokeQueueStore((s) => s.setDrawerOpen);
   const toggleDrawer = useKaraokeQueueStore((s) => s.toggleDrawer);
   const openStage = useKaraokeQueueStore((s) => s.openStage);
@@ -179,7 +184,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     readStoredBool(STORAGE_HEADPHONE_MODE, false),
   );
   const [recordingEnabled, setRecordingEnabled] = useState<boolean>(() =>
-    readStoredBool(STORAGE_RECORDING_ENABLED, true),
+    !inJam && readStoredBool(STORAGE_RECORDING_ENABLED, true),
   );
   const [testingTone, setTestingTone] = useState(false);
   const [toneCheck, setToneCheck] = useState<CalibrationSelfCheckResult | null>(null);
@@ -212,8 +217,8 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   }, []);
 
   useImperativeHandle(ref, () => ({
-    requestClose: () => confirmDiscard(() => useKaraokeQueueStore.getState().closeStage()),
-  }), [confirmDiscard]);
+    requestClose: () => confirmDiscard(closeJamStage ?? (() => useKaraokeQueueStore.getState().closeStage())),
+  }), [confirmDiscard, closeJamStage]);
   useEffect(() => {
     const protectTake = (event: BeforeUnloadEvent) => {
       if (!unsavedTake.current) return;
@@ -251,8 +256,8 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   }, [headphoneMode]);
   useEffect(() => {
     recordingEnabledRef.current = recordingEnabled;
-    writeStoredValue(STORAGE_RECORDING_ENABLED, String(recordingEnabled));
-  }, [recordingEnabled]);
+    if (!inJam) writeStoredValue(STORAGE_RECORDING_ENABLED, String(recordingEnabled));
+  }, [recordingEnabled, inJam]);
 
   const handleAudioChunk = useCallback((samples: Float32Array, sampleRate: number) => {
     if (!recordingEnabledRef.current || practiceRef.current) return;
@@ -338,7 +343,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       const scorer = scorerRef.current;
       if (scorer) {
         setCalibrationOpen(false);
-        setDrawerOpen(false);
+        if (!inJam) setDrawerOpen(false);
         scorer.finalizeSong();
         setResultsState({
           trackId: trackIdRef.current,
@@ -362,7 +367,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       engineRef.current = null;
       micRef.current = null;
     };
-  }, [handleAudioChunk, setDrawerOpen]);
+  }, [handleAudioChunk, setDrawerOpen, inJam]);
 
   // Load stems, initialize scorer & fresh session recorder whenever Karaoke payload is ready.
   const payload = karaoke.payload;
@@ -413,13 +418,13 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   // unless the user explicitly turned the microphone off in this session.
   useEffect(() => {
     if (!payload || engineState.status !== "ready") return;
-    if (micUserDisabledRef.current) return;
+    if (inJam || micUserDisabledRef.current) return;
     if (micRef.current?.isActive()) return;
     const attemptKey = `${payload.track_id}:${payload.prepared_at ?? "live"}`;
     if (autoMicAttemptedTrackRef.current === attemptKey) return;
     autoMicAttemptedTrackRef.current = attemptKey;
     void startMic({ automatic: true });
-  }, [payload, engineState.status, startMic]);
+  }, [payload, engineState.status, startMic, inJam]);
 
   // Unified 60fps requestAnimationFrame loop driving Canvas, Lyrics `--p`, Scrubber & Score HUD.
   useEffect(() => {
@@ -905,7 +910,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     return st === "ready" || (!st && Boolean(readyIds[id]));
   });
 
-  const queueButton = (
+  const queueButton = inJam ? null : (
     <button
       type="button"
       onClick={() => {
@@ -930,7 +935,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     </button>
   );
 
-  const queueDrawer = (
+  const queueDrawer = inJam ? null : (
     <KaraokeQueueDrawer
       open={drawerOpen}
       activeStageTrackId={trackIdStr}
@@ -959,7 +964,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     );
   }
 
-  const nextQueuedTrack =
+  const nextQueuedTrack = inJam ? null :
     queueItems.find((item) => String(item.id) !== trackIdStr) ??
     queueItems[0] ??
     null;
@@ -1175,7 +1180,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
           }}
           onNext={handleSwitchToQueuedTrack}
           onRestart={handleRestart}
-          onOpenQueue={() => {
+          onOpenQueue={inJam ? undefined : () => {
             setResultsState(null);
             setDrawerOpen(true);
           }}

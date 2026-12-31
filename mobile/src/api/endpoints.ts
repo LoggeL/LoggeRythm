@@ -32,6 +32,9 @@ import {
   decodeGenres,
   decodeDaypartMix,
   decodeHomeShelves,
+  decodeKaraokeSongs,
+  decodeKaraokeData,
+  decodeLyricHits,
   decodeLyricsResponse,
   decodeLyricsTranslationResponse,
   decodeNullablePartyState,
@@ -122,6 +125,9 @@ import type {
   GoogleMobileStartResponse,
   DaypartMix,
   HomeShelf,
+  KaraokeAction,
+  KaraokeData,
+  LyricHit,
   LyricsResponse,
   LyricsTranslationLanguage,
   LyricsTranslationResponse,
@@ -455,6 +461,12 @@ export function logout(apiBase?: string): Promise<{ ok: boolean }> {
 }
 
 // --- Browse / search ---
+export function searchLyrics(q: string, signal?: AbortSignal): Promise<LyricHit[]> {
+  return apiRequest('/api/search/lyrics', {
+    method: 'POST', body: { q }, signal, decode: decodeLyricHits,
+  });
+}
+
 export function searchTracks(q: string, signal?: AbortSignal): Promise<Track[]> {
   return apiRequest<Track[]>(`/api/search?q=${encodeURIComponent(q)}&type=track`, {
     signal,
@@ -535,8 +547,9 @@ export function getHomeChartCollections(signal?: AbortSignal): Promise<HomeShelf
 }
 
 /** Each entry is a plain `Track` plus the reason it is in the radar. */
-export function getReleaseRadar(signal?: AbortSignal): Promise<ReleaseRadarEntry[]> {
-  return apiRequest<ReleaseRadarEntry[]>('/api/home/release-radar', {
+export function getReleaseRadar(signal?: AbortSignal, notifications = false): Promise<ReleaseRadarEntry[]> {
+  const path = notifications ? '/api/home/release-radar?notifications=true' : '/api/home/release-radar';
+  return apiRequest<ReleaseRadarEntry[]>(path, {
     signal,
     timeoutMs: DISCOVERY_TIMEOUT_MS,
     decode: decodeReleaseRadar,
@@ -1584,6 +1597,33 @@ export function recordPlay(
 }
 
 // --- Collaborative parties ---
+export function getKaraokeSongs(signal?: AbortSignal): Promise<Track[]> {
+  return apiRequest('/api/karaoke/library', { signal, decode: decodeKaraokeSongs });
+}
+
+export function getKaraokeData(trackId: string, signal?: AbortSignal): Promise<KaraokeData> {
+  return apiRequest('/api/karaoke/' + pathSegment(trackId) + '/data', {
+    signal,
+    decode: raw => {
+      const result = decodeKaraokeData(raw);
+      if (result.track_id !== trackId) throw new Error('Karaoke data is for a different song');
+      return result;
+    },
+  });
+}
+
+export function createKaraokeJam(ids: string[]): Promise<PartyState> {
+  return apiRequest('/api/party/karaoke', {
+    method: 'POST', body: { karaoke_ids: ids }, decode: decodePartyState,
+  });
+}
+
+export function karaokeTurn(code: string, action: KaraokeAction, target: string): Promise<PartyState> {
+  return apiRequest('/api/party/' + pathSegment(code) + '/karaoke', {
+    method: 'POST', body: { action, target }, decode: decodePartyState,
+  });
+}
+
 export function createParty(request: PartyCreateRequest = {}): Promise<PartyState> {
   return apiRequest<PartyState>('/api/party', {
     method: 'POST',

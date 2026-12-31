@@ -188,6 +188,7 @@ export interface StringCatalog {
     invalidLinkBack: string;
   };
   home: {
+    weeklySubtitle: string;
     greetingNight: string;
     greetingMorning: string;
     greetingDay: string;
@@ -258,7 +259,11 @@ export interface StringCatalog {
     openShelf: (title: string, count: number) => string;
     openArtist: (name: string) => string;
     playFailed: string;
+    karaokeJam: string;
     continueListening: string;
+    resumeAt: (time: string) => string;
+    playingNow: string;
+    partyActive: string;
     radarEmptyTitle: string;
   };
   radio: {
@@ -768,6 +773,10 @@ export interface StringCatalog {
     likeTrack: string;
     unlikeTrack: string;
     likeFailed: string;
+    favoriteSyncFailed: string;
+    radioInterrupted: string;
+    radioResume: string;
+    radioReopen: string;
     likedTrack: (title: string) => string;
     unlikedTrack: (title: string) => string;
     likeStateUnavailable: (title: string) => string;
@@ -797,6 +806,13 @@ export interface StringCatalog {
     preparing: string;
     searching: string;
     minimumQueryHint: string;
+    lyricShort: string;
+    lyricLong: string;
+    lyricUntimed: string;
+    lyricNear: string;
+    lyricTimes: (count: number, expanded: boolean) => string;
+    lyricLocal: string;
+    lyricJump: (title: string, time: string) => string;
     noResults: string;
     noResultsFor: (query: string) => string;
     partialError: string;
@@ -819,6 +835,7 @@ export interface StringCatalog {
     metadataTitle: string;
     tabs: {
       all: string;
+      lyrics: string;
       track: string;
       album: string;
       artist: string;
@@ -1701,6 +1718,7 @@ export const de: StringCatalog = {
     invalidLinkBack: 'Zurück zur App',
   },
   home: {
+    weeklySubtitle: 'Dauerfavoriten und die letzten zwei Wochen',
     greetingNight: 'Gute Nacht',
     greetingMorning: 'Guten Morgen',
     greetingDay: 'Guten Tag',
@@ -1722,7 +1740,7 @@ export const de: StringCatalog = {
     radarNewTrack: 'Neu',
     radarMissing: (names) => `Von Deezer nicht geladen: ${names}`,
     radarRule:
-      'Neue Releases von Künstler:innen, denen du folgst oder die du in den letzten 90 Tagen mindestens zweimal gehört hast.',
+      'Wir prüfen deine Abos im Wechsel mit den meistgehörten Künstler:innen, die du in den letzten 90 Tagen mindestens zweimal gehört hast.',
     radarReason: {
       followed: (artist) => `Du folgst ${artist}`,
       played: (plays, artist) => `${plays}× gehört: ${artist}`,
@@ -1763,7 +1781,11 @@ export const de: StringCatalog = {
     openShelf: (title, count) => `${title} öffnen, ${count} Titel`,
     openArtist: (name) => `${name} öffnen`,
     playFailed: 'Wiedergabe der Startseite fehlgeschlagen',
+    karaokeJam: 'Karaoke-Runde',
     continueListening: 'Weiterhören',
+    resumeAt: (time) => 'Weiter ab ' + time,
+    playingNow: 'Läuft gerade',
+    partyActive: 'Öffne die Jam, um die gemeinsame Wiedergabe zu steuern.',
     radarEmptyTitle: 'Dein Radar ist noch leer',
   },
   radio: {
@@ -2303,6 +2325,10 @@ export const de: StringCatalog = {
     likeTrack: 'Titel mit „Gefällt mir“ markieren',
     unlikeTrack: '„Gefällt mir“ entfernen',
     likeFailed: '„Gefällt mir“ konnte nicht geändert werden',
+    favoriteSyncFailed: 'Favoritenstatus konnte nicht aktualisiert werden',
+    radioInterrupted: 'Wiedergabe unterbrochen',
+    radioResume: 'Deine Warteschlange ist wieder da. Drücke Play zum Fortsetzen.',
+    radioReopen: 'Öffne die App erneut, um die gespeicherte Warteschlange zu laden.',
     likedTrack: (title) => `„${title}“ wurde mit „Gefällt mir“ markiert.`,
     unlikedTrack: (title) => `„Gefällt mir“ wurde für „${title}“ entfernt.`,
     likeStateUnavailable: (title) => `„Gefällt mir“-Status für „${title}“ nicht verfügbar`,
@@ -2326,12 +2352,19 @@ export const de: StringCatalog = {
     repeatFailed: 'Wiederholungsmodus konnte nicht geändert werden',
   },
   search: {
-    inputLabel: 'Titel, Alben, Künstler und Playlists durchsuchen',
-    placeholder: 'Titel, Künstler, Alben, Playlists…',
+    inputLabel: 'Titel, Songtexte, Alben, Künstler und Playlists durchsuchen',
+    placeholder: 'Titel, Künstler, Songtexte…',
     clear: 'Suche leeren',
     preparing: 'Suche wird vorbereitet…',
     searching: 'Suche läuft…',
     minimumQueryHint: 'Gib mindestens zwei Zeichen ein.',
+    lyricShort: 'Gib zwei Wörter oder ein Wort mit mindestens vier Zeichen ein.',
+    lyricLong: 'Suche nach höchstens 24 Wörtern und 160 Zeichen.',
+    lyricUntimed: 'Ohne Zeitmarke',
+    lyricNear: 'Ähnliche Zeile',
+    lyricTimes: (count, expanded) => expanded ? 'Weniger Stellen' : 'Alle ' + count + ' Stellen',
+    lyricLocal: 'Zeitmarken sind bei lokaler Wiedergabe verfügbar.',
+    lyricJump: (title, time) => title + ' ab ' + time + ' abspielen',
     noResults: 'Keine Ergebnisse gefunden.',
     noResultsFor: (query) => `Keine Ergebnisse für „${query}“ gefunden.`,
     partialError: 'Einige Suchergebnisse konnten nicht geladen werden.',
@@ -2358,7 +2391,7 @@ export const de: StringCatalog = {
     remoteStale: (section) => `${section}: Gespeicherte Daten werden angezeigt.`,
     retrySection: (section) => `${section} erneut laden`,
     metadataTitle: 'Zusätzliche Titeldetails',
-    tabs: { all: 'Alle', track: 'Titel', album: 'Alben', artist: 'Künstler:innen', playlist: 'Playlists', profile: 'Leute' },
+    tabs: { all: 'Alle', lyrics: 'Songtexte', track: 'Titel', album: 'Alben', artist: 'Künstler:innen', playlist: 'Playlists', profile: 'Leute' },
     sortLabel: 'Sortierung',
     sortSheetClose: 'Sortierung schließen',
     sorts: {
@@ -3209,6 +3242,7 @@ export const en: StringCatalog = {
     invalidLinkBack: 'Back to the app',
   },
   home: {
+    weeklySubtitle: 'All-time favourites and the past two weeks',
     greetingNight: 'Good night', greetingMorning: 'Good morning', greetingDay: 'Good afternoon',
     greetingEvening: 'Good evening',
     greeting: (salutation, name) => `${salutation}${name ? `, ${name}` : ''} 👋`,
@@ -3223,7 +3257,7 @@ export const en: StringCatalog = {
     radarNewTrack: 'New',
     radarMissing: (names) => `Not loaded from Deezer: ${names}`,
     radarRule:
-      'New releases from artists you follow or have played at least twice in the last 90 days.',
+      'We rotate through the artists you follow and your most played artists with at least two plays in the last 90 days.',
     radarReason: {
       followed: (artist) => `You follow ${artist}`,
       played: (plays, artist) => `Played ${plays}×: ${artist}`,
@@ -3258,7 +3292,11 @@ export const en: StringCatalog = {
     openShelf: (title, count) => `Open ${title}, ${count} tracks`,
     openArtist: (name) => `Open artist ${name}`,
     playFailed: 'Home playback failed',
+    karaokeJam: 'Karaoke Jam',
     continueListening: 'Jump back in',
+    resumeAt: (time) => 'Resume at ' + time,
+    playingNow: 'Playing now',
+    partyActive: 'Open the Jam to control shared playback.',
     radarEmptyTitle: 'Your radar is still empty',
   },
   radio: {
@@ -3758,6 +3796,10 @@ export const en: StringCatalog = {
     moreTrackActions: 'More track actions',
     playbackPosition: 'Playback position', buffering: 'Buffering track…', likeTrack: 'Like track',
     unlikeTrack: 'Unlike track', likeFailed: 'Like failed',
+    favoriteSyncFailed: 'Could not refresh favorite status',
+    radioInterrupted: 'Playback interrupted',
+    radioResume: 'Your queue has been restored. Press play to resume.',
+    radioReopen: 'Reopen the app to load the saved queue.',
     likedTrack: (title) => `${title} was liked.`,
     unlikedTrack: (title) => `${title} was unliked.`,
     likeStateUnavailable: (title) => `Like status unavailable for ${title}`,
@@ -3774,9 +3816,16 @@ export const en: StringCatalog = {
     seekFailed: 'Seeking failed', shuffleFailed: 'Changing shuffle failed', repeatFailed: 'Changing repeat failed',
   },
   search: {
-    inputLabel: 'Search tracks, albums, artists, and playlists',
-    placeholder: 'Tracks, artists, albums, playlists…', clear: 'Clear search',
+    inputLabel: 'Search tracks, lyrics, albums, artists, and playlists',
+    placeholder: 'Tracks, artists, lyrics…', clear: 'Clear search',
     preparing: 'Preparing search…', searching: 'Searching…',
+    lyricShort: 'Type two words or one word with at least four characters.',
+    lyricLong: 'Search for up to 24 words and 160 characters.',
+    lyricUntimed: 'No timestamps',
+    lyricNear: 'Similar line',
+    lyricTimes: (count, expanded) => expanded ? 'Fewer timestamps' : 'All ' + count + ' timestamps',
+    lyricLocal: 'Timestamps are available during local playback.',
+    lyricJump: (title, time) => 'Play ' + title + ' at ' + time,
     minimumQueryHint: 'Type at least two characters to search.', noResults: 'No results found.',
     noResultsFor: (query) => `No results found for “${query}”.`,
     partialError: 'Some search results could not be loaded.',
@@ -3801,7 +3850,7 @@ export const en: StringCatalog = {
     remoteStale: (section) => `${section}: Showing saved data.`,
     retrySection: (section) => `Reload ${section}`,
     metadataTitle: 'Additional track details',
-    tabs: { all: 'All', track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists', profile: 'People' },
+    tabs: { all: 'All', lyrics: 'Lyrics', track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists', profile: 'People' },
     sortLabel: 'Sort',
     sortSheetClose: 'Close sort',
     sorts: {

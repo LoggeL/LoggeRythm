@@ -55,6 +55,11 @@ import type {
   ImportJobStatus,
   InsightsStatEntry,
   LyricsLine,
+  KaraokeSong,
+  KaraokeTurn,
+  PartyKaraoke,
+  KaraokeData,
+  LyricHit,
   LyricsResponse,
   LyricsTranslationLanguage,
   LyricsTranslationResponse,
@@ -277,6 +282,24 @@ export function decodeTrack(value: unknown, path = 'Track'): Track {
     track.added_at = nullableString(source.added_at, `${path}.added_at`);
   }
   return track;
+}
+
+export function decodeLyricHits(value: unknown): LyricHit[] {
+  return array(value, 'LyricHit[]', (item, path) => {
+    const row = object(item, path);
+    const track = decodeTrack(row.track, path + '.track');
+    const excerpt = string(row.excerpt, path + '.excerpt');
+    const highlights = array(row.highlights, path + '.highlights', nonNegativeInteger);
+    const times = array(row.times, path + '.times', nonNegativeNumber);
+    if (!excerpt.trim() || !highlights.length || highlights.some(i => i >= excerpt.split(' ').length)) {
+      throw new Error(path + ' contains invalid lyric highlights');
+    }
+    if (times.some((at, i) => (track.duration_sec > 0 && at >= track.duration_sec)
+        || (i > 0 && at <= times[i - 1]))) {
+      throw new Error(path + ' contains invalid lyric timestamps');
+    }
+    return { track, excerpt, highlights, times, approximate: boolean(row.approximate, path + '.approximate') };
+  });
 }
 
 export function decodeTrackList(value: unknown): Track[] {
@@ -1272,6 +1295,69 @@ function decodePartyMember(value: unknown, path: string): PartyMember {
   };
 }
 
+function decodeKaraokeSong(value: unknown, path: string): KaraokeSong {
+  const song = object(value, path);
+  return {
+    track_id: deezerStringId(song.track_id, path + '.track_id'),
+    title: string(song.title, path + '.title'),
+    artist: string(song.artist, path + '.artist'),
+  };
+}
+
+function decodeKaraokeTurn(value: unknown, path: string): KaraokeTurn {
+  const turn = object(value, path);
+  return {
+    id: string(turn.id, path + '.id'),
+    singer_key: string(turn.singer_key, path + '.singer_key'),
+    singer: string(turn.singer, path + '.singer'),
+    song: decodeKaraokeSong(turn.song, path + '.song'),
+  };
+}
+
+function decodeKaraokeRoom(value: unknown, path: string): PartyKaraoke {
+  const room = object(value, path);
+  const songs = array(room.songs, path + '.songs', decodeKaraokeSong);
+  const queue = array(room.queue, path + '.queue', decodeKaraokeTurn);
+  const current = nullable(room.current, path + '.current', decodeKaraokeTurn);
+  const turns = current ? [current, ...queue] : queue;
+  const ids = new Set(songs.map(s => s.track_id));
+  if (!ids.size || ids.size !== songs.length || turns.some(t => !ids.has(t.song.track_id))
+      || new Set(turns.map(t => t.id)).size !== turns.length) {
+    throw new Error(path + ' contains inconsistent songs or turns');
+  }
+  return { songs, current, queue, revision: nonNegativeInteger(room.revision, path + '.revision') };
+}
+
+export function decodeKaraokeSongs(value: unknown): Track[] {
+  const library = object(value, 'KaraokeLibrary');
+  return array(library.tracks, 'KaraokeLibrary.tracks', (entry, path) =>
+    decodeTrack(object(entry, path).track, path + '.track'));
+}
+
+export function decodeKaraokeData(value: unknown): KaraokeData {
+  const data = object(value, 'KaraokeData');
+  const lyrics = object(data.lyrics, 'KaraokeData.lyrics');
+  const duration = nonNegativeNumber(data.duration_s, 'KaraokeData.duration_s');
+  if (duration === 0) throw new Error('Empty karaoke performance');
+  const lines = array(lyrics.lines, 'KaraokeData.lyrics.lines', (item, path) => {
+    const line = object(item, path);
+    const words = line.words == null ? null : array(line.words, path + '.words', (raw, wordPath) => {
+      const word = object(raw, wordPath);
+      return {
+        t: number(word.t, wordPath + '.t'),
+        end: number(word.end, wordPath + '.end'),
+        text: string(word.text, wordPath + '.text'),
+      };
+    });
+    return { t: number(line.t, path + '.t'), text: string(line.text, path + '.text'), words };
+  });
+  return {
+    track_id: deezerStringId(data.track_id, 'KaraokeData.track_id'),
+    duration_s: duration,
+    lyrics: { lines, synced: boolean(lyrics.synced, 'KaraokeData.lyrics.synced') },
+  };
+}
+
 export function decodePartyState(value: unknown): PartyState {
   const source = object(value, 'PartyState');
   const state: PartyState = {
@@ -1297,6 +1383,12 @@ export function decodePartyState(value: unknown): PartyState {
     viewer_name: string(source.viewer_name, 'PartyState.viewer_name'),
     viewer_is_guest: boolean(source.viewer_is_guest, 'PartyState.viewer_is_guest'),
   };
+  if (source.karaoke != null) {
+    state.karaoke = decodeKaraokeRoom(source.karaoke, 'PartyState.karaoke');
+    if (state.tracks.length || state.current_index !== -1 || state.is_playing) {
+      throw new Error('Karaoke Jam unexpectedly contains a music queue');
+    }
+  }
   if ('auto_dj' in source && source.auto_dj !== undefined) {
     state.auto_dj = boolean(source.auto_dj, 'PartyState.auto_dj');
   }

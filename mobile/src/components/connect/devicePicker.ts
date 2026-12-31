@@ -1,4 +1,4 @@
-export type DevicePickerInitialFocus = 'devices' | 'jam';
+export type DevicePickerInitialFocus = 'devices' | 'jam' | 'karaoke';
 
 export interface DevicePickerRequest {
   readonly requestId: number;

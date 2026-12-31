@@ -34,6 +34,7 @@ vi.mock('../data', () => {
   return {
     musicQueries: {
       searchTracks: query('searchTracks'),
+      searchLyrics: query('searchLyrics'),
       searchAlbums: query('searchAlbums'),
       searchArtists: query('searchArtists'),
       searchPlaylists: query('searchPlaylists'),
@@ -85,10 +86,10 @@ const track = (id: string): Track => ({
 const ids = (tracks: readonly Track[]) => tracks.map(({ id }) => id);
 const found = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(track);
 
-function useSearch(libraryTrackIds: ReadonlySet<string>, tab: 'all' | 'track' | 'profile' = 'all') {
+function useSearch(libraryTrackIds: ReadonlySet<string>, tab: 'all' | 'track' | 'profile' | 'lyrics' = 'all', query = 'track') {
   return useSearchResults({
     accountScope: 'https://music.test::user:7',
-    query: 'track',
+    query,
     ready: true,
     tab,
     sort: 'relevance',
@@ -105,6 +106,20 @@ beforeEach(() => {
   harness.data.set('searchArtists', []);
   harness.data.set('searchPlaylists', []);
   harness.data.set('peopleSearch', []);
+});
+
+describe('lyric results in the main search', () => {
+  it('finds a phrase under all and searches the stored text alone on the lyrics tab', () => {
+    const line = { track: found[0], excerpt: 'test track', highlights: [0, 1], times: [12], approximate: false };
+    harness.data.set('searchLyrics', [line]);
+    expect(useSearch(new Set(), 'all', 'test track').shownLyrics).toEqual([line]);
+    expect(useSearch(new Set(), 'all', 'track').shownLyrics).toEqual([line]);
+    expect(useSearch(new Set(), 'all', 'tra').shownLyrics).toEqual([]);
+    const text = useSearch(new Set(), 'lyrics', 'track');
+    expect(text.shownLyrics).toEqual([line]);
+    expect(text.foundTracks).toEqual([]);
+    expect(text.owners.map(o => o.key)).toEqual(['lyrics']);
+  });
 });
 
 describe('useSearchResults library dedupe', () => {
@@ -164,7 +179,7 @@ describe('useSearchResults profiles', () => {
     const onlyProfiles = useSearch(new Set(), 'profile');
     expect(onlyProfiles.shownProfiles.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5]);
     expect(onlyProfiles.wanted).toEqual({
-      track: false, album: false, artist: false, playlist: false, profile: true,
+      track: false, album: false, artist: false, playlist: false, profile: true, lyrics: false,
     });
     expect(onlyProfiles.state.body).toBe('content');
   });

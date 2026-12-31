@@ -20,7 +20,7 @@ type SearchNavigation = {
   clear: () => void;
   setTab: (value: SearchTab) => void;
   setSort: (value: SearchSort) => void;
-  openResults: (value: string) => void;
+  openResults: (value: string, tab?: "all" | "lyrics") => void;
 };
 const Context = createContext<SearchNavigation | null>(null);
 
@@ -69,7 +69,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     if (control.query === (searching ? location.query : "")) return;
     const next = {
       query: control.query,
-      tab: control.query ? location.tab : "all" as const,
+      tab: control.query || location.tab === "lyrics" ? location.tab : "all" as const,
       sort: control.query ? location.sort : "relevance" as const,
     };
     const href = searchHref(next);
@@ -87,7 +87,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     // The results page owns the list of failures and their Retry-After limits.
     if (searching && !control.preparing && value.trim() === control.query) retryRef.current?.();
     control.submit(value);
-    remember(value);
+    if (location.tab !== "lyrics") remember(value);
     navigate({ query: value, tab: location.tab, sort: location.sort }, false);
   }
 
@@ -109,10 +109,10 @@ export function SearchProvider({ children }: { children: ReactNode }) {
       control.submit();
       navigate({ query: control.input, tab: location.tab, sort }, true);
     },
-    openResults: (value) => {
+    openResults: (value, tab = "all") => {
       control.submit(value);
-      remember(value);
-      navigate({ query: value, tab: "all", sort: "relevance" }, false);
+      if (tab !== "lyrics") remember(value);
+      navigate({ query: value, tab, sort: "relevance" }, false);
     },
   }}>{children}</Context.Provider>;
 }

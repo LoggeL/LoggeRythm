@@ -47,6 +47,18 @@ export const WRAPPED_STALE_TIME_MS = 60_000;
  */
 export function createMusicQueryOptions(repository: MusicRepository = musicRepository) {
   return {
+    searchLyrics(scope: QueryScope, query: string) {
+      const normalized = normalizeSearchQuery(query);
+      return queryOptions({
+        queryKey: queryKeys.search.lyrics(scope, normalized),
+        queryFn: ({ signal }) => repository.searchLyrics(normalized, signal),
+        enabled: normalized.length > 0,
+        // Fresh while visible like the other search results. Discard the
+        // text as soon as the last observer leaves the query.
+        gcTime: 0,
+        retry: false,
+      });
+    },
     searchTracks(scope: QueryScope, query: string) {
       const normalized = normalizeSearchQuery(query);
       return queryOptions({

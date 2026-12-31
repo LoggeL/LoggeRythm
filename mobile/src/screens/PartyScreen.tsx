@@ -20,6 +20,7 @@ import {
   ConnectedPartyQueueRow,
   ConnectedPartySearchResultRow,
 } from '../components/party/ConnectedPartyParts';
+import { KaraokeRoom } from '../components/party/KaraokeRoom';
 import { PartyHeader } from '../components/party/PartyHeader';
 import { PartyMembers } from '../components/party/PartyMembers';
 import {
@@ -357,6 +358,28 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
       // The session publishes the failure as the stale notice.
     }).finally(() => setReloading(false));
   };
+
+  if (party.karaoke) {
+    if (!user) throw new Error('Karaoke stage requires an account in the Android app');
+    return (
+      <TvFocusScope scope="party">
+        <KaraokeRoom
+          key={code}
+          party={party}
+          accountId={user.id}
+          bottomInset={bottomInset}
+          focused={isFocused}
+          tv={tv.isTv}
+          locked={locked || reloading}
+          onShare={share}
+          onExit={party.is_host ? endJam : leave}
+          onKick={kickMember}
+          onRetry={reload}
+          issue={actionError ?? session.error}
+        />
+      </TvFocusScope>
+    );
+  }
 
   const ids = party.tracks.map((entry) => entry.id);
   const buffering = playbackState === PlaybackState.Buffering && !session.detached && !session.controlOnly;

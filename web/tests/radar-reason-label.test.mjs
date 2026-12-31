@@ -66,7 +66,7 @@ test("contradictory or unknown reasons fail loudly instead of rendering nonsense
 
 test("the rule sentence names both ways into the radar and its window", () => {
   const { rule } = releaseRadarStrings;
-  assert.match(rule, /denen du folgst/);
+  assert.match(rule, /Abos im Wechsel/);
   assert.match(rule, /in den letzten 90 Tagen mindestens zweimal gehört/);
   assert.equal(rule.split(". ").length, 1);
 });

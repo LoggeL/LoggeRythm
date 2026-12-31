@@ -16,7 +16,16 @@ import {
 
 describe('generated OpenAPI contract', () => {
   it('describes every versioned operation and preserves compatibility metadata', () => {
-    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(225);
+    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(228);
+    expect(GENERATED_API_OPERATIONS.find_lyric_lines_api_search_lyrics_post).toMatchObject({
+      method: 'POST', path: '/api/search/lyrics', auth: 'required',
+    });
+    expect(GENERATED_API_OPERATIONS.create_karaoke_jam_api_party_karaoke_post).toMatchObject({
+      method: 'POST', path: '/api/party/karaoke', auth: 'required',
+    });
+    expect(GENERATED_API_OPERATIONS.update_karaoke_api_party__code__karaoke_post).toMatchObject({
+      method: 'POST', path: '/api/party/{code}/karaoke',
+    });
     expect(GENERATED_API_OPERATIONS.update_deezer_session_api_admin_settings_deezer_put).toEqual({
       method: 'PUT',
       path: '/api/admin/settings/deezer',

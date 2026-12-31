@@ -116,6 +116,12 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => ['mixes', 'chill', signal],
   },
   {
+    factory: 'searchLyrics', repositoryMethod: 'searchLyrics',
+    option: (queries) => queries.searchLyrics('  account-a  ', '  blue glass  '),
+    expectedKey: ['music', 'search', 'scope', 'account-a', 'lyrics', 'blue glass'],
+    expectedArguments: (signal) => ['blue glass', signal], enabled: true,
+  },
+  {
     factory: 'searchTracks', repositoryMethod: 'searchTracks',
     option: (queries) => queries.searchTracks('  account-a  ', '  Kraftwerk  '),
     expectedKey: ['music', 'search', 'scope', 'account-a', 'track', 'Kraftwerk'],

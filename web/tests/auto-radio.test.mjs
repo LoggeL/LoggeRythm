@@ -27,6 +27,8 @@ const {
   shouldFetchAutoRadio,
   stampAutoRadioTracks,
 } = await import("../src/lib/autoRadio.ts");
+const { readRadioBatch } = await import("../src/lib/radioRecovery.ts");
+const { ApiError } = await import("../src/lib/api.ts");
 const { usePlayerStore, currentTrack } = await import("../src/store/player.ts");
 const {
   clearQueueForUndo,
@@ -270,4 +272,38 @@ test("clearing the queue remains undoable even after Auto-Radio appends suggesti
   const clearedAgain = clearQueueForUndo();
   state().addToQueue(track(99));
   assert.equal(isClearedQueueRestorable(clearedAgain, state()), false);
+});
+
+test("a brief interruption reads once more, then appends just one distinct batch", async () => {
+  const events = [];
+  const batch = await readRadioBatch(async () => {
+    events.push("read");
+    if (events.length === 1) throw new ApiError(503, "busy", null, { retryAfterSec: 2 });
+    return [track(2), track(3), track(3)];
+  }, () => true, () => events.push("retry"), async ms => { events.push(ms); });
+  assert.deepEqual(events, ["read", "retry", 2000, "read"]);
+  assert.deepEqual(pickAutoRadioBatch(batch, [track(2)]).map(t => t.id), ["3"]);
+});
+
+test("no retry after logout, account or queue change, a bad response, or a long cooldown", async () => {
+  for (const status of [200, 400, 401, 403, 429, 503]) {
+    const error = new ApiError(status, "refused", null, { retryAfterSec: status === 503 ? 10 : 0 });
+    await assert.rejects(readRadioBatch(async () => { throw error; }, () => true,
+      () => assert.fail("must not retry")), error);
+  }
+  let current = true;
+  let calls = 0;
+  assert.equal(await readRadioBatch(async () => { calls++; throw new ApiError(0, "offline"); },
+    () => current, () => {}, async () => { current = false; }), null);
+  assert.equal(calls, 1);
+  current = true;
+  assert.equal(await readRadioBatch(async () => { current = false; return [track(4)]; },
+    () => current, () => assert.fail()), null);
+});
+
+test("surfaces the second error instead of retrying an entire radio publication", async () => {
+  let calls = 0;
+  await assert.rejects(readRadioBatch(async () => { calls++; throw new ApiError(502, "busy"); },
+    () => true, () => {}, async () => {}), /busy/);
+  assert.equal(calls, 2);
 });

@@ -799,7 +799,12 @@ class LoggeRythmMediaLibraryService :
       player = player,
       clearCache = playerCache::clearCache,
       onFavoriteStateChanged = ::syncAndRefreshNotificationFavoriteButtons,
-      onFavoriteSyncFailed = ::reportCarFavoriteUpdateFailed,
+      onFavoriteSyncFailed = { reportCarProblem(LoggeRythmCarError.FAVORITE_UPDATE_FAILED) },
+      onRadioInterrupted = { restored ->
+        reportCarProblem(
+          if (restored) LoggeRythmCarError.RADIO_INTERRUPTED else LoggeRythmCarError.RESTORE_FAILED,
+        )
+      },
       onSessionLost = errorDiagnostics::sessionLost,
       onJournalFailed = errorDiagnostics::playbackJournalFailed,
       applyLoudnessForMediaId = { mediaId, isSleepFading ->
@@ -1132,10 +1137,10 @@ class LoggeRythmMediaLibraryService :
     publishWidgetSnapshot()
   }
 
-  private fun reportCarFavoriteUpdateFailed() {
+  private fun reportCarProblem(error: LoggeRythmCarError) {
     if (serviceDestroyed || !::librarySession.isInitialized) return
-    errorDiagnostics.carErrorShown(LoggeRythmCarError.FAVORITE_UPDATE_FAILED)
-    val sessionError = carSessionError(LoggeRythmCarError.FAVORITE_UPDATE_FAILED, null)
+    errorDiagnostics.carErrorShown(error)
+    val sessionError = carSessionError(error, null)
     val platformMirror = librarySession.mediaNotificationControllerInfo
     if (platformMirror != null) {
       librarySession.sendError(platformMirror, sessionError)
@@ -1287,7 +1292,8 @@ class LoggeRythmMediaLibraryService :
 
   private fun rootUnavailable(): LoggeRythmCarError? = LoggeRythmCarLibraryState.rootUnavailable(
     bound = LoggeRythmPlayerRuntime.currentSessionBinding() != null,
-    coldRestoreFailed = serviceOnlyRestoreState == ServiceOnlyRestoreState.FAILED,
+    coldRestoreFailed = serviceOnlyRestoreState == ServiceOnlyRestoreState.FAILED ||
+      persistedCoordinator.radioRestoreFailed,
   )
 
   private fun notReadyError(): LoggeRythmCarError = when {

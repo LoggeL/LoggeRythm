@@ -27,6 +27,7 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('@react-native-community/slider', () => ({ default: 'Slider' }));
+vi.mock('../party/KaraokeSetup', () => ({ KaraokeSetup: 'KaraokeSetup' }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../TrackStateIndicator', () => ({ MemoEqualizerBars: 'MemoEqualizerBars' }));
 vi.mock('../library/useKeyboardInset', () => ({ useKeyboardInset: () => 301 }));

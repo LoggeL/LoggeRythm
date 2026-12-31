@@ -4,6 +4,8 @@ import { useImperativeHandle, useMemo, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { SEARCH_MIN_LENGTH, canSearch, peopleSearchOptions } from "@/lib/catalogQueries";
+import { playLine, useLyricSearch } from "@/hooks/useLyricSearch";
+import LyricResults from "./_components/LyricResults";
 import { useCatalogSearch } from "@/hooks/useCatalogSearch";
 import { searchFeedback } from "@/lib/searchFeedback";
 import { usePlayerStore } from "@/store/player";
@@ -83,6 +85,8 @@ export default function SearchPage() {
    * catalog search fails.
    */
   const { index: libraryIndex, likes, hasDownloads } = useLibraryTracks();
+  const lyricMode = tab === "lyrics";
+  const { wantLyrics, lyricQ, singleWord, tooLong, lines } = useLyricSearch(query, enabled && (combined || lyricMode));
   const libraryActive = !importing && wantTracks && input.trim().length >= SEARCH_MIN_LENGTH;
   const libraryMatches = useMemo(() => (libraryActive ? matchLibraryTracks(libraryIndex, input) : []), [libraryActive, libraryIndex, input]);
   const libraryShown = libraryMatches.slice(0, combined ? PREVIEW_LIBRARY : LIBRARY_TRACKS);
@@ -95,17 +99,18 @@ export default function SearchPage() {
   const artists = artistsQ.data ?? [];
   const playlists = playlistsQ.data ?? [];
   const profiles = profilesQ.data ?? [];
-  const activeQueries = [...sources, ...(wantProfiles ? [{ label: s.tabs.profile, result: profilesQ }] : [])];
+  const activeQueries = [...sources, ...(wantProfiles ? [{ label: s.tabs.profile, result: profilesQ }] : []),
+    ...(wantLyrics ? [{ label: s.tabs.lyrics, result: lyricQ }] : [])];
   const feedback = searchFeedback([
     ...activeQueries,
     ...(libraryActive ? [{ label: s.likedSongs, result: likes }] : []),
   ]);
   useImperativeHandle(retryRef, () => feedback.retry, [feedback.retry]);
   const fetching = activeQueries.some(({ result }) => result.isFetching) || (libraryActive && likes.isFetching);
-  const loadedCount = libraryShown.length + tracks.length + albums.length + artists.length + playlists.length + profiles.length;
+  const loadedCount = lines.length + libraryShown.length + tracks.length + albums.length + artists.length + playlists.length + profiles.length;
   const hasResults = loadedCount > 0;
   const showNotice = feedback.hasIssue && (hasResults || !fetching || feedback.paused);
-  const nothing = enabled && !hasResults && !feedback.hasIssue && !fetching && activeQueries.every(({ result }) => result.isSuccess);
+  const nothing = enabled && (!lyricMode || wantLyrics) && !hasResults && !feedback.hasIssue && !fetching && activeQueries.every(({ result }) => result.isSuccess);
   // A slow section must never mask a usable result in another section.
   const topHit = combined && enabled ? pickTopHit(query, foundTracks, artists) : null;
   // The featured artist is not repeated in the row right below it.
@@ -144,21 +149,34 @@ export default function SearchPage() {
   };
   const showAll = (next: SearchTab) => (combined ? () => setTab(next) : undefined);
 
+  // Keep the main catalog match above a one-word lyric preview.
+  const lyricPreview = combined && singleWord ? 1 : 3;
+  const lyricSection = lines.length > 0 && (
+    <ResultSection label={s.tabs.lyrics} heading onShowAll={lines.length > lyricPreview ? showAll("lyrics") : undefined}>
+      <LyricResults hits={combined ? lines.slice(0, lyricPreview) : lines} play={playLine} />
+    </ResultSection>
+  );
+  const belowTopHit = singleWord && combined && topHit !== null;
   // The queue and library can leave a narrow column even on desktop.
-  const compactImport = !idle && !importing;
+  const compactImport = (!idle || lyricMode) && !importing;
 
   return (
     <div className="@container/search flex flex-col gap-7 md:gap-9">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className={compactImport
+        ? "grid grid-cols-4 items-center gap-1.5 @[32rem]/search:flex @[32rem]/search:flex-wrap @[32rem]/search:gap-x-3"
+        : "flex flex-wrap items-center gap-x-3 gap-y-2"}>
         <h1 className={idle || importing ? "page-title mr-auto" : "sr-only"}>{s.title}</h1>
-        {!idle && !importing && (
+        {idle && !importing && !lyricMode && (
+          <button type="button" className="filter-chip min-h-11" onClick={() => setTab("lyrics")}>{s.tabs.lyrics}</button>
+        )}
+        {(!idle || lyricMode) && !importing && (
           <SearchFilters tab={tab} sort={sort} showSort={enabled && tab === "track"} onTab={setTab} onSort={setSort} />
         )}
         <button
           type="button"
           aria-label={compactImport ? s.import : undefined}
           title={compactImport ? s.import : undefined}
-          className={`action-secondary shrink-0 ${compactImport ? "@max-[43rem]/search:w-11 @max-[43rem]/search:px-0" : ""}`}
+          className={`action-secondary shrink-0 ${compactImport ? "@max-[43rem]/search:min-h-11 @max-[43rem]/search:px-0 @[32rem]/search:@max-[43rem]/search:w-11" : ""}`}
           onClick={() => setImporting((current) => !current)}
           aria-expanded={importing}
           aria-controls="search-import"
@@ -174,7 +192,11 @@ export default function SearchPage() {
         </section>
       )}
 
-      {idle && (
+      {lyricMode && !importing && !preparing && !wantLyrics && (
+        <p role="status" className="text-sm text-muted">{tooLong ? s.longLine : s.lineHint}</p>
+      )}
+
+      {idle && !lyricMode && (
         <SearchIdle
           minLength={SEARCH_MIN_LENGTH}
           showMinLengthHint={input.trim().length > 0}
@@ -191,6 +213,8 @@ export default function SearchPage() {
           <LibraryResults tracks={libraryShown} onPlay={playLibraryTrack} onActivate={rememberLibraryResult} />
         </ResultSection>
       )}
+
+      {!belowTopHit && lyricSection}
 
       {enabled && showNotice && (
         <SearchFeedback
@@ -261,6 +285,8 @@ export default function SearchPage() {
               )}
             </div>
           )}
+
+          {belowTopHit && lyricSection}
 
           {tab === "track" && tracks.length > 0 && (
             <ResultSection label={libraryShown.length > 0 ? s.moreTracks : s.tabs.track} heading={libraryShown.length > 0}>

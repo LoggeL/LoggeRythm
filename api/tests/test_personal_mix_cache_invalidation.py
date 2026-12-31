@@ -123,7 +123,7 @@ class PersonalMixCacheInvalidationTests(unittest.TestCase):
         self.assertNotEqual(before, after)
         # A load that started before the discard stores under `before`, which
         # no later request asks for.
-        home._mixes_cache.put((before, frozenset()), [_shelf("stale")])
+        home._mixes_cache.put((before, frozenset(), home.date.today()), [_shelf("stale")])
         with patch.object(home, "_build_mixes", return_value=[_shelf("fresh")]):
             body = self.client.get("/api/home/mixes", headers=self._headers(self.alice))
         self.assertEqual([s["key"] for s in body.json()], ["fresh"])

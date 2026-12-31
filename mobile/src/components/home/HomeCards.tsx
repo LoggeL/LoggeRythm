@@ -75,6 +75,9 @@ export function HomeShelfCard({
   focused,
   focusedStyle,
 }: ShelfCardProps) {
+  const weekly = shelf.key === 'weekly';
+  const title = weekly ? strings.player.autoWeekly : shelf.title;
+  const subtitle = weekly ? strings.home.weeklySubtitle : shelf.subtitle;
   const cover = shelf.cover || shelf.tracks.find((track) => track.cover)?.cover;
   return (
     <PressableScale
@@ -82,8 +85,8 @@ export function HomeShelfCard({
       accessibilityRole={action === 'open' ? 'link' : 'button'}
       accessibilityLabel={
         action === 'open'
-          ? strings.home.openShelf(shelf.title, shelf.tracks.length)
-          : strings.home.playShelf(shelf.title, shelf.tracks.length)
+          ? strings.home.openShelf(title, shelf.tracks.length)
+          : strings.home.playShelf(title, shelf.tracks.length)
       }
       focusable={focusable}
       hasTVPreferredFocus={hasTVPreferredFocus}
@@ -103,14 +106,14 @@ export function HomeShelfCard({
         ) : null}
       </View>
       <View style={styles.copy}>
-        <AppText variant="bodyStrong" numberOfLines={2} style={titleStyle}>{shelf.title}</AppText>
+        <AppText variant="bodyStrong" numberOfLines={2} style={titleStyle}>{title}</AppText>
         <AppText
           variant="callout"
           color="secondary"
-          numberOfLines={subtitleLines}
+          numberOfLines={weekly ? Math.max(2, subtitleLines) : subtitleLines}
           style={subtitleStyle}
         >
-          {shelf.subtitle || strings.common.trackCount(shelf.tracks.length)}
+          {subtitle || strings.common.trackCount(shelf.tracks.length)}
         </AppText>
       </View>
     </PressableScale>

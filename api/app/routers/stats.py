@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from ..auth import get_current_user
-from ..db.models import Play, User
+from ..db.models import Play, User, WeeklySelection
 from ..db.session import SQLITE_CASEFOLD_FUNCTION, begin_read_snapshot, get_db
 from ..identifiers import is_row_id
 from ..schemas.stats import (
@@ -54,6 +54,7 @@ from ..schemas.wrapped import (
 )
 from ..schemas.wrapped_exhibition import WrappedExhibition, WrappedYears
 from ..services.deezer_client import is_placeholder_cover
+from ..services.radar_rotation import prune_sources
 from ..services.wrapped_exhibition import (
     PaletteUnavailable,
     get_wrapped_exhibition_json,
@@ -494,9 +495,12 @@ def delete_history_entry(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Dieser Eintrag ist nicht in deinem Hörverlauf.",
         )
+    db.execute(delete(WeeklySelection).where(WeeklySelection.user_id == user.id))
+    prune_sources(db, user.id)
     db.commit()
     # „Mix der Woche“/„Entdecke Neues“ are seeded from the plays: recompose.
     home_router.discard_personal_mixes(user.id)
+    home_router.discard_release_radar(user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -523,10 +527,14 @@ def delete_history_range(
         )
     )
     deleted = int(result.rowcount)
+    if deleted > 0:
+        db.execute(delete(WeeklySelection).where(WeeklySelection.user_id == user.id))
+        prune_sources(db, user.id)
     db.commit()
     if deleted > 0:
         # „Mix der Woche“/„Entdecke Neues“ are seeded from the plays: recompose.
         home_router.discard_personal_mixes(user.id)
+        home_router.discard_release_radar(user.id)
     return HistoryRangeDeletion(deleted=deleted)
 
 

@@ -195,6 +195,28 @@ export async function guestAddPartyTrack(
   });
 }
 
+export type GuestKaraokeAction = 'request' | 'remove';
+
+/** Use only the nickname's scoped cookie. No signed-in playback access is needed. */
+export async function guestKaraokeTurn(
+  session: GuestPartySession,
+  action: GuestKaraokeAction,
+  target: string,
+): Promise<PartyState> {
+  const { data } = await guestFetch<PartyState>({
+    origin: session.origin,
+    path: `/api/party/${encodeURIComponent(session.code)}/karaoke`,
+    method: 'POST',
+    body: { action, target },
+    cookieHeader: session.cookieHeader,
+    decode: decodePartyState,
+  });
+  if (data.code !== session.code || !data.viewer_is_guest || data.is_host || !data.karaoke) {
+    throw new Error('Karaoke response does not belong to this guest room');
+  }
+  return data;
+}
+
 /** Leave the active Jam cleanly and invalidate the server-side guest record. */
 export async function guestLeaveParty(session: GuestPartySession): Promise<void> {
   await guestFetch<void>({

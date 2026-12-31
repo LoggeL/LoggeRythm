@@ -752,7 +752,30 @@ export interface PartyMember {
   is_host?: boolean;
 }
 
+export interface KaraokeSong {
+  track_id: string;
+  title: string;
+  artist: string;
+}
+
+export interface KaraokeTurn {
+  id: string;
+  singer_key: string;
+  singer: string;
+  song: KaraokeSong;
+}
+
+export interface PartyKaraoke {
+  revision: number;
+  songs: KaraokeSong[];
+  current: KaraokeTurn | null;
+  queue: KaraokeTurn[];
+}
+
+export type KaraokeAction = "request" | "remove" | "start" | "finish";
+
 export interface PartyState {
+  karaoke?: PartyKaraoke | null;
   code: string;
   name: string;
   host_name: string;

@@ -25,6 +25,7 @@ import type {
   ImportJobStatus,
   PartyState,
   PartyStart,
+  KaraokeAction,
   PartySettingsUpdate,
   ConnectState,
   ConnectTicket,
@@ -72,7 +73,7 @@ import { apiStrings } from "@/lib/apiStrings";
 import { decodeReleaseRadar } from "@/lib/releaseRadar";
 import { decodeAlbumList, decodeGenreChart, decodeSnapshot } from "@/lib/catalogResponses";
 import { decodeFriends } from "@/lib/sendToFriend";
-import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks, decodeSearchUsers } from "@/lib/searchDecoders";
+import { decodeLyricHits, decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks, decodeSearchUsers } from "@/lib/searchDecoders";
 import {
   decodeWrappedExhibition,
   decodeWrappedYears,
@@ -274,6 +275,8 @@ export const api = {
   // Discovery / catalog
   search: (q: string, type: "track" | "album" = "track", signal?: AbortSignal) =>
     searchReq(`/search?q=${encodeURIComponent(q)}&type=${type}`, decodeSearchTracks, signal),
+  searchLyrics: async (q: string, signal?: AbortSignal) =>
+    decodeLyricHits(await req<unknown>("/search/lyrics", { method: "POST", body: JSON.stringify({ q }), signal })),
   searchArtists: (q: string, signal?: AbortSignal) =>
     searchReq(`/search/artist?q=${encodeURIComponent(q)}`, decodeSearchArtists, signal),
   searchPlaylists: (q: string, signal?: AbortSignal) =>
@@ -885,6 +888,16 @@ export const api = {
   // Party mode (collaborative Jam shared queue)
   /** Return the signed-in user's active Jam session, or null. */
   activeParty: () => req<PartyState | null>(`/party/active`),
+  createKaraokeJam: (trackIds: string[]) =>
+    req<PartyState>("/party/karaoke", {
+      method: "POST",
+      body: JSON.stringify({ karaoke_ids: trackIds }),
+    }),
+  karaokeTurn: (code: string, action: KaraokeAction, target: string) =>
+    req<PartyState>('/party/' + encodeURIComponent(code) + '/karaoke', {
+      method: "POST",
+      body: JSON.stringify({ action, target }),
+    }),
   /** Start a party; `start` seeds it with the host's queue and playhead. */
   createParty: (name?: string, start?: PartyStart) =>
     req<PartyState>(`/party`, {

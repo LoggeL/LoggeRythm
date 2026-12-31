@@ -17,6 +17,7 @@ import { CheckCircleIcon, CopyIcon, InfoCircleIcon } from "@/components/feedback
 import { CinemaIcon, EditIcon, NextIcon, SavePlaylistIcon, SparklesIcon } from "@/components/icons";
 import Switch from "@/components/ui/Switch";
 import MembersCard from "./MembersCard";
+import KaraokeRoom from "./KaraokeRoom";
 import PartyQueue from "./PartyQueue";
 import PartySearch from "./PartySearch";
 import { partyPageStrings } from "./partyPageStrings";
@@ -110,6 +111,19 @@ function MemberParty({ code }: { code: string }) {
         busyLabel={s.loading}
         busy={session.reloading}
         onRetry={session.reload}
+      />
+    );
+  }
+
+  if (party.karaoke) {
+    return (
+      <KaraokeRoom
+        party={party}
+        locked={session.queueLocked}
+        issue={session.leaveError || session.queueError || (session.isStale ? session.loadError : null)}
+        onExit={isHost ? session.endParty : session.leaveParty}
+        onRetry={session.reload}
+        onKick={session.kickMember}
       />
     );
   }

@@ -78,6 +78,33 @@ class PartyHostTransferIn(BaseModel):
     member_key: str = Field(min_length=3, max_length=24)
 
 
+class KaraokeSong(BaseModel):
+    track_id: str
+    title: str
+    artist: str
+
+
+class KaraokeTurn(BaseModel):
+    id: str
+    singer_key: str
+    singer: str
+    song: KaraokeSong
+
+
+class PartyKaraoke(BaseModel):
+    revision: int
+    songs: list[KaraokeSong]
+    current: KaraokeTurn | None
+    queue: list[KaraokeTurn]
+
+
+class KaraokeCommand(BaseModel):
+    """The target is a shared track id for a wish or the exact turn id for a stage action."""
+
+    action: Literal["request", "remove", "start", "finish"]
+    target: str = Field(min_length=1, max_length=64)
+
+
 class PartyState(BaseModel):
     code: str
     name: str = ""
@@ -103,6 +130,7 @@ class PartyState(BaseModel):
     ended: bool = False
     # Server UTC timestamp (ISO-8601) when this state snapshot was emitted.
     server_time: str = ""
+    karaoke: PartyKaraoke | None = None
     members: list[PartyMemberOut] = Field(default_factory=list)
     tracks: list[PartyTrackOut] = Field(default_factory=list)
     # Per-viewer fields, stamped for each connection like ``is_host``.

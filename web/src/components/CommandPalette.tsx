@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { normalizeCatalogQuery, SEARCH_MIN_LENGTH } from "@/lib/catalogQueries";
+import { useLyricSearch, playLine } from "@/hooks/useLyricSearch";
 import { useCatalogSearch } from "@/hooks/useCatalogSearch";
 import { searchFeedback } from "@/lib/searchFeedback";
 import { deezerPlaylistPath, playlistPath } from "@/lib/slugs";
@@ -91,7 +92,9 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
 
   const commandMode = isCommandQuery(search.input);
   const enabled = !commandMode && !search.preparing && search.query.length >= SEARCH_MIN_LENGTH;
-  const { tracks, artists, albums, playlists, sources } = useCatalogSearch(enabled ? search.query : "");
+  const textOnly = navigation.tab === "lyrics";
+  const { tracks, artists, albums, playlists, sources } = useCatalogSearch(enabled && !textOnly ? search.query : "");
+  const { lines, lyricQ, wantLyrics } = useLyricSearch(search.query, enabled);
   // Saved songs, own playlists and followed artists follow the draft without blocking catalog queries.
   const library = useLibraryTracks();
   const ownPlaylistsQuery = usePlaylists(true);
@@ -105,10 +108,11 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
   const rows = paletteRows({
     commands: commandMatches,
     commandMode,
-    library: libraryMatches,
-    ownPlaylists: ownPlaylistMatches,
-    followedArtists: followedArtistMatches,
-    ...(enabled ? {
+    library: textOnly ? [] : libraryMatches,
+    ownPlaylists: textOnly ? [] : ownPlaylistMatches,
+    followedArtists: textOnly ? [] : followedArtistMatches,
+    lyrics: lines,
+    ...(enabled && !textOnly ? {
       tracks: tracks.data,
       artists: artists.data,
       albums: albums.data,
@@ -117,12 +121,12 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
   });
   const selected = paletteSelectedIndex(rows, selectedKey);
   const localActive = !commandMode && term.length >= SEARCH_MIN_LENGTH;
-  const localSources = localActive ? [
+  const localSources = localActive && !textOnly ? [
     { label: s.likedSongs, result: library.likes },
     { label: s.groups["own-playlist"], result: ownPlaylistsQuery },
     { label: s.groups["followed-artist"], result: followingQuery },
   ] : [];
-  const active = [...sources, ...localSources];
+  const active = [...sources, ...localSources, ...(wantLyrics ? [{ label: s.groups.lyrics, result: lyricQ }] : [])];
   const feedback = searchFeedback(active);
   const fetching = active.some(({ result }) => result.isFetching);
   const empty = rows.length === 0 && !feedback.hasIssue && !fetching &&
@@ -147,7 +151,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
   }
   function fullResults(value = inputSnapshot.current) {
     if (isCommandQuery(value) || normalizeCatalogQuery(value).length < SEARCH_MIN_LENGTH) return;
-    navigation.openResults(value);
+    navigation.openResults(value, textOnly ? "lyrics" : "all");
     closeDialog();
   }
 
@@ -262,6 +266,21 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
     }
     if (!mounted.current || !enabled || normalizeCatalogQuery(inputSnapshot.current) !== search.query) return;
     if (!rows.some((current) => paletteRowKey(current) === paletteRowKey(row))) return;
+    if (row.kind === "lyrics") {
+      if (mode === "next") {
+        playNext(row.track);
+        toast.info(commandPaletteStrings.playsNext(row.track.title));
+      } else if (mode === "queue") {
+        addToQueue(row.track);
+        toast.info(commandPaletteStrings.addedToQueue(row.track.title));
+      } else {
+        const player = usePlayerStore.getState();
+        const local = !player.partyBridge && !player.remoteBridge && !player.karaokeAudioOwned;
+        playLine(row.track, local ? row.times[0] : undefined);
+      }
+      closeDialog();
+      return;
+    }
     if (row.kind === "track") {
       if (!tracks.data) throw new Error("Search: the selected tracks are not available.");
       const index = tracks.data.findIndex((track) => String(track.id) === String(row.track.id));
@@ -319,7 +338,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center bg-backdrop/80 px-2 pt-[calc(.5rem+env(safe-area-inset-top))] sm:px-4 sm:pt-[11dvh]" onClick={closeDialog}>
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label={s.title} tabIndex={-1} className="pop-in flex max-h-[calc(100dvh-1rem-env(safe-area-inset-top))] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--radius-panel)] border border-hairline bg-panel shadow-[0_28px_70px_rgb(0_0_0/0.6)] outline-none sm:max-h-[74dvh]" onClick={(event) => event.stopPropagation()}>
-        <SearchField value={search.input} onValueChange={changeInput} onSubmit={() => submitSelection("play")} onClear={clearInput} label={s.field} placeholder={s.placeholder} className="shrink-0 gap-3.5 rounded-none! border-0! border-b! border-hairline! bg-transparent! px-4 sm:px-5"
+        <SearchField value={search.input} onValueChange={changeInput} onSubmit={() => submitSelection("play")} onClear={clearInput} label={textOnly ? s.textOnly : s.field} placeholder={textOnly ? s.textOnly : s.placeholder} className="shrink-0 gap-3.5 rounded-none! border-0! border-b! border-hairline! bg-transparent! px-4 sm:px-5"
           inputProps={{
             role: "combobox", "aria-autocomplete": "list", "aria-controls": listId,
             "aria-expanded": rows.length > 0,
@@ -394,10 +413,12 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
                           ? s.tracks(row.playlist.track_count)
                           : row.kind === "album"
                             ? row.album.artist
-                            : trackArtistLabel(row.track);
+                            : row.kind === "lyrics"
+                              ? (row.approximate ? s.approximate + " · " : "") + row.excerpt
+                              : trackArtistLabel(row.track);
               const shape = row.kind === "artist" || row.kind === "followed-artist" ? "rounded-full" : "rounded-art";
               const startsGroup = index === 0 || rows[index - 1].kind !== row.kind;
-              const plays = row.kind === "track" || row.kind === "library";
+              const plays = row.kind === "track" || row.kind === "library" || row.kind === "lyrics";
               return <div key={key} role="presentation">
                 {startsGroup && <div role="presentation" className="label-mono flex items-center gap-3 px-3 pb-1.5 pt-4"><span>{s.groups[row.kind]}</span><span aria-hidden="true" className="h-px flex-1 bg-hairline" /></div>}
                 <button id={`${listId}-${key}`} role="option" aria-selected={active} tabIndex={-1} type="button" onMouseEnter={() => setSelectedKey(key)} onClick={() => activate(row)} className={`relative flex min-h-14 w-full items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 text-left transition-colors ${active ? "bg-foreground/[0.06]" : ""}`}>

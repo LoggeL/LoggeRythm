@@ -203,6 +203,14 @@ describe('HomeRecentCard', () => {
     expect(flatStyle(tile.props.style, { pressed: true }).opacity).toBeLessThan(1);
   });
 
+  it('shows the paused local time and never labels a remote tile with that time', () => {
+    presentation.current = { ...presentation.current, active: true, playback: 'paused' };
+    const paused = card({ pausedPosition: 83 });
+    expect(textContent(paused)).toContain('Weiter ab 1:23');
+    expect(paused.props.accessibilityLabel).toContain('Weiter ab 1:23');
+    expect(textContent(card({ pausedPosition: 83, sharedPlayback: true }))).not.toContain('Weiter ab 1:23');
+  });
+
   it('highlights the playing tile and shows its transport state', () => {
     presentation.current = { ...presentation.current, active: true, playback: 'playing' };
     const tree = card();

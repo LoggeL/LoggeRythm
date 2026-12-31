@@ -294,7 +294,7 @@ test("the release radar states its rule and why each track is listed", () => {
 
   assert.match(
     html,
-    /Neue Releases von Künstler:innen, denen du folgst oder die du in den letzten 90 Tagen mindestens zweimal gehört hast\./,
+    /Wir prüfen deine Abos im Wechsel mit den meistgehörten Künstler:innen, die du in den letzten 90 Tagen mindestens zweimal gehört hast\./,
   );
   assert.match(html, /data-testid="note-heading">Warum im Radar</);
   const notes = [...html.matchAll(/<div data-testid="note">(.*?)<\/div>/g)].map((match) => match[1]);

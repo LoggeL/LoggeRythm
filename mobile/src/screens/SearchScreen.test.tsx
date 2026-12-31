@@ -111,6 +111,7 @@ beforeEach(() => {
   Object.assign(server, {
     getGenres: () => [{ id: '132', name: 'Pop', picture: '' }],
     getLikes: () => [saved],
+    searchLyrics: () => [],
     searchTracks: () => found,
     searchAlbums: () => [],
     searchArtists: () => [],
@@ -131,6 +132,53 @@ afterEach(() => {
 });
 
 describe('SearchScreen', () => {
+  it('includes line matches in All, seeks to a repeat and removes old actions on edit', async () => {
+    server.searchTracks = () => [];
+    server.searchLyrics = () => [{
+      track: found[0], excerpt: 'blue glass', highlights: [0, 1], times: [15, 70], approximate: false,
+    }];
+    openScreen();
+    await search('blue glass');
+    expect(shows('search-results-empty')).toBe(false);
+    expect(shows('lyric-seek-21-15')).toBe(true);
+    press('lyric-seek-21-70');
+    expect(player.playTrackWithRadio).toHaveBeenCalledWith(found[0], 70);
+    type('other title');
+    expect(shows('lyric-hit-21')).toBe(false);
+  });
+
+  it('keeps the first and last occurrence handy and can reveal the rest for one search word', async () => {
+    server.searchTracks = () => [];
+    server.searchLyrics = () => [{
+      track: found[0], excerpt: 'blue glass', highlights: [1], times: [0, 5, 15, 30, 70], approximate: false,
+    }];
+    openScreen();
+    await search('glass');
+    expect(shows('lyric-seek-21-0')).toBe(true);
+    expect(shows('lyric-seek-21-70')).toBe(true);
+    expect(shows('lyric-seek-21-15')).toBe(false);
+    press('lyric-times-21');
+    expect(shows('lyric-seek-21-15')).toBe(true);
+    press('lyric-seek-21-15');
+    expect(player.playTrackWithRadio).toHaveBeenCalledWith(found[0], 15);
+  });
+
+  it('allows a private single-word search before typing without contacting the catalog', async () => {
+    const catalog = vi.fn(() => []);
+    server.searchTracks = catalog;
+    server.searchLyrics = () => [{
+      track: found[0], excerpt: 'glass', highlights: [0], times: [], approximate: false,
+    }];
+    openScreen();
+    press('search-tab-lyrics');
+    await search('gl');
+    expect(shows('search-lyrics-hint')).toBe(true);
+    await search('glass');
+    expect(shows('lyric-hit-21')).toBe(true);
+    expect(catalog).not.toHaveBeenCalled();
+    expect(textContent(byTestId(screen.tree, 'lyric-hit-21'))).toContain('Ohne Zeitmarke');
+  });
+
   it('offers genres before anything is typed', async () => {
     openScreen();
     await screen.settle();

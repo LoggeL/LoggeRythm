@@ -130,9 +130,11 @@ describe('search model', () => {
   });
 
   it('selects only the entity queries needed by a tab', () => {
-    expect(wantedSearchEntities('all')).toEqual({ track: true, album: true, artist: true, playlist: true, profile: true });
-    expect(wantedSearchEntities('artist')).toEqual({ track: false, album: false, artist: true, playlist: false, profile: false });
-    expect(wantedSearchEntities('profile')).toEqual({ track: false, album: false, artist: false, playlist: false, profile: true });
+    expect(wantedSearchEntities('all')).toEqual({ lyrics: false, track: true, album: true, artist: true, playlist: true, profile: true });
+    expect(wantedSearchEntities('all', 'Licht').lyrics).toBe(true);
+    expect(wantedSearchEntities('all', 'ein').lyrics).toBe(false);
+    expect(wantedSearchEntities('artist')).toEqual({ lyrics: false, track: false, album: false, artist: true, playlist: false, profile: false });
+    expect(wantedSearchEntities('profile')).toEqual({ lyrics: false, track: false, album: false, artist: false, playlist: false, profile: true });
     expect(resultLimit('all', 'track')).toBe(6);
     expect(resultLimit('all', 'profile')).toBe(3);
     expect(resultLimit('track', 'track')).toBeUndefined();

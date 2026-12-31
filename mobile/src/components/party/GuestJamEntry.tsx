@@ -10,11 +10,14 @@ import {
 import {
   getGuestPartyState,
   guestAddPartyTrack,
+  guestKaraokeTurn,
+  type GuestKaraokeAction,
   guestLeaveParty,
   guestSearchTracks,
   joinPartyAsGuest,
   type GuestPartySession,
 } from '../../api/guestParty';
+import { GuestKaraoke } from './GuestKaraoke';
 import { guestSearchCache } from '../../api/guestSearchCache';
 import { trackArtistLabel } from '../../api/trackArtists';
 import type { PartyState, Track } from '../../api/types';
@@ -32,7 +35,7 @@ export interface GuestJamEntryProps {
 }
 
 const SEARCH_DEBOUNCE_MS = 280;
-type GuestAction = 'refresh' | 'leave' | { add: Track };
+type GuestAction = 'refresh' | 'leave' | { add: Track } | { karaoke: GuestKaraokeAction; target: string };
 
 /**
  * Signed-out Guest Jam entry & lightweight remote queue controller for mobile
@@ -53,6 +56,7 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
   const [searching, setSearching] = useState(false);
   const [canDisconnect, setCanDisconnect] = useState(false);
   const generation = useRef(0);
+  const liveGuest = useRef<GuestPartySession | null>(null);
   const busy = pending !== null;
   const joining = pending === 'join';
   const leaving = pending === 'leave';
@@ -60,6 +64,7 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
   useEffect(() => () => {
     // Requests bound to an old server must never repopulate its guest queue.
     generation.current += 1;
+    liveGuest.current = null;
   }, [serverUrl]);
 
   if (boundServerUrl !== serverUrl) {
@@ -79,6 +84,7 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
 
   const clearGuest = (activeSession: GuestPartySession, notice: string | null) => {
     generation.current += 1;
+    liveGuest.current = null;
     guestSearchCache.clear(activeSession.origin);
     setSession(null);
     setParty(null);
@@ -97,12 +103,14 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
       return;
     }
     setCanDisconnect(false);
+    liveGuest.current = activeSession;
     setSession(activeSession);
-    setParty(latest);
+    setParty(previous => previous?.code === latest.code && previous.karaoke && latest.karaoke
+      && previous.karaoke.revision > latest.karaoke.revision ? previous : latest);
   };
 
   const trimmedSearchQuery = searchQuery.trim();
-  const searchableQuery = Array.from(trimmedSearchQuery).length >= 2;
+  const searchableQuery = !party?.karaoke && Array.from(trimmedSearchQuery).length >= 2;
 
   const handleSearchQueryChange = (value: string) => {
     setSearchQuery(value);
@@ -186,10 +194,18 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
     try {
       if (action === 'leave') {
         describeError = strings.party.leaveFailed;
+        // The membership change can reach SSE before the leave response.
+        // Never interpret our own request (or a late frame) as a host kick.
+        liveGuest.current = null;
         await guestLeaveParty(session);
         if (request !== generation.current) return;
         clearGuest(session, null);
         setOpen(false);
+        return;
+      }
+      if (action !== 'refresh' && 'karaoke' in action) {
+        const updated = await guestKaraokeTurn(session, action.karaoke, action.target);
+        if (request === generation.current) applyPartyState(updated, session);
         return;
       }
       if (action !== 'refresh') {
@@ -207,6 +223,7 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
       if (notice !== null) {
         clearGuest(session, notice);
       } else {
+        if (action === 'leave') liveGuest.current = session;
         setError(describeError(partyErrorDetail(cause)));
         setCanDisconnect(true);
       }
@@ -346,82 +363,99 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                 style={styles.scroll}
                 contentContainerStyle={styles.body}
               >
-                <SearchField
-                  testID="guest-jam-search-input"
-                  label={strings.party.searchLabel}
-                  placeholder={strings.party.searchPlaceholder}
-                  value={searchQuery}
-                  onChangeText={handleSearchQueryChange}
-                />
+                {party.karaoke ? (
+                  open ? (
+                    <GuestKaraoke
+                      key={session.code}
+                      testID="guest-jam-karaoke"
+                      session={session}
+                      party={party}
+                      blocked={busy}
+                      onState={latest => { if (liveGuest.current === session) applyPartyState(latest, session); }}
+                      onLost={notice => { if (liveGuest.current === session) clearGuest(session, notice); }}
+                      onAction={(karaoke, target) => runGuestAction({ karaoke, target })}
+                    />
+                  ) : null
+                ) : (
+                  <>
+                    <SearchField
+                      testID="guest-jam-search-input"
+                      label={strings.party.searchLabel}
+                      placeholder={strings.party.searchPlaceholder}
+                      value={searchQuery}
+                      onChangeText={handleSearchQueryChange}
+                    />
 
-                {searching ? (
-                  <View style={styles.loading}>
-                    <ActivityIndicator color={colors.accent} size="small" />
-                  </View>
-                ) : null}
-
-                {results.length > 0 ? (
-                  <View testID="guest-jam-search-results" style={styles.section}>
-                    {results.map((track) => (
-                      <View
-                        key={track.id}
-                        testID={`guest-jam-result-${track.id}`}
-                        style={styles.trackRow}
-                      >
-                        <Artwork uri={track.cover} size={layout.artwork.sm} icon="music-note" />
-                        <View style={styles.trackCopy}>
-                          <AppText variant="bodyStrong" numberOfLines={1}>{track.title}</AppText>
-                          <AppText variant="caption" color="secondary" numberOfLines={1}>
-                            {trackArtistLabel(track)}
-                          </AppText>
-                        </View>
-                        <IconButton
-                          testID={`guest-jam-add-${track.id}`}
-                          icon="plus"
-                          variant="tonal"
-                          busy={pending !== null && typeof pending === 'object' && pending.add.id === track.id}
-                          disabled={busy}
-                          accessibilityLabel={strings.party.add(track.title)}
-                          onPress={() => runGuestAction({ add: track })}
-                        />
+                    {searching ? (
+                      <View style={styles.loading}>
+                        <ActivityIndicator color={colors.accent} size="small" />
                       </View>
-                    ))}
-                  </View>
-                ) : null}
+                    ) : null}
 
-                <View testID="guest-jam-queue" style={styles.section}>
-                  <AppText variant="overline" color="muted">
-                    {strings.party.queueTitle}
-                  </AppText>
-                  {party.tracks.length === 0 ? (
-                    <AppText variant="callout" color="secondary">
-                      {strings.party.queueEmpty}
-                    </AppText>
-                  ) : (
-                    party.tracks.map((item, index) => (
-                      <View
-                        key={item.id}
-                        testID={`guest-jam-queue-${item.id}`}
-                        style={styles.trackRow}
-                      >
-                        <Artwork uri={item.cover} size={layout.artwork.xs} icon="music-note" />
-                        <View style={styles.trackCopy}>
-                          <AppText
-                            variant="bodyStrong"
-                            color={index === party.current_index ? 'accent' : 'primary'}
-                            numberOfLines={1}
+                    {results.length > 0 ? (
+                      <View testID="guest-jam-search-results" style={styles.section}>
+                        {results.map((track) => (
+                          <View
+                            key={track.id}
+                            testID={`guest-jam-result-${track.id}`}
+                            style={styles.trackRow}
                           >
-                            {item.title}
-                          </AppText>
-                          <AppText variant="caption" color="secondary" numberOfLines={1}>
-                            {`${trackArtistLabel(item)} · ${strings.party.addedBy(item.added_by)}`}
-                          </AppText>
-                        </View>
+                            <Artwork uri={track.cover} size={layout.artwork.sm} icon="music-note" />
+                            <View style={styles.trackCopy}>
+                              <AppText variant="bodyStrong" numberOfLines={1}>{track.title}</AppText>
+                              <AppText variant="caption" color="secondary" numberOfLines={1}>
+                                {trackArtistLabel(track)}
+                              </AppText>
+                            </View>
+                            <IconButton
+                              testID={`guest-jam-add-${track.id}`}
+                              icon="plus"
+                              variant="tonal"
+                              busy={pending !== null && typeof pending === 'object' && 'add' in pending && pending.add.id === track.id}
+                              disabled={busy}
+                              accessibilityLabel={strings.party.add(track.title)}
+                              onPress={() => runGuestAction({ add: track })}
+                            />
+                          </View>
+                        ))}
                       </View>
-                    ))
-                  )}
-                </View>
+                    ) : null}
 
+                    <View testID="guest-jam-queue" style={styles.section}>
+                      <AppText variant="overline" color="muted">
+                        {strings.party.queueTitle}
+                      </AppText>
+                      {party.tracks.length === 0 ? (
+                        <AppText variant="callout" color="secondary">
+                          {strings.party.queueEmpty}
+                        </AppText>
+                      ) : (
+                        party.tracks.map((item, index) => (
+                          <View
+                            key={item.id}
+                            testID={`guest-jam-queue-${item.id}`}
+                            style={styles.trackRow}
+                          >
+                            <Artwork uri={item.cover} size={layout.artwork.xs} icon="music-note" />
+                            <View style={styles.trackCopy}>
+                              <AppText
+                                variant="bodyStrong"
+                                color={index === party.current_index ? 'accent' : 'primary'}
+                                numberOfLines={1}
+                              >
+                                {item.title}
+                              </AppText>
+                              <AppText variant="caption" color="secondary" numberOfLines={1}>
+                                {`${trackArtistLabel(item)} · ${strings.party.addedBy(item.added_by)}`}
+                              </AppText>
+                            </View>
+                          </View>
+                        ))
+                      )}
+                    </View>
+
+                  </>
+                )}
                 <ActionButton
                   testID="guest-jam-leave"
                   label={leaving ? strings.party.leaving : strings.party.guestLeave}

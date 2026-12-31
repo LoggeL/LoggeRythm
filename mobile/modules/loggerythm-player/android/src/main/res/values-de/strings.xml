@@ -56,4 +56,5 @@
     <string name="loggerythm_alarm_error_unknown">unbekannter Fehler</string>
     <string name="loggerythm_alarm_action_snooze">Schlummern 10 Min.</string>
     <string name="loggerythm_alarm_action_dismiss">Aus</string>
+    <string name="loggerythm_player_car_error_radio_interrupted">Wiedergabe unterbrochen. Zum Fortsetzen Play drücken</string>
 </resources>

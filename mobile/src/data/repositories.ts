@@ -25,6 +25,9 @@ import type {
   GenreDetail,
   DaypartMix,
   HomeShelf,
+  KaraokeAction,
+  KaraokeData,
+  LyricHit,
   LyricsResponse,
   LyricsTranslationLanguage,
   LyricsTranslationResponse,
@@ -98,6 +101,7 @@ import type {
 import type { AuthenticatedRequestAuthority } from '../api/client';
 
 export interface SearchRepository {
+  searchLyrics(query: string, signal?: AbortSignal): Promise<LyricHit[]>;
   searchTracks(query: string, signal?: AbortSignal): Promise<Track[]>;
   searchAlbums(query: string, signal?: AbortSignal): Promise<AlbumCard[]>;
   searchArtists(query: string, signal?: AbortSignal): Promise<ArtistSummary[]>;
@@ -290,6 +294,10 @@ export interface ProfileRepository {
 }
 
 export interface PartyRepository {
+  getKaraokeSongs(signal?: AbortSignal): Promise<Track[]>;
+  getKaraokeData(trackId: string, signal?: AbortSignal): Promise<KaraokeData>;
+  createKaraokeJam(ids: string[]): Promise<PartyState>;
+  karaokeTurn(code: string, action: KaraokeAction, target: string): Promise<PartyState>;
   createParty(request?: PartyCreateRequest): Promise<PartyState>;
   getActiveParty(signal?: AbortSignal): Promise<PartyState | null>;
   getParty(code: string, signal?: AbortSignal): Promise<PartyState>;
@@ -368,6 +376,7 @@ export interface MusicRepository
     PlayerRepository {}
 
 export const musicRepository: MusicRepository = {
+  searchLyrics: api.searchLyrics,
   searchTracks: api.searchTracks,
   searchAlbums: async (query, signal) =>
     (await api.searchAlbums(query, signal)).map((wire, index) =>
@@ -479,6 +488,10 @@ export const musicRepository: MusicRepository = {
   finishPasskeyRegistration: api.finishPasskeyRegistration,
   renamePasskey: api.renamePasskey,
   deletePasskey: api.deletePasskey,
+  getKaraokeSongs: api.getKaraokeSongs,
+  getKaraokeData: api.getKaraokeData,
+  createKaraokeJam: api.createKaraokeJam,
+  karaokeTurn: api.karaokeTurn,
   createParty: api.createParty,
   getActiveParty: api.getActiveParty,
   getParty: api.getParty,

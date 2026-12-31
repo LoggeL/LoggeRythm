@@ -136,7 +136,8 @@ export const usePartyStore = create<PartyStoreState>((set) => ({
   applyPartyState: (party) => {
     const updatedMs = party.playback_updated_at ? Date.parse(party.playback_updated_at) : null;
     const normalizedCode = party.code.toUpperCase();
-    set((s) => ({
+    set((s) => s.code === normalizedCode && s.party?.karaoke && party.karaoke &&
+      party.karaoke.revision < s.party.karaoke.revision && !party.ended ? s : ({
       code: normalizedCode,
       active: !party.ended,
       party,

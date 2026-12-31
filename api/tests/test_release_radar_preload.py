@@ -520,6 +520,7 @@ class ApiLifecycleTests(unittest.TestCase):
             patch.object(main, "init_db"),
             patch.object(main, "_run_column_migrations"),
             patch.object(main, "_run_data_migrations"),
+            patch.object(main.lyric_search, "install_index"),
             patch.object(main, "_bootstrap_admin"),
             patch.object(main.import_jobs, "fail_interrupted"),
             patch.object(main.deezer_client, "init_session"),

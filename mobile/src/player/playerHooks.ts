@@ -202,6 +202,13 @@ export function useIsPlaying(): boolean {
   return usePlayerSelector((player) => player.isPlaying());
 }
 
+/** Read once on pause and on paused seeks. Playing progress never repaints the home grid. */
+export function usePausedPosition(): number | null {
+  return usePlayerSelector(player => player.isPlaying()
+    ? null
+    : Math.floor(player.getSnapshot().progress.position));
+}
+
 export function useRepeatMode(): RepeatMode {
   return usePlayerSelector((player) => player.getRepeatMode());
 }

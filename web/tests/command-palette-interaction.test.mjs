@@ -23,6 +23,9 @@ const stubs = {
     const error = !rawError ? null : rawError instanceof Error ? rawError : typeof rawError === 'object' ? Object.assign(new Error(rawError.message ?? 'HTTP ' + rawError.status), rawError) : new Error(rawError);
     return {data: f.data[entity], isError: !!error, error, isFetching: !!f.fetching[entity], isSuccess: options.enabled && !error && !!f.data[entity], refetch: () => {f.retries.push(entity);}};
   }`),
+  "@/hooks/useAuth": moduleUrl("export const useMe = () => ({ data: { id: 17 } });"),
+  "@/lib/api": moduleUrl("export const api = {};"),
+  "@/lib/radioStation": new URL("../src/lib/radioStation.ts", import.meta.url).href,
   "@/lib/catalogQueries": moduleUrl(`
     export const canSearch = true; export const SEARCH_MIN_LENGTH = 2;
     export const normalizeCatalogQuery = (value) => value.trim();
@@ -55,6 +58,7 @@ await compileInto(stubs, [
   ["@/components/icons", "src/components/icons.tsx"],
   ["@/components/feedbackIcons", "src/components/feedbackIcons.tsx"],
   ["@/hooks/useCatalogSearch", "src/hooks/useCatalogSearch.ts"],
+  ["@/hooks/useLyricSearch", "src/hooks/useLyricSearch.ts"],
   ["@/lib/searchFeedback", "src/lib/searchFeedback.ts"],
   ["@/components/SearchFeedback", "src/components/SearchFeedback.tsx"],
 ]);
@@ -130,8 +134,8 @@ const track = {id: "916424", title: "Without Me", artist: "Eminem", cover: "", a
 test("palette requests every entity using the same canonical query", () => {
   setup({ data: {track: [track]} });
   render();
-  assert.deepEqual(fixture.requests.map((request) => request.queryKey), [["search", "track", "Queen"], ["search", "artist", "Queen"], ["search", "album", "Queen"], ["search", "playlist", "Queen"]]);
-  assert.ok(fixture.requests.every((request) => request.enabled));
+  assert.deepEqual(fixture.requests.filter(r => r.enabled).map((request) => request.queryKey), [["search", "track", "Queen"], ["search", "artist", "Queen"], ["search", "album", "Queen"], ["search", "playlist", "Queen"], ["search", "lyrics", "Queen", 17]]);
+  assert.ok(fixture.requests.every(r => r.enabled));
   assert.deepEqual(fixture.remembered, []);
 });
 test("typing hides obsolete rows and rejects a click captured before the draft changed", async () => {
@@ -142,7 +146,7 @@ test("typing hides obsolete rows and rejects a click captured before the draft c
   assert.deepEqual(fixture.played, []);
   assert.deepEqual(fixture.remembered, []);
   assert.equal(render().rows.length, 0);
-  assert.ok(fixture.requests.slice(-4).every((request) => !request.enabled));
+  assert.ok(fixture.requests.slice(-5).every((request) => !request.enabled));
 });
 test("Enter opens current full results while preparing; modifier Enter bypasses quick playback", () => {
   setup({ input: "Daft Punk", query: "Queen", preparing: true, data: {track: [track]} });
@@ -310,4 +314,26 @@ test("cached catalog rows stay selectable after a failed refresh, with a single 
   assert.deepEqual(fixture.retries, ["track", "artist", "album"]);
   screen.rows[0].onClick();
   assert.equal(fixture.played[0].tracks[0].id, track.id);
+});
+
+
+test("palette opens the first matching line and never sends text mode to the catalog", () => {
+  for (const textOnly of [false, true]) {
+    const phrase = "kurzer test";
+    const line = { track, excerpt: phrase, highlights: [0, 1], times: [23, 45], approximate: false };
+    setup({ input: phrase, query: phrase, data: { lyrics: [line] } });
+    fixture.navigation.tab = textOnly ? "lyrics" : "all";
+    const seeks = [];
+    Object.assign(fixture.player, {queue: [track], index: 0, isPlaying: true, seek: t => seeks.push(t)});
+    const view = render();
+    assert.equal(view.rows.length, 1);
+    assert.ok(textOf(view.rows[0].children).includes(phrase));
+    const enabled = fixture.requests.filter(r => r.enabled).map(r => r.queryKey[1]);
+    assert.deepEqual(enabled, textOnly ? ["lyrics"] : ["track", "artist", "album", "playlist", "lyrics"]);
+    view.rows[0].onClick();
+    assert.deepEqual(seeks, [23]);
+    assert.deepEqual(fixture.played, []);
+    assert.deepEqual(fixture.remembered, []);
+    assert.equal(fixture.closed, 1);
+  }
 });

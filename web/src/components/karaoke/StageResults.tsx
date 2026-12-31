@@ -79,7 +79,7 @@ export default function StageResults({
   onReview: () => void;
   onNext: (track: Track) => void;
   onRestart: () => void;
-  onOpenQueue: () => void;
+  onOpenQueue?: () => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
@@ -138,7 +138,7 @@ export default function StageResults({
               {strings.recording.listen}
             </button>
           )}
-          {!next && (
+          {!next && onOpenQueue && (
             <button type="button" onClick={onOpenQueue} className="action-secondary min-h-11 px-4 text-sm">
               <QueueIcon width={15} height={15} />
               {s.openQueue}

@@ -44,6 +44,7 @@ const sideEffectsUrl = await compileSource(
     react: import.meta.resolve("react"),
     "@tanstack/react-query": moduleUrl("export const useQuery = () => ({ data: undefined, isError: false, error: null }); export const useQueryClient = () => ({});"),
     "@/store/player": moduleUrl("export const usePlayerStore = () => null; export const currentTrack = () => null;"),
+    "@/lib/radioRecovery": moduleUrl("export const readRadioBatch = async (read) => read();"),
     "@/lib/autoRadio": moduleUrl(
       "export const AUTO_RADIO_BATCH_SIZE = 5; export const pickAutoRadioBatch = () => []; export const selectAutoRadioSeed = () => null; export const shouldFetchAutoRadio = () => false; export const stampAutoRadioTracks = (t) => t;",
     ),

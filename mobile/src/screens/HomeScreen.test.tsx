@@ -48,7 +48,7 @@ vi.mock('../components/player/TrackPresentationProvider', () => ({
     explicitDownload: { kind: 'none' },
   }),
 }));
-vi.mock('../player/player', () => ({ default: { getActiveMediaItem: () => null } }));
+vi.mock('../player/player', () => ({ usePausedPosition: () => null, default: { getActiveMediaItem: () => null } }));
 vi.mock('../player/controller', () => ({ ...player, togglePlay: vi.fn() }));
 
 function shelf(key: string, title: string, tracks = [song('31', 'Shelf Song')]): HomeShelf {

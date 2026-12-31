@@ -210,7 +210,7 @@ export const SERVER_STRINGS: Readonly<Record<string, string>> = {
   "Weil du {artist} gehört hast": "Because you listened to {artist}",
   "Ähnliche Künstler:innen, die dir gefallen könnten": "Similar artists you might like",
   "Dein Mix der Woche": "Your mix of the week",
-  "Frische Tracks, handverlesen für deinen Geschmack": "Fresh tracks, picked for your taste",
+  "Aus deinen Dauerfavoriten und den letzten zwei Wochen": "Based on your all-time favourites and the past two weeks",
   "Entspannt am Abend": "Easy evening",
   "Lehne dich zurück und genieße den Moment": "Lean back and enjoy the moment",
   "Entdecke Neues": "Discover something new",

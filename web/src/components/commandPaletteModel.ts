@@ -1,3 +1,4 @@
+import type { LyricHit } from "@/lib/searchDecoders";
 import type { ArtistSummary, PlaylistSearchResult, PlaylistSummary, Track } from "@/types";
 
 export interface PaletteCommand {
@@ -11,6 +12,7 @@ export interface PaletteCommand {
 export type PaletteRow =
   | { kind: "command"; command: PaletteCommand }
   | { kind: "library"; track: Track }
+  | ({ kind: "lyrics" } & LyricHit)
   | { kind: "own-playlist"; playlist: PlaylistSummary }
   | { kind: "followed-artist"; artist: ArtistSummary }
   | { kind: "track"; track: Track }
@@ -21,6 +23,7 @@ export type PaletteRow =
 export function paletteRowKey(row: PaletteRow): string {
   switch (row.kind) {
     case "command": return `command-${row.command.id}`;
+    case "lyrics": return `lyrics-${row.track.id}`;
     case "library": return `library-${row.track.id}`;
     case "own-playlist": return `own-playlist-${row.playlist.id}`;
     case "followed-artist": return `followed-artist-${row.artist.id}`;
@@ -88,6 +91,7 @@ export function paletteRows({
   commands = [],
   commandMode = false,
   library = [],
+  lyrics = [],
   ownPlaylists = [],
   followedArtists = [],
   tracks = [],
@@ -98,6 +102,7 @@ export function paletteRows({
   commands?: readonly PaletteCommand[];
   commandMode?: boolean;
   library?: readonly Track[];
+  lyrics?: readonly LyricHit[];
   ownPlaylists?: readonly PlaylistSummary[];
   followedArtists?: readonly ArtistSummary[];
   tracks?: readonly Track[];
@@ -114,6 +119,7 @@ export function paletteRows({
   const followedIds = new Set(followed.map((artist) => String(artist.id)));
   const candidates: PaletteRow[] = [
     ...saved.map((track) => ({ kind: "library" as const, track })),
+    ...lyrics.slice(0, 3).map((hit) => ({ ...hit, kind: "lyrics" as const })),
     ...ownPlaylists.slice(0, 3).map((playlist) => ({ kind: "own-playlist" as const, playlist })),
     ...followed.map((artist) => ({ kind: "followed-artist" as const, artist })),
     ...tracks.filter((track) => !savedIds.has(String(track.id))).slice(0, 6).map((track) => ({ kind: "track" as const, track })),

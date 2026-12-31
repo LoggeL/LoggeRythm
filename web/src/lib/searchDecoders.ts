@@ -71,6 +71,33 @@ export function decodeSearchTracks(value: unknown): Track[] {
   }) as unknown as Track[];
 }
 
+export type LyricHit = {
+  track: Track;
+  excerpt: string;
+  highlights: number[];
+  approximate: boolean;
+  times: number[];
+};
+
+export function decodeLyricHits(value: unknown): LyricHit[] {
+  return rows(value, (row, path) => {
+    decodeSearchTracks([row.track]);
+    text(row.excerpt, `${path}.excerpt`, true);
+    if (typeof row.approximate !== "boolean") invalid(`${path}.approximate`, "boolean");
+    const count = (row.excerpt as string).split(" ").length;
+    if (!Array.isArray(row.highlights) || !row.highlights.length) invalid(`${path}.highlights`, "list");
+    for (const i of row.highlights) {
+      if (!Number.isSafeInteger(i) || i < 0 || i >= count) invalid(`${path}.highlights`, "integer");
+    }
+    if (!Array.isArray(row.times)) invalid(`${path}.times`, "list");
+    let last = -1;
+    for (const t of row.times) {
+      if (!Number.isFinite(t) || t < 0 || t <= last) invalid(`${path}.times`, "number");
+      last = t;
+    }
+  }) as unknown as LyricHit[];
+}
+
 export function decodeSearchArtists(value: unknown): ArtistSummary[] {
   return rows(value, (row, path) => {
     identifier(row.id, `${path}.id`);

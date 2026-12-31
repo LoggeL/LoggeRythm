@@ -493,7 +493,7 @@ internal interface LoggeRythmPersistedServiceControl {
     leaseId: String,
     eventId: String,
     completion: LoggeRythmRadioPlaybackCompletionSpec,
-    callback: (Result<Unit>) -> Unit,
+    callback: (Result<RadioPublication>) -> Unit,
   ) {
     callback(Result.failure(LoggeRythmPersistedPlayerException("playback-event-journal-unavailable")))
   }
@@ -628,7 +628,7 @@ internal object LoggeRythmPersistedServiceBridge {
     leaseId: String,
     eventId: String,
     completion: LoggeRythmRadioPlaybackCompletionSpec,
-    callback: (Result<Unit>) -> Unit,
+    callback: (Result<RadioPublication>) -> Unit,
   ) {
     val active = synchronized(lock) { control }
     if (active == null) {
@@ -713,6 +713,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
   private val onFavoriteSyncFailed: () -> Unit = {},
   private val onSessionLost: (String, Throwable) -> Unit = { _, _ -> },
   private val onJournalFailed: (String, Throwable) -> Unit = { _, _ -> },
+  private val onRadioInterrupted: (Boolean) -> Unit = {},
   private val applyLoudnessForMediaId: ((mediaId: String?, isSleepFading: Boolean) -> Float)? = null,
   private val onSleepFadeStarted: (() -> Unit)? = null,
 ) : LoggeRythmPersistedServiceControl {
@@ -739,6 +740,8 @@ internal class LoggeRythmPersistedPlayerCoordinator(
 
   private var persistence: LoggeRythmEncryptedPersistence? = null
   private var binding: LoggeRythmPersistedSessionBinding? = null
+  var radioRestoreFailed = false
+    private set
   private var ready = false
   private var boundaryActive = false
   private var closed = false
@@ -1300,7 +1303,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     leaseId: String,
     eventId: String,
     completion: LoggeRythmRadioPlaybackCompletionSpec,
-    callback: (Result<Unit>) -> Unit,
+    callback: (Result<RadioPublication>) -> Unit,
   ) {
     val settle = oncePlaybackJournalResult(callback)
     enqueuePlaybackJournalOperation(
@@ -1313,7 +1316,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
           return@enqueuePlaybackJournalOperation
         }
         if (!mutation.changed) {
-          settle(Result.success(Unit))
+          settle(Result.success(RadioPublication.PUBLISHED))
           schedulePlaybackJournalWake(immediateEligible = false)
           finishPlaybackJournalOperation(operationTicket)
           return@enqueuePlaybackJournalOperation
@@ -1357,7 +1360,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
         val shouldAppend = liveEventStillCurrent && completion.items.isNotEmpty()
         if (!shouldAppend) {
           persistPlaybackJournalMutation(operationTicket, mutation, lastPlayMediaId) { result ->
-            settle(result)
+            settle(result.map { RadioPublication.PUBLISHED })
             schedulePlaybackJournalWake(immediateEligible = false)
             finishPlaybackJournalOperation(operationTicket)
           }
@@ -1421,13 +1424,41 @@ internal class LoggeRythmPersistedPlayerCoordinator(
               return@saveCapturedState
             }
 
-            try {
-              // The transaction linearizes at the validated pre-save active item. A natural or
-              // requested active-item move during encrypted I/O does not structurally change the
-              // queue, so the accepted tail extension remains valid and a forced fresh save below
-              // preserves the new live index/position without rewinding playback.
-              if (LoggeRythmPlayerRuntime.currentQueueGeneration() != expectedQueueGeneration) {
-                operationFailure("radio-completion-generation-mismatch")
+            val outcome = RadioPublisher.publish(
+              stillBound = {
+                generation.isCurrent(lifecycleTicket) &&
+                  playbackJournalOperationGeneration.isCurrent(operationTicket) && isReady() &&
+                  binding == candidateState.sessionBinding &&
+                  LoggeRythmPlayerRuntime.currentSessionBinding() == candidateState.sessionBinding
+              },
+              report = { step -> onJournalFailed("radio-publish", operationError(step.code)) },
+              replaceQueue = {
+                // A user skip or seek may have landed during the encrypted write. Retain the
+                // live position only for an exact media ID at the same committed index.
+                val liveIndex = player.currentMediaItemIndex
+                val liveId = player.currentMediaItem?.mediaId
+                val replacement = candidateState.copy(
+                  contextShuffle = contextShuffle,
+                  repeatMode = playerRepeatMode(player.repeatMode),
+                  sleep = sleep,
+                  browseTree = LoggeRythmPlayerRuntime.persistedBrowseTree(),
+                  remoteCapabilities = remotePolicyDurability.capabilitiesForPersistence(),
+                  likedTrackIds = likedTrackIdsForPersistence?.toSet(),
+                ).withRadioPlayhead(liveIndex, liveId, player.currentPosition)
+                ready = false
+                cancelScheduledWork()
+                // replace() reconciles the remaining leases, including in-flight hearts. This
+                // RADIO event is already acknowledged in replacement.playbackEventJournal.
+                playbackEventJournal.abort(mutation)
+                applyRestoredState(replacement, preserveLeases = true)
+                check(player.mediaItemCount == replacement.queue.size)
+                check(player.currentMediaItemIndex == replacement.activeIndex)
+                check(player.currentMediaItem?.mediaId == replacement.queue[checkNotNull(replacement.activeIndex)].id)
+                markReady(lifecycleTicket) { it.getOrThrow() }
+              },
+            ) {
+              at(RadioPublishStep.GENERATION) {
+                check(LoggeRythmPlayerRuntime.currentQueueGeneration() == expectedQueueGeneration)
               }
               val previousCount = player.mediaItemCount
               val resumeAppendedTail = shouldResumeAppendedRadioTail(
@@ -1438,34 +1469,49 @@ internal class LoggeRythmPersistedPlayerCoordinator(
                 sleepStopsAtActiveTrack = isSleepAfterActiveTrack(player.currentMediaItemIndex),
                 appendedCount = completion.items.size,
               )
-              val appended = LoggeRythmPlayerRuntime.appendQueue(completion.items)
-              if (LoggeRythmPlayerRuntime.currentQueueGeneration() != nextQueueGeneration) {
-                operationFailure("radio-completion-generation-mismatch")
+              val appended = at(RadioPublishStep.APPEND) {
+                LoggeRythmPlayerRuntime.appendQueue(completion.items)
               }
-              player.addMediaItems(appended)
-              if (player.mediaItemCount != candidateState.queue.size) {
-                operationFailure("radio-completion-timeline-mismatch")
+              at(RadioPublishStep.VERIFY_GENERATION) {
+                check(LoggeRythmPlayerRuntime.currentQueueGeneration() == nextQueueGeneration)
               }
-              if (resumeAppendedTail) {
+              at(RadioPublishStep.TIMELINE) { player.addMediaItems(appended) }
+              at(RadioPublishStep.VERIFY_TIMELINE) {
+                check(player.mediaItemCount == candidateState.queue.size)
+                appended.forEachIndexed { index, item ->
+                  check(player.getMediaItemAt(previousCount + index).mediaId == item.mediaId)
+                }
+              }
+              if (resumeAppendedTail) at(RadioPublishStep.RESUME) {
                 player.seekTo(previousCount, 0L)
                 player.prepare()
                 player.play()
               }
-              playbackEventJournal.commit(mutation)
-              playbackEventsForPersistence = playbackEventJournal.snapshot(nowEpochMs())
-              playbackJournalUnsafeDurableWrite = false
-              flushDeferredNormalSavesAfterJournalCommit(forceSave = true)
-              settle(Result.success(Unit))
-              schedulePlaybackJournalWake(immediateEligible = false)
-              finishPlaybackJournalOperation(operationTicket)
-            } catch (_: Exception) {
-              failClosedAfterDurableJournalPublish(
-                lifecycleTicket,
-                operationError("radio-completion-publish-failed"),
-              )
-              settle(failure("radio-completion-publish-failed"))
-              finishPlaybackJournalOperation(operationTicket)
+              at(RadioPublishStep.JOURNAL) {
+                playbackEventJournal.commit(mutation)
+                playbackEventsForPersistence = playbackEventJournal.snapshot(nowEpochMs())
+                playbackJournalUnsafeDurableWrite = false
+              }
             }
+            if (outcome == RadioPublication.SUPERSEDED || outcome == RadioPublication.REOPEN) {
+              // Resolve before cancelling pending work. The acknowledged radio must never retry.
+              settle(Result.success(outcome))
+              if (outcome == RadioPublication.REOPEN) {
+                radioRestoreFailed = true
+                failClosedAfterDurableJournalPublish(
+                  lifecycleTicket,
+                  operationError(RadioPublishStep.RESTORE.code),
+                )
+                onRadioInterrupted(false)
+              }
+              finishPlaybackJournalOperation(operationTicket)
+              return@saveCapturedState
+            }
+            flushDeferredNormalSavesAfterJournalCommit(forceSave = true)
+            settle(Result.success(outcome))
+            if (outcome == RadioPublication.RESTORED) onRadioInterrupted(true)
+            schedulePlaybackJournalWake(immediateEligible = false)
+            finishPlaybackJournalOperation(operationTicket)
           }
         }
         LoggeRythmPlaybackJournalDurableAdmission.admit(
@@ -1727,6 +1773,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
       callback(failure("player-cleanup-active"))
       return
     }
+    radioRestoreFailed = false
     val ticket = generation.advance()
     try {
       ready = false
@@ -1924,6 +1971,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
   private fun markReady(ticket: Long, callback: (Result<Unit>) -> Unit) {
     if (!generation.isCurrent(ticket) || closed) return
     boundaryActive = false
+    radioRestoreFailed = false
     ready = true
     lastKnownIndex = player.currentMediaItemIndex
     scheduleSleep()
@@ -1936,7 +1984,10 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     }
   }
 
-  private fun applyRestoredState(state: LoggeRythmPersistedPlayerState): Boolean {
+  private fun applyRestoredState(
+    state: LoggeRythmPersistedPlayerState,
+    preserveLeases: Boolean = false,
+  ): Boolean {
     if (state.sessionBinding != binding) operationFailure("session-binding-mismatch")
     player.pause()
     player.stop()
@@ -1972,7 +2023,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     playbackEventJournal.replace(
       rebasedJournal,
       nowEpochMs(),
-      invalidateLeases = true,
+      invalidateLeases = !preserveLeases,
     )
     playbackJournalUnsafeDurableWrite = false
     playbackEventsForPersistence = playbackEventJournal.snapshot(nowEpochMs())

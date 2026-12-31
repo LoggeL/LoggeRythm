@@ -187,7 +187,7 @@ class LoggeRythmErrorReportingTest {
     listOf("values", "values-de").forEach { folder ->
       val strings = strings(File("src/main/res/$folder/strings.xml"))
       val car = strings.filterKeys { it.startsWith("loggerythm_player_car_error_") }
-      assertEquals(folder, 15, car.size)
+      assertEquals(folder, 16, car.size)
       car.forEach { (name, text) ->
         // The query of "no match" is appended at runtime and capped separately.
         val line = text.replace("%1\$s", "").replace("\\'", "'") + " · C00"

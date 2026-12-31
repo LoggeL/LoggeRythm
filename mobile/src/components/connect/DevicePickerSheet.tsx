@@ -18,6 +18,8 @@ import { connectSession, useConnectSession } from '../../connect/connectRuntime'
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { useLocaleRevision } from '../../localization/LocaleProvider';
+import { useKaraokeCopy } from '../../party/karaokeCopy';
+import { KaraokeSetup } from '../party/KaraokeSetup';
 import { partyErrorDetail } from '../../party/partyErrors';
 import { normalizePartyCode, partyDisplayName } from '../../party/partyModel';
 import { partySession, startPartyFromQueue, usePartySession } from '../../party/partyRuntime';
@@ -305,6 +307,8 @@ export function DevicePickerSheetContent({
 }: DevicePickerSheetContentProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [startingJam, setStartingJam] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(initialFocus === 'karaoke' && !party.party);
+  const karaoke = useKaraokeCopy();
   const [joinOpen, setJoinOpen] = useState(initialFocus === 'jam' && party.party === null);
   const [joinCode, setJoinCode] = useState('');
   const [togglingSync, setTogglingSync] = useState(false);
@@ -413,6 +417,10 @@ export function DevicePickerSheetContent({
             : connect.phase === 'connected'
               ? strings.connect.connected(devices.length)
               : strings.connect.disconnected;
+
+  if (setupOpen && !party.party) {
+    return <KaraokeSetup onCancel={() => setSetupOpen(false)} onCreated={code => { onClose(); onOpenParty(code); }} />;
+  }
 
   return (
     <ScrollView
@@ -635,6 +643,16 @@ export function DevicePickerSheetContent({
           </View>
         )}
 
+        {party.party === null ? (
+          <ActionButton
+            testID="device-picker-karaoke"
+            label={karaoke.openSelection}
+            variant="secondary"
+            disabled={startingJam}
+            onPress={() => setSetupOpen(true)}
+            fullWidth
+          />
+        ) : null}
         {joinOpen && party.party === null ? (
           <View testID="device-picker-join-form" style={styles.inlineForm}>
             <TextField

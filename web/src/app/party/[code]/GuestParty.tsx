@@ -9,6 +9,7 @@ import { InfoCircleIcon } from "@/components/feedbackIcons";
 import { SpinnerIcon } from "@/components/icons";
 import { useStrings } from "@/hooks/useStrings";
 import MembersCard from "./MembersCard";
+import KaraokeRoom from "./KaraokeRoom";
 import PartyQueue from "./PartyQueue";
 import PartySearch from "./PartySearch";
 import { partyPageStrings } from "./partyPageStrings";
@@ -71,6 +72,14 @@ export default function GuestParty({ code }: { code: string }) {
   }
 
   const { party } = phase;
+  if (party.karaoke) {
+    return (
+      <GuestFrame>
+        <KaraokeRoom party={party} locked={guest.queueLocked} issue={guest.streamError}
+          onExit={guest.leave} onRetry={guest.reload} receive={guest.receiveKaraoke} />
+      </GuestFrame>
+    );
+  }
   const guestsCanControl = Boolean(party.guests_can_control);
 
   return (

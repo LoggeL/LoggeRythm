@@ -1,5 +1,6 @@
 import type {
   ArtistSummary,
+  LyricHit,
   PlaylistSearchResult,
   Track,
 } from '../../api/types';
@@ -12,6 +13,8 @@ export type SearchListRow =
   | { kind: 'library-track'; track: Track; index: number }
   | { kind: 'library-notice' }
   | { kind: 'remote-status' }
+  | { kind: 'lyrics-header' }
+  | { kind: 'lyric'; hit: LyricHit }
   | { kind: 'top-result'; result: SearchTopResult }
   | { kind: 'artist-section'; artists: readonly ArtistSummary[] }
   | { kind: 'profile-section'; profiles: readonly Friend[] }
@@ -21,6 +24,7 @@ export type SearchListRow =
   | { kind: 'playlist-section'; playlists: readonly PlaylistSearchResult[] };
 
 export interface SearchListCollections {
+  lyrics?: readonly LyricHit[];
   artists: readonly ArtistSummary[];
   tracks: readonly Track[];
   albums: readonly AlbumCard[];
@@ -59,6 +63,7 @@ export function createSearchListRows({
   albums,
   playlists,
   profiles = [],
+  lyrics = [],
   topResult = null,
   libraryTracks = [],
   libraryNotice = false,
@@ -72,6 +77,10 @@ export function createSearchListRows({
   }
   if (remoteStatus) rows.push({ kind: 'remote-status' });
   if (topResult !== null) rows.push({ kind: 'top-result', result: topResult });
+  if (lyrics.length > 0) {
+    rows.push({ kind: 'lyrics-header' });
+    lyrics.forEach((hit) => rows.push({ kind: 'lyric', hit }));
+  }
   if (artists.length > 0) rows.push({ kind: 'artist-section', artists });
   if (profiles.length > 0) rows.push({ kind: 'profile-section', profiles });
   if (tracks.length > 0) {
@@ -91,6 +100,10 @@ export function searchListRowKey(row: SearchListRow): string {
       return `library-track:${row.track.id}`;
     case 'library-notice':
       return 'section:library-notice';
+    case 'lyrics-header':
+      return 'section:lyrics';
+    case 'lyric':
+      return 'lyric:' + row.hit.track.id;
     case 'remote-status':
       return 'section:remote-status';
     case 'top-result':

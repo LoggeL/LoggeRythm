@@ -18,6 +18,14 @@ export interface ArtistRef {
   name: string;
 }
 
+export interface LyricHit {
+  track: Track;
+  excerpt: string;
+  highlights: number[];
+  times: number[];
+  approximate: boolean;
+}
+
 export interface Track {
   id: DeezerId;
   title: string;
@@ -832,7 +840,48 @@ export interface PartyMember {
   is_host: boolean;
 }
 
+export interface KaraokeWord {
+  t: number;
+  end: number;
+  text: string;
+}
+
+export interface KaraokeLine {
+  t: number;
+  text: string;
+  words: KaraokeWord[] | null;
+}
+
+export interface KaraokeData {
+  track_id: string;
+  duration_s: number;
+  lyrics: { lines: KaraokeLine[]; synced: boolean };
+}
+
+export interface KaraokeSong {
+  track_id: string;
+  title: string;
+  artist: string;
+}
+
+export interface KaraokeTurn {
+  id: string;
+  singer_key: string;
+  singer: string;
+  song: KaraokeSong;
+}
+
+export interface PartyKaraoke {
+  revision: number;
+  songs: KaraokeSong[];
+  current: KaraokeTurn | null;
+  queue: KaraokeTurn[];
+}
+
+export type KaraokeAction = 'request' | 'remove' | 'start' | 'finish';
+
 export interface PartyState {
+  karaoke?: PartyKaraoke | null;
   code: string;
   name: string;
   host_name: string;

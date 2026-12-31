@@ -172,6 +172,13 @@ internal enum class LoggeRythmCarError(
     R.string.loggerythm_player_car_error_favorite_failed,
     offersOpenApp = false,
   ),
+  RADIO_INTERRUPTED(
+    "car-radio-interrupted",
+    "C17",
+    SessionError.ERROR_IO,
+    R.string.loggerythm_player_car_error_radio_interrupted,
+    offersOpenApp = false,
+  ),
   SEARCH_NETWORK_ERROR(
     "car-search-network-error",
     "C16",

@@ -46,7 +46,7 @@ vi.mock('../data', () => ({
 }));
 
 vi.mock('../localization', () => ({
-  strings: { player: { likeFailed: 'Like failed' } },
+  strings: { player: { favoriteSyncFailed: 'Favorites sync failed' } },
 }));
 
 vi.mock('../player/errors', () => ({
@@ -158,7 +158,7 @@ describe('NotificationFavoriteHost', () => {
     state.effects.forEach((effect) => effect());
 
     await vi.waitFor(() =>
-      expect(state.reportPlayerError).toHaveBeenCalledWith('Like failed', cause),
+      expect(state.reportPlayerError).toHaveBeenCalledWith('Favorites sync failed', cause),
     );
   });
 

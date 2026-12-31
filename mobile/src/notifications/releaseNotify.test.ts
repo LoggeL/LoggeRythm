@@ -52,6 +52,20 @@ describe('planReleaseNotifications', () => {
     expect(plan.nextState.notifiedAlbumIds).toEqual(['10', '11', '12']);
   });
 
+  it('remembers every visible album even when the feed exceeds the history budget', () => {
+    const feed = Array.from({ length: 620 }, (_, i) => entry(i + 1, i + 1, 'Album ' + i));
+    const { nextState } = planReleaseNotifications(feed, null, NOW);
+    expect(nextState.notifiedAlbumIds).toHaveLength(620);
+    const repeated = planReleaseNotifications([...feed].reverse(), nextState, NOW);
+    expect(repeated.releases).toEqual([]);
+    const smaller = planReleaseNotifications(feed.slice(0, 5), repeated.nextState, NOW);
+    expect(smaller.nextState.notifiedAlbumIds).toHaveLength(500);
+    const persisted = decodeReleaseNotifyState(JSON.stringify(smaller.nextState));
+    expect(planReleaseNotifications(feed, persisted, NOW).releases).toEqual([]);
+    expect(planReleaseNotifications([], persisted, new Date(2026, 11, 12)).nextState.recent).toEqual({});
+    expect(planReleaseNotifications(feed.slice(0, 5), smaller.nextState, NOW).releases).toEqual([]);
+  });
+
   it('notifies each new followed album once and remembers it', () => {
     const plan = planReleaseNotifications(radar, { version: 1, notifiedAlbumIds: ['10'] }, NOW);
     expect(plan.releases).toEqual([{ albumId: '11', album: 'Single B', artist: 'Künstlerin' }]);
@@ -127,6 +141,25 @@ describe('release notify runtime', () => {
       { albumId: '13', title: 'Neu von Künstlerin', text: 'Neues Album', url: 'loggerythm://album/13' },
     ]);
     expect(d.store.has(releaseNotifyStorageKey('https://music.test::user:7'))).toBe(true);
+  });
+
+  it('drops a late radar response after an account switch or sign-out', async () => {
+    const post = vi.fn(async (releases: unknown[]) => releases.length);
+    const d = deps({ post });
+    await checkNewReleases(d);
+    const before = [...d.store.entries()];
+    d.fetchRadar = async () => {
+      d.accountScope = async () => 'https://music.test::user:8';
+      return [entry(2, 20, 'Private')];
+    };
+    await expect(checkNewReleases(d)).rejects.toThrow(/account changed/);
+    d.fetchRadar = async () => {
+      d.hasSession = async () => false;
+      return [entry(2, 20, 'Private')];
+    };
+    expect(await checkNewReleases(d)).toEqual({ kind: 'no-session' });
+    expect(post).not.toHaveBeenCalled();
+    expect([...d.store.entries()]).toEqual(before);
   });
 
   it('does not save state when posting fails, and reports retry with the error', async () => {

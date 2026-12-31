@@ -368,6 +368,42 @@ describe('durable playback-event drainer', () => {
     expect(native.completeRadioPlaybackEvent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['radio-restored', true, true],
+    ['radio-reopen', false, false],
+    ['radio-superseded', undefined, false],
+  ] as const)('handles the accepted %s publication without a retry or stale heart', async (
+    result, restored, canContinue,
+  ) => {
+    const native = nativePort(claim([radioEvent(), {
+      schemaVersion: 1, eventId: '123e4567-e89b-42d3-a456-426614174003', type: 'FAVORITE',
+      createdAtMs: NOW - 10, attempt: 0, track: metadata('42'),
+      mediaId: 'playlist:1:0:42', requestedLiked: true,
+    }]));
+    native.completeRadioPlaybackEvent.mockResolvedValue(result);
+    const onRadioInterrupted = vi.fn();
+    const likeTrack = vi.fn(async () => undefined);
+    const onFavoriteFailed = vi.fn();
+    const onFavoriteSyncFailed = vi.fn();
+    const failFavoritePlaybackEvent = vi.fn(async () => undefined);
+    const error = new Error('library unavailable');
+    const drainer = new PlaybackEventDrainer(dependencies(native, {
+      onRadioInterrupted, likeTrack, unlikeTrack: vi.fn(), onFavoriteFailed,
+      onFavoriteSyncFailed, failFavoritePlaybackEvent, completeFavoritePlaybackEvent: vi.fn(),
+      onFavoriteUpdated: vi.fn(async () => { throw error; }),
+    }));
+    await expect(drainer.drain()).resolves.toEqual({
+      claimed: 2, completed: canContinue ? 2 : 1, retried: 0,
+    });
+    if (restored === undefined) expect(onRadioInterrupted).not.toHaveBeenCalled();
+    else expect(onRadioInterrupted).toHaveBeenCalledWith(restored);
+    expect(likeTrack).toHaveBeenCalledTimes(canContinue ? 1 : 0);
+    if (canContinue) expect(onFavoriteSyncFailed).toHaveBeenCalledWith(error);
+    expect(onFavoriteFailed).not.toHaveBeenCalled();
+    expect(failFavoritePlaybackEvent).not.toHaveBeenCalled();
+    expect(native.retryPlaybackEvent).not.toHaveBeenCalled();
+  });
+
   it('submits RADIO completion atomically and never acknowledges it separately', async () => {
     const native = nativePort(claim([radioEvent()]));
     const items = [queueItem('101'), queueItem('102')];

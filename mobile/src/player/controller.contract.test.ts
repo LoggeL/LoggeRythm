@@ -1081,6 +1081,28 @@ describe('controller Phase-0 queue contract', () => {
     expect([own, suggested].map(isRecommendationQueueItem)).toEqual([false, true]);
   });
 
+  it('passes the requested lyric offset to the native start, before attaching radio', async () => {
+    mocks.getRadio.mockResolvedValueOnce([track('other')]);
+    await playTrackWithRadio(track('seed'), 23.75);
+    expect(mocks.startQueue).toHaveBeenCalledWith(expect.any(Array), 0, 23.75);
+    expect(mocks.seekTo).not.toHaveBeenCalled();
+    expect(ids()).toEqual(['seed', 'other']);
+  });
+
+  it('seeks to repeated lines on the current queue, including zero, without toggling it off', async () => {
+    mocks.queue = [media('earlier'), media('seed'), media('wish')];
+    mocks.activeIndex = 1;
+    mocks.playing = false;
+    await expect(playTrackWithRadio(track('seed'), 95)).resolves.toBe('sought-current');
+    expect(mocks.play).toHaveBeenCalledOnce();
+    await playTrackWithRadio(track('seed'), 0);
+    expect(mocks.seekTo.mock.calls).toEqual([[95], [0]]);
+    expect(mocks.pause).not.toHaveBeenCalled();
+    expect(ids()).toEqual(['earlier', 'seed', 'wish']);
+    expect(mocks.getRadio).not.toHaveBeenCalled();
+    await expect(playTrackWithRadio(track('seed'), 181)).rejects.toThrow('timestamp');
+  });
+
   it('keeps the play/pause toggle when the tapped track is already active', async () => {
     mocks.queue = [media('seed'), media('other')];
     mocks.activeIndex = 0;

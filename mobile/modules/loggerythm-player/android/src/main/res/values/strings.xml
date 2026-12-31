@@ -59,4 +59,5 @@
     <string name="loggerythm_alarm_error_unknown">unknown error</string>
     <string name="loggerythm_alarm_action_snooze">Snooze 10 min</string>
     <string name="loggerythm_alarm_action_dismiss">Off</string>
+    <string name="loggerythm_player_car_error_radio_interrupted">Playback interrupted. Press play to resume</string>
 </resources>

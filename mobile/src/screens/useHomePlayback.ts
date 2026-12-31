@@ -4,6 +4,8 @@ import type { DeezerId, Track } from '../api/types';
 import { showTrackActions } from '../components/trackActions';
 import { musicQueries, queryKeys } from '../data';
 import type { RecentPlay } from '../domain/listeningStats';
+import { activeConnectRouter } from '../connect/activeConnect';
+import { activePartyRouter } from '../party/activeParty';
 import { strings } from '../localization';
 import { playTrackRow, playTracks, togglePlay } from '../player/controller';
 import { reportPlayerError, UserFacingPlayerError } from '../player/errors';
@@ -70,6 +72,8 @@ export function useHomePlayback(recent: readonly RecentPlay[], userId: number) {
         resolveTrack: (id) => queryClient.fetchQuery(musicQueries.track(id)),
         getCachedTrack: (id) => queryClient.getQueryData<Track>(queryKeys.catalog.track(id)),
         toggleActiveTrack: (trackId) => {
+          if (activePartyRouter()?.isFollowingParty()) throw new Error(strings.home.partyActive);
+          if (activeConnectRouter()?.isControllingRemote()) return false;
           const activeItem = Player.getActiveMediaItem();
           const activeTrack = activeItem === null ? null : mediaItemToTrack(activeItem);
           if (activeTrack?.id === trackId) {
@@ -78,7 +82,11 @@ export function useHomePlayback(recent: readonly RecentPlay[], userId: number) {
           }
           return false;
         },
-        startPlayback: playTrackRow,
+        startPlayback: (tracks, tapped, options) => {
+          // A Jam may have taken ownership while resolving a cold history entry.
+          if (activePartyRouter()?.isFollowingParty()) throw new Error(strings.home.partyActive);
+          return playTrackRow(tracks, tapped, options);
+        },
         hydrateRemaining: async (remainingIds: readonly DeezerId[]) => {
           const uncached = remainingIds.filter(
             (id) => queryClient.getQueryData<Track>(queryKeys.catalog.track(id)) === undefined,

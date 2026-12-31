@@ -212,13 +212,13 @@ export class PartySession {
   /** True while the app follows an active party (queue actions route to the Jam). */
   isFollowingParty(): boolean {
     const { code, party, detached, controlOnly } = this.state;
-    if (code === null || party === null || detached) return false;
+    if (code === null || party === null || party.karaoke || detached) return false;
     return !controlOnly || this.deps.player.getSnapshot().queue.length === 0
       || this.deps.activePartyItemId(code) !== null;
   }
 
   canControlPlayback(): boolean {
-    return this.state.party !== null && canControlPartyPlayback(this.state.party);
+    return this.state.party !== null && !this.state.party.karaoke && canControlPartyPlayback(this.state.party);
   }
 
   /**
@@ -334,6 +334,16 @@ export class PartySession {
   }
 
   /** Update Jam settings (name / guests_can_control) as host. */
+  /** A singer can update the order while this device is playing personal music. */
+  receiveKaraoke(state: PartyState): void {
+    const engine = this.engine;
+    if (engine === null || engine.code !== state.code || engine.exiting) return;
+    if (!state.karaoke || this.state.party?.viewer_key !== state.viewer_key) {
+      throw new Error('Karaoke response belongs to another viewer or Jam');
+    }
+    this.applyFrame(engine, state);
+  }
+
   async updateSettings(patch: PartySettingsUpdateRequest): Promise<PartyState> {
     const engine = this.requireEngine();
     if (this.deps.repository.partyUpdateSettings === undefined) {
@@ -505,6 +515,7 @@ export class PartySession {
   private requireControllableParty(): PartyState {
     const party = this.state.party;
     if (party === null) throw new Error('No party state is loaded');
+    if (party.karaoke) throw new Error('Karaoke is controlled from its own stage');
     if (!canControlPartyPlayback(party)) {
       throw new Error(strings.party.controlledByHost(party.host_name));
     }
@@ -591,6 +602,8 @@ export class PartySession {
       () => this.checkStreamSilence(engine),
       PARTY_STREAM_WATCHDOG_INTERVAL_MS,
     );
+    // A Karaoke Jam shares turns, never native queue ownership or playback heartbeats.
+    if (this.state.party?.karaoke) return;
     engine.followTimer = this.deps.setInterval(() => this.follow(engine), PARTY_FOLLOW_INTERVAL_MS);
     engine.broadcastTimer = this.deps.setInterval(
       () => this.broadcastTick(engine),
@@ -729,6 +742,14 @@ export class PartySession {
       return;
     }
 
+    if (party.karaoke) {
+      const current = this.state.party?.karaoke;
+      if (current && party.karaoke.revision < current.revision) return;
+      this.publish({ ...this.state, party, phase: 'live', error: null, endedNotice: null });
+      return;
+    }
+    if (this.state.party?.karaoke) throw new Error('A Karaoke Jam cannot become a music queue');
+
     const newlyStored: string[] = [];
     for (const entry of party.tracks) {
       if (isPartyTrackStored(entry) && !engine.knownStoredIds.has(entry.deezer_id)) {
@@ -851,7 +872,7 @@ export class PartySession {
 
   /** Serialised, latest-wins mirror of the party queue into the player. */
   private scheduleSync(engine: Engine): void {
-    if (this.state.detached) return;
+    if (this.state.detached || this.state.party?.karaoke) return;
     if (engine.syncing) {
       engine.syncQueued = true;
       return;

@@ -36,11 +36,14 @@ from ..db.session import get_db, release_connection
 from ..schemas.track import AlbumSummary, RadarTrack, Track, load_artists
 from ..services import daypart_mix as dm
 from ..services import deezer_client as dc
-from ..services import deezer_discovery, radar_preload
+from ..services import catalog_requests, deezer_discovery, radar_preload
 from ..services.catalog_snapshot import CatalogResult, CatalogSnapshots
 from ..services.discovery import DiscoveryError, run_jobs
 from ..services.hidden_recommendations import HiddenSets, filter_tracks, hidden_sets
 from ..services.lastfm_client import LastfmError
+from ..services import radar_rotation as rotation
+from ..services.radar_rotation import RadarArtist, RadarStore
+from ..services.weekly_mix import WeeklyDraw
 from ..services.singleflight_cache import SingleFlightTtlCache
 from ..services.track_identity import (
     TrackDescriptor,
@@ -161,25 +164,91 @@ def _dedupe(tracks: list[dict]) -> list[dict]:
     return dc.dedupe_public_tracks(valid)
 
 
-def _user_seed_tracks(db: Session, user: User, limit: int = 5) -> list[str]:
-    """Deezer ids of the user's most played tracks; falls back to recent likes."""
+def _user_seed_tracks(db: Session, user: User, limit: int = 3) -> list[str]:
+    """One lasting favourite, one current favourite and one repeat discovery.
+
+    A completed 14-day window ending at the start of this ISO week keeps
+    downloads stable. New listeners can start immediately with current plays.
+    """
+    day = date.today()
+    monday = datetime.combine(day - timedelta(days=day.weekday()), datetime.min.time())
+    start = monday - timedelta(days=14)
+    hidden = hidden_sets(db, user.id)
+    eligible = [Play.user_id == user.id, Play.deezer_id != ""]
+    if hidden.artist_ids:
+        eligible.append(Play.artist_id.not_in(hidden.artist_ids))
+    if hidden.track_ids:
+        eligible.append(Play.deezer_id.not_in(hidden.track_ids))
+    before = db.scalar(select(Play.id).where(*eligible, Play.played_at < monday).limit(1))
+    if before is not None:
+        eligible.append(Play.played_at < monday)
+    recent = Play.played_at >= start
     rows = db.execute(
-        select(Play.deezer_id, func.count().label("c"))
-        .where(Play.user_id == user.id, Play.deezer_id != "")
-        .group_by(Play.deezer_id)
+        select(
+            Play.deezer_id.label("track"),
+            func.max(Play.artist_id).label("artist"),
+            func.max(Play.artist).label("name"),
+            func.count().label("plays"),
+            func.count().filter(recent).label("recent"),
+            func.count(func.distinct(func.date(Play.played_at))).filter(recent).label("days"),
+            func.min(Play.played_at).label("first"),
+        ).where(*eligible).group_by(Play.deezer_id)
         .order_by(func.count().desc(), Play.deezer_id)
-        .limit(limit)
     ).all()
-    seeds = [str(r.deezer_id) for r in rows]
-    if seeds:
-        return seeds
-    likes = db.scalars(
-        select(Like)
-        .where(Like.user_id == user.id)
-        .order_by(Like.created_at.desc())
-        .limit(limit)
-    ).all()
-    return [str(lk.deezer_id) for lk in likes if lk.deezer_id]
+    if not rows:
+        likes = db.scalars(
+            select(Like).where(Like.user_id == user.id, Like.deezer_id != "",
+                               Like.deezer_id.not_in(hidden.track_ids))
+            .order_by(Like.created_at.desc(), Like.id.desc())
+        )
+        chosen, repeated, seen = [], [], set()
+        for liked in likes:
+            credits = load_artists(liked.artists_json, liked.artist)
+            if any(str(a.id) in hidden.artist_ids for a in credits):
+                continue
+            artist = ((str(credits[0].id) if credits else "")
+                      or liked.artist.strip().casefold() or liked.deezer_id)
+            (repeated if artist in seen else chosen).append(liked.deezer_id)
+            seen.add(artist)
+            if len(chosen) == limit:
+                break
+        return (chosen + repeated)[:limit]
+    fresh = sorted((row for row in rows if row.recent), key=lambda r: (-r.recent, r.track))
+    discoveries = [r for r in fresh if r.first >= start and r.days >= 2]
+    selected: list[str] = []
+    artists: set[str] = set()
+
+    def performer(row) -> str:
+        return row.artist or row.name.strip().casefold() or row.track
+
+    def take(candidates) -> None:
+        for row in candidates:
+            artist = performer(row)
+            if row.track not in selected and artist not in artists:
+                artists.add(artist)
+                selected.append(row.track)
+                return
+
+    if limit > 0:
+        take(rows)
+    if len(selected) < limit:
+        # Keep the only qualifying discovery for slot three when another current
+        # favourite can take slot two. Otherwise the all-time list would fill it.
+        new_artists = {performer(r) for r in discoveries} - artists
+        if limit >= 3 and len(new_artists) == 1:
+            take(r for r in fresh if performer(r) not in new_artists)
+        if len(selected) < 2:
+            take(fresh)
+    if len(selected) < limit:
+        take(discoveries)
+    # A quiet fortnight, or only one artist in the library, still makes a mix.
+    while len(selected) < min(limit, len(rows)):
+        count = len(selected)
+        take(rows)
+        if count == len(selected):
+            selected.extend(r.track for r in rows if r.track not in selected)
+            break
+    return selected[:limit]
 
 
 def _user_top_artists(
@@ -215,33 +284,28 @@ def _user_top_artists(
     return [(f.name, str(f.artist_id)) for f in follows if f.name and f.artist_id]
 
 
-_RADAR_MIN_PLAYS = 2
+_RADAR_MIN_PLAYS = rotation.MIN_PLAYS
 
 
 @dataclass(frozen=True)
-class RadarArtist:
-    """An artist the radar watches, with the facts that explain why."""
-
-    artist_id: str
-    # From the user's own follow/play rows; "" when none of them stored a name.
-    name: str
-    # The user's plays of this artist in the last 90 days (0 if none).
-    play_count: int
-    followed: bool
+class RadarResult(CatalogResult):
+    # One entry per album before the visual caps. A followed contributor wins
+    # here even if a different source represents the recording on the shelf.
+    albums: tuple[dict, ...] = ()
 
 
 def _radar_artists(
-    db: Session, user: User, *, hidden_artist_ids: frozenset[str], limit: int = 60,
+    db: Session, user: User, *, hidden_artist_ids: frozenset[str], limit: int | None = None,
 ) -> list[RadarArtist]:
     """The artists the radar should watch, in watch order.
 
-    All artists the user played at least twice in the last 90 days (most-played
-    first), plus followed artists — capped to bound the per-artist API fan-out.
+    The 60 most played artists with two plays in 90 days, plus every follow.
+    Rotation caps provider work, independently of the size of this pool.
     Artists the listener hid („Nicht interessiert") are not watched at all.
     Each entry also carries what a client needs to explain the watch: the
     artist's name, the play count in that window, and whether they are followed.
     """
-    since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=90)
+    since = datetime.now(timezone.utc).replace(tzinfo=None) - rotation.PLAY_WINDOW
     # One row per (artist, spelling of the name): an artist ID can have been
     # recorded under several names, and with an empty one.
     rows = db.execute(
@@ -268,14 +332,16 @@ def _radar_artists(
         if known is None or recency > known[0]:
             played_names[r.artist_id] = (recency, name)
 
-    # Every follow decides the "followed" flag; only the most recent `limit`
-    # follows add artists to the watch list (unchanged fan-out bound).
+    # All follows participate in the rotation. The batch limit is applied
+    # only after the last successful check of each source is known.
     follows = db.scalars(
         select(FollowedArtist)
         .where(FollowedArtist.user_id == user.id)
         .order_by(FollowedArtist.created_at.desc(), FollowedArtist.id.desc())
     ).all()
     followed_names = {f.artist_id: f.name.strip() for f in follows if f.artist_id}
+
+    follow_order = {aid: i for i, aid in enumerate(followed_names)}
 
     def watched(artist_id: str) -> RadarArtist:
         played_name = played_names.get(artist_id)
@@ -288,6 +354,7 @@ def _radar_artists(
             or (played_name[1] if played_name is not None else ""),
             play_count=play_counts.get(artist_id, 0),
             followed=artist_id in followed_names,
+            follow_order=follow_order.get(artist_id, 0),
         )
 
     ids: list[str] = [
@@ -297,8 +364,9 @@ def _radar_artists(
         )
         if plays >= _RADAR_MIN_PLAYS and artist_id not in hidden_artist_ids
     ]
+    ids = ids[:rotation.BATCH]
     seen: set[str] = set(ids)
-    for f in follows[:limit]:
+    for f in follows:
         if f.artist_id and f.artist_id not in seen and f.artist_id not in hidden_artist_ids:
             seen.add(f.artist_id)
             ids.append(f.artist_id)
@@ -395,18 +463,51 @@ def _artist_new_tracks(
     return tracks
 
 
+def _radar_loader(db: Session, user: User, artists: list[RadarArtist], hidden: HiddenSets,
+                  refresh: bool):
+    """Both the foreground and snapshot job use the same single-flight cache.
+
+    Capture only immutable identity and the engine. A detached, unbound session
+    can still assemble a single batch, but cannot rotate over multiple batches.
+    """
+    uid = user.id
+    engine = db.bind if db is not None else None
+    store = RadarStore(engine, uid, user.created_at) if engine is not None else None
+    if len(artists) > rotation.BATCH and store is None:
+        raise RuntimeError("Rotating the release radar requires a bound database")
+    owner = _personal_cache_owner(user) if store is not None else (uid, getattr(user, "created_at", None))
+    # Play counts and their ordering change during ordinary playback. Neither
+    # is permission to refresh 60 remote catalogs again.
+    members = tuple(sorted((a.artist_id, a.followed) for a in artists))
+    key = (*owner, date.today(), members)
+
+    def load(progressed=None):
+        result = _radar_cache.get(
+            key,
+            lambda: _assemble_radar(uid, artists, refresh, progressed,
+                                    hidden=hidden, store=store),
+            refresh=refresh,
+        )
+        if result.missing:
+            _radar_cache.discard(key)
+        return result
+
+    return key, load
+
+
 @router.get("/release-radar", response_model=list[RadarTrack])
 def release_radar(
     refresh: bool = False,
+    notifications: bool = False,
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ) -> list[dict]:
     """Recent songs (last 90 days), at most two per followed/top artist.
 
     Fans out per artist over the 24h-cached album lists, then pulls the newest
-    release's tracks. A few failed artists (transport retries already happened
-    in the Deezer client) are left out, logged as an error, named in `missing`
-    on `/release-radar/state` and never cached. A Deezer quota, an expired
+    release's tracks. A few failed sources keep their last good entries,
+    are logged as an error and named in `missing` on `/release-radar/state`.
+    `notifications` returns the album feed before shelf limits. A Deezer quota, an expired
     session, more than a few failures, a failure of every artist or an empty
     result caused by failures aborts the response. Signed-out or no artist
     history → empty list, frontend hides the section.
@@ -423,17 +524,10 @@ def release_radar(
     # Hiding a watched artist changes `artists` and so the key; hidden tracks
     # are filtered per request below, never inside the shared entry.
     artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
-    key = (user_id, date.today(), tuple(artists))
-    release_connection(db)  # the Deezer fan-out below can take minutes
-    radar = _radar_cache.get(
-        key,
-        lambda: _assemble_radar(user_id, artists, refresh, hidden=hidden),
-        refresh=refresh,
-    )
-    if radar.missing:
-        # Served now, never kept for the TTL: the next request asks again.
-        _radar_cache.discard(key)
-    return filter_tracks(radar.items, hidden)
+    _, load = _radar_loader(db, user, artists, hidden, refresh)
+    release_connection(db)
+    radar = load()
+    return filter_tracks(list(radar.albums) if notifications else radar.items, hidden)
 
 
 # The unfiltered radar per listener and watch list. Android Auto's radar folder,
@@ -441,13 +535,13 @@ def release_radar(
 # each call repeated the per-artist Deezer fan-out. A failed assembly raises
 # (DiscoveryError via to_http) and is never cached; neither is an incomplete one.
 _RADAR_TTL_SEC = 6 * 3600
-_radar_cache = SingleFlightTtlCache[tuple, CatalogResult](
+_radar_cache = SingleFlightTtlCache[tuple, RadarResult](
     ttl_seconds=_RADAR_TTL_SEC, max_entries=512, max_inflight=4,
 )
 
 
 def discard_release_radar(user_id: int) -> int:
-    """Drop every cached radar of ``user_id`` (account deletion)."""
+    """Drop every cached radar of ``user_id`` (history or account deletion)."""
     removed = _snapshots.discard_where(
         lambda key: isinstance(key, tuple) and key[:2] == ("radar", user_id)
     )
@@ -456,15 +550,26 @@ def discard_release_radar(user_id: int) -> int:
 
 def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
                     progressed: Callable[[], None] | None = None, *,
-                    hidden: HiddenSets) -> CatalogResult:
+                    hidden: HiddenSets, store: RadarStore | None = None) -> RadarResult:
     """The unfiltered radar (callers filter per request, so a later unhide
     shows up without a rebuild); only the listener's visible tracks are preloaded.
 
     ``hidden`` must be loaded on the request thread: this may run in a
     snapshot worker, which has no database session.
     """
-    if not artists:
-        return CatalogResult([])
+    started = datetime.now(timezone.utc).replace(tzinfo=None)
+    pool = artists
+    previous = store.load() if store else {}
+    counter = catalog_requests.Counter()
+    artists, waiting = rotation.choose(pool, previous, started)
+    if waiting and not refresh:
+        # A partial response is polled until its retry window opens. Polls
+        # must neither advance the rotation nor recheck healthy sources.
+        artists = []
+    if not pool:
+        if store and previous:
+            store.save([], {}, set(), started)
+        return RadarResult([])
 
     cutoff = (date.today() - timedelta(days=90)).isoformat()
     produced: dict[int, list[dict]] = {}
@@ -494,7 +599,7 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
     with ThreadPoolExecutor(max_workers=_RADAR_MAX_WORKERS) as ex:
         futures = {
             ex.submit(
-                _artist_new_tracks, artist.artist_id, cutoff, refresh=refresh
+                counter.run, _artist_new_tracks, artist.artist_id, cutoff, refresh=refresh
             ): index
             for index, artist in enumerate(artists)
         }
@@ -517,23 +622,36 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
     if failed and (hopeless() or len(failed) == len(artists)):
         abort()
 
+    updates = {artists[i].artist_id: tracks for i, tracks in produced.items()}
+    failed_ids = {artists[i].artist_id for i in failed}
+    if not produced and waiting and not any(
+        p.checked_at is not None for a in pool if (p := previous.get(a.artist_id))
+    ):
+        raise HTTPException(503, "Release radar sources are waiting for retry")
+
     # Merge in watch order rather than lookup-completion order. The sort below
     # is stable, so when several watched artists produce the same track the
     # dedupe keeps the first watched artist's copy — and with it a reason that
     # is the same on every request.
     tracks: list[dict] = []
-    for index, artist in enumerate(artists):
-        if index not in produced:
-            continue
+    for artist in pool:
         reason = _radar_reason(artist)
-        for t in produced[index]:
+        old = previous.get(artist.artist_id)
+        if artist.artist_id in updates:
+            source = updates[artist.artist_id]
+        elif old is not None:
+            source = [t for t in old.tracks if cutoff <= t["release_date"] <= date.today().isoformat()]
+        else:
+            continue
+        for t in source:
             tracks.append({**t, "radar_reason": dict(reason)})
 
     tracks.sort(key=lambda t: t.get("release_date", ""), reverse=True)
     valid_tracks = [t for t in tracks if t.get("id", "")]
     # Merge identical recordings across Single / EP / Album releases (preferring
     # Album > EP > Single) while keeping the first watched artist's radar_reason.
-    deduped = dc.dedupe_public_tracks(valid_tracks, preserve_fields=("radar_reason",))
+    deduped = counter.run(dc.dedupe_public_tracks, valid_tracks, preserve_fields=("radar_reason",),
+                          fetch_record_types=bool(produced))
     per_artist: dict[str, int] = {}
     out: list[dict] = []
     for t in deduped:
@@ -545,7 +663,15 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
         per_artist[key] = per_artist.get(key, 0) + 1
         out.append(t)
     radar = out[:100]
-    missing: tuple[str, ...] = ()
+    albums: dict[str, dict] = {}
+    for track in valid_tracks:
+        album = str(track.get("album_id") or "")
+        if album and (album not in albums or (
+            albums[album]["radar_reason"]["kind"] != "followed"
+            and track["radar_reason"]["kind"] == "followed"
+        )):
+            albums[album] = track
+    missing = tuple(a.name or a.artist_id for a in waiting)
     if failed:
         # An empty radar next to failures would read as "nothing new".
         if not radar and transient_failures():
@@ -555,7 +681,7 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
             user_id, len(failed), len(artists),
             "; ".join(f"artist {artists[i].artist_id}: {failed[i]}" for i in sorted(failed)),
         )
-        missing = tuple(artists[i].name or artists[i].artist_id for i in sorted(failed))
+        missing += tuple(artists[i].name or artists[i].artist_id for i in sorted(failed))
     if user_id is None:
         raise RuntimeError(
             "Release Radar preload requires a persisted user, but user.id is None"
@@ -564,8 +690,27 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
     # a background worker and returns; download failures are reported by that
     # worker (services/radar_preload.py), never through this response. Hidden
     # tracks/artists are never shown to this listener, so never downloaded.
-    radar_preload.schedule(filter_tracks(radar, hidden), user_id=user_id)
-    return CatalogResult(radar, missing)
+    if produced:
+        if store:
+            try:
+                store.save(pool, updates, failed_ids, started)
+            except rotation.SourcesChanged as exc:
+                raise HTTPException(409, "Abos oder Hörverlauf haben sich geändert. Lade den Radar erneut.") from exc
+        retained = [
+            source.checked_at for a in pool if a.artist_id not in updates
+            and (source := previous.get(a.artist_id)) is not None and source.checked_at is not None
+        ]
+        ended = datetime.now(timezone.utc).replace(tzinfo=None)
+        logger.info(
+            "Release Radar checked=%d followed=%d failed=%d retained=%d pending=%d "
+            "oldest_success_seconds=%d catalog_gets=%d elapsed_ms=%d",
+            len(artists), sum(a.followed for a in artists), len(failed), len(retained),
+            len(pool) - len(updates) - len(retained),
+            max(0, int((ended - min([started, *retained])).total_seconds())),
+            counter.attempts, max(0, int((ended - started).total_seconds() * 1000)),
+        )
+        radar_preload.schedule(filter_tracks(radar, hidden), user_id=user_id)
+    return RadarResult(radar, missing, tuple(albums.values()))
 
 
 T = TypeVar("T")
@@ -595,14 +740,25 @@ def radar_state(refresh: bool = False, user: User = Depends(get_current_user),
     # A refresh serves the previous items until the new list is ready.
     # Never carry those items over to a reused user ID or a cleared history.
     owner = ("radar", *_personal_cache_owner(user))
-    state = _snapshots.read(owner, (date.today(), tuple(artists)), len(artists),
-                            lambda progress: _assemble_radar(user_id, artists, refresh, progress,
-                                                             hidden=hidden),
-                            refresh=refresh)
+    signature, load = _radar_loader(db, user, artists, hidden, refresh)
+    state = _snapshots.read(owner, signature, min(len(artists), rotation.BATCH),
+                            load, refresh=refresh)
     # Filter the snapshot's public copy, never the stored entry: hiding an
     # artist must take effect on the next poll without rebuilding the radar.
     if state["items"] is not None:
-        state = {**state, "items": filter_tracks(list(state["items"]), hidden)}
+        # A previous snapshot can be served during refresh. Drop removed
+        # sources immediately and reflect current follow status and counts.
+        current = {a.artist_id: a for a in artists}
+        visible = []
+        for track in filter_tracks(list(state["items"]), hidden):
+            if "radar_reason" in track:
+                source = current.get(track["radar_reason"]["artist_id"])
+                if source is None and state["state"] != "ready":
+                    continue
+                if source is not None:
+                    track = {**track, "radar_reason": _radar_reason(source)}
+            visible.append(track)
+        state = {**state, "items": visible}
     return state
 
 
@@ -772,7 +928,7 @@ _MIXES_CACHE_MAX = 256
 # "Entdecke Neues" mix, so a hide/unhide must not be served the old seeds.
 # The listener part is _personal_cache_owner (None when signed out).
 _mixes_cache = SingleFlightTtlCache[
-    tuple[tuple[int, datetime, int] | None, frozenset[str]], list[Shelf]
+    tuple[tuple[int, datetime, int] | None, frozenset[str], date], list[Shelf]
 ](
     ttl_seconds=_MIXES_TTL_SEC, max_entries=_MIXES_CACHE_MAX, max_inflight=6,
 )
@@ -828,6 +984,7 @@ def mixes(
     cache_key = (
         _personal_cache_owner(user) if user is not None else None,
         hidden_artist_ids,
+        date.today(),
     )
     release_connection(db)  # may wait for another request's load
     try:
@@ -865,9 +1022,8 @@ _WEEKLY_MIX_SIZE = 30
 def _weekly_draw_seed(user: User, day: date) -> str:
     """Seed of "Dein Mix der Woche": one selection per listener and ISO week.
 
-    The shelf is only cached for an hour (and not across restarts), and the
-    "Mixe offline halten" sync downloads whatever it holds: an unseeded
-    shuffle swapped the kept 30 tracks on every rebuild.
+    This sets the order for the initial draw. A successful selection is then
+    stored for the rest of the week, including across provider pool changes.
     """
     if user.id is None:
         raise RuntimeError("Weekly mix draw needs a persisted user, but user.id is None")
@@ -895,15 +1051,21 @@ def _build_mixes(
     user: User | None, db: Session, key: str | None = None, *,
     hidden_artist_ids: frozenset[str],
 ) -> list[Shelf]:
-    seeds = _user_seed_tracks(db, user)[:3] if user is not None and key in (None, "weekly") else []
+    today = date.today()
+    wants_weekly = user is not None and key in (None, "weekly")
+    # Detached renderers have no store. API requests always carry a bound session.
+    draw = (WeeklyDraw.open(db.bind, user.id, user.created_at, today)
+            if wants_weekly and db.bind is not None else None)
+    saved = draw.tracks if draw else None
+    seeds = _user_seed_tracks(db, user)[:3] if wants_weekly and saved is None else []
     artists = (
         _user_top_artists(db, user, hidden_artist_ids=hidden_artist_ids)[:2]
         if user is not None and key in (None, "discover") else []
     )
     # Server-local date, like the release radar. Read here on the request
     # thread, where the user object belongs, not inside a provider job.
-    chill_seed = _chill_draw_seed(user, date.today())
-    weekly_seed = _weekly_draw_seed(user, date.today()) if user is not None else ""
+    chill_seed = _chill_draw_seed(user, today)
+    weekly_seed = _weekly_draw_seed(user, today) if user is not None else ""
     jobs: dict[str, Callable[[], list[dict]]] = {}
     if seeds:
         jobs["weekly"] = lambda: deezer_discovery.track_mix_pool(seeds)
@@ -919,18 +1081,20 @@ def _build_mixes(
     results = run_jobs(jobs)
     shelves: list[Shelf] = []
 
-    # 1) Dein Mix der Woche — similar to the user's most-played seeds.
-    if user is not None:
-        pool = _dedupe(results.get("weekly", []))
-        if pool:
-            pool = _weekly_draw(pool, weekly_seed)
+    if wants_weekly:
+        if saved is None:
+            pool = _weekly_draw(_dedupe(results.get("weekly", [])), weekly_seed)
+            saved = [Track.model_validate(t) for t in pool[:_WEEKLY_MIX_SIZE]]
+            if draw and saved:
+                saved = draw.publish(saved)
+        if saved:
             shelves.append(
                 Shelf(
                     key="weekly",
                     title="Dein Mix der Woche",
-                    subtitle="Frische Tracks, handverlesen für deinen Geschmack",
-                    cover=_cover_of(pool),
-                    tracks=pool[:_WEEKLY_MIX_SIZE],
+                    subtitle="Aus deinen Dauerfavoriten und den letzten zwei Wochen",
+                    cover=next((t.cover for t in saved if t.cover), ""),
+                    tracks=saved,
                 )
             )
 

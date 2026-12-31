@@ -42,9 +42,14 @@ export async function checkNewReleases(deps: ReleaseNotifyDeps): Promise<Release
   await deps.prepare();
   // Logged out: nothing to check until someone signs in again; not a failure.
   if (!(await deps.hasSession())) return { kind: 'no-session' };
-  const key = releaseNotifyStorageKey(await deps.accountScope());
+  const scope = await deps.accountScope();
+  const key = releaseNotifyStorageKey(scope);
   const state = decodeReleaseNotifyState(await deps.readState(key));
   const plan = planReleaseNotifications(await deps.fetchRadar(), state, deps.now());
+  // A full radar batch can outlive a session or server switch. Neither post
+  // nor seed possibly foreign releases into the previous account's state.
+  if (!(await deps.hasSession())) return { kind: 'no-session' };
+  if (await deps.accountScope() !== scope) throw new Error('Release notification account changed during refresh');
   const posted = plan.releases.length > 0 ? await deps.post(plan.releases) : 0;
   if (posted !== plan.releases.length) {
     throw new Error(`Posted ${posted} of ${plan.releases.length} release notifications`);
@@ -78,7 +83,7 @@ const appDeps: ReleaseNotifyDeps = {
   },
   hasSession,
   accountScope: async () => musicCacheScope(getCurrentApiBase(), (await me()).id),
-  fetchRadar: getReleaseRadar,
+  fetchRadar: (signal) => getReleaseRadar(signal, true),
   readState: (key) => AsyncStorage.getItem(key),
   writeState: (key, value) => AsyncStorage.setItem(key, value),
   post: (releases) => postReleaseNotifications(releaseNotificationBatch(releases)),

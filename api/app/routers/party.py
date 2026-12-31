@@ -43,7 +43,7 @@ from ..db.models import (
     PlaylistTrack,
     User,
 )
-from ..db.session import SessionLocal, get_db
+from ..db.session import SessionLocal, begin_sqlite_write, get_db
 from ..identifiers import is_deezer_id
 from ..party_auth import (
     PartyActor,
@@ -54,6 +54,7 @@ from ..party_auth import (
     set_guest_cookie,
 )
 from ..schemas.party import (
+    KaraokeCommand,
     PartyCachedTracks,
     PartyGuestJoin,
     PartyHostTransferIn,
@@ -69,7 +70,7 @@ from ..schemas.party import (
 from ..schemas.playlist import PlaylistSummary
 from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
-from ..services import party_bus, party_preload, storage
+from ..services import karaoke_room, party_bus, party_preload, storage
 from ..services.discovery import DiscoveryError
 from ..services.lastfm_client import LastfmError
 from ..services.loudness import with_server_loudness
@@ -130,6 +131,13 @@ def _get_session(db: Session, code: str) -> PartySession:
     session = db.get(PartySession, code)
     if session is None:
         raise HTTPException(status_code=404, detail="Party not found")
+    return session
+
+
+def _music_session(db: Session, code: str) -> PartySession:
+    session = _get_session(db, code)
+    if session.karaoke_json is not None:
+        raise HTTPException(409, "In einer Karaoke-Runde gibt es nur die Wunschliste.")
     return session
 
 
@@ -215,6 +223,7 @@ def _leave_other_parties(
         other = db.get(PartySession, other_code)
         if other is None:
             continue
+        karaoke_room.depart(other, f"u:{user.id}")
         _touch_session(db, other)
         db.flush()
         db.expire(other, ["members"])
@@ -381,6 +390,7 @@ def _state_dict(
     )
     state = PartyState(
         code=session.code,
+        karaoke=karaoke_room.snapshot(session),
         name=session.name,
         host_name=host_name,
         is_host=False,
@@ -440,7 +450,8 @@ def _state_dict(
             for t in ordered_tracks
         ],
     )
-    return state.model_dump(mode="json")
+    # Preserve the wire shape of ordinary music Jams, including their SSE frames.
+    return state.model_dump(mode="json", exclude={"karaoke"} if state.karaoke is None else set())
 
 
 def _load_fields(deezer_id: str) -> dict[str, Any]:
@@ -479,7 +490,8 @@ def _commit_state(db: Session, session: PartySession) -> party_bus.StateFrame:
     frame = _canonical_frame(db, session)
     db.commit()
     party_bus.publish(session.code, frame)
-    _preload_upcoming(frame.payload)
+    if session.karaoke_json is None:
+        _preload_upcoming(frame.payload)
     return frame
 
 
@@ -608,11 +620,16 @@ class PartyCreate(BaseModel):
     """
     name: str | None = None
     tracks: list[Track] = Field(default_factory=list)
+    karaoke_ids: list[str] | None = Field(default=None, min_length=1, max_length=200)
     current_index: int = -1
     is_playing: bool = False
     position_sec: float = 0.0
     guests_can_control: bool = False
     auto_dj: bool = False
+
+
+class KaraokeCreate(BaseModel):
+    karaoke_ids: list[str] = Field(min_length=1, max_length=200)
 
 
 class CurrentUpdate(BaseModel):
@@ -698,6 +715,17 @@ def _append_auto_dj_candidates(db: Session, session: PartySession, ordered: list
     return added
 
 
+@router.post("/karaoke", response_model=PartyState)
+def create_karaoke_jam(
+    body: KaraokeCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PartyState:
+    # A dedicated route prevents older servers ignoring unknown fields and
+    # accidentally replacing the user's queue with an ordinary empty Jam.
+    return create_party(PartyCreate(name="Karaoke", karaoke_ids=body.karaoke_ids), user, db)
+
+
 @router.post("", response_model=PartyState)
 def create_party(
     body: PartyCreate,
@@ -724,12 +752,20 @@ def create_party(
         )
     for track in body.tracks:
         _require_numeric_track_id(track)
+    karaoke_json = None
+    if body.karaoke_ids is not None:
+        if body.tracks or body.auto_dj or body.guests_can_control or body.position_sec != 0:
+            raise HTTPException(422, "Karaoke startet mit einer eigenen leeren Wunschliste.")
+        if not all(is_deezer_id(tid) for tid in body.karaoke_ids):
+            raise HTTPException(422, "Ungültige Karaoke-Titelnummer.")
+        karaoke_json = karaoke_room.create(db, body.karaoke_ids)
     code = _generate_code(db)
     selected = body.current_index != -1
     host = PartyActor(user=user)
     session = PartySession(
         code=code,
         name=body.name or "",
+        karaoke_json=karaoke_json,
         host_id=user.id,
         current_index=body.current_index,
         is_playing=body.is_playing,
@@ -841,7 +877,7 @@ def update_party_settings(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="At least one party setting (name, guests_can_control, or auto_dj) must be provided",
         )
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     host = PartyActor(user=user)
     _require_host(session, host)
     if body.name is not None:
@@ -909,7 +945,7 @@ def save_party_as_playlist(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PlaylistSummary:
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     _require_participant(session, PartyActor(user=user))
     ordered = _ordered_tracks(session)
     playlist_name = (
@@ -995,7 +1031,7 @@ def fill_party_auto_dj(
     db: Session = Depends(get_db),
     seed_item_id: int | None = None,
 ) -> PartyState:
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     _require_participant(session, actor)
     _require_control(session, actor)
     if seed_item_id is not None:
@@ -1014,7 +1050,7 @@ def fill_party_auto_dj(
             return PartyState(**{**_state_dict(db, session), **_viewer_fields(session.host_id, actor)})
         db.rollback()
         candidates = _auto_dj_candidates(before[1])
-        session = _get_session(db, code)
+        session = _music_session(db, code)
         _require_participant(session, actor)
         _require_control(session, actor)
         if capture() != before:
@@ -1081,7 +1117,7 @@ def vote_skip_party_track(
     db: Session = Depends(get_db),
     defer_auto_dj: bool = False,
 ) -> PartyVoteSkipOut:
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     _require_participant(session, actor)
     tracks = _ordered_tracks(session)
     current = _current_track(session, tracks)
@@ -1198,6 +1234,7 @@ def kick_member(
         if guest is None:
             raise HTTPException(status_code=404, detail="Party guest not found")
         db.delete(guest)
+    karaoke_room.depart(session, member_key)
     _touch_session(db, session)
     _commit_state(db, session)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1266,6 +1303,27 @@ def join_as_guest(
     return state
 
 
+@router.post("/{code}/karaoke", response_model=PartyState)
+def update_karaoke(
+    code: str,
+    body: KaraokeCommand,
+    actor: PartyActor = Depends(get_party_actor),
+    db: Session = Depends(get_db),
+) -> PartyState:
+    """Guests can wish and withdraw. Only the host can start or end an exact turn."""
+    begin_sqlite_write(db)
+    session = db.scalar(select(PartySession).where(PartySession.code == code)
+                        .with_for_update().execution_options(populate_existing=True))
+    if session is None:
+        raise HTTPException(404, "Party not found")
+    _require_participant(session, actor)
+    if not karaoke_room.apply(session, actor, body):
+        payload = _state_dict(db, session)
+        return PartyState(**{**payload, **_viewer_fields(session.host_id, actor)})
+    _touch_session(db, session)
+    return _commit_state_for(db, session, actor)
+
+
 @router.post("/{code}/tracks", status_code=status.HTTP_204_NO_CONTENT)
 def add_track(
     code: str,
@@ -1275,7 +1333,7 @@ def add_track(
     insert: Annotated[Literal["end", "next"], Query()] = "end",
 ) -> Response:
     _require_numeric_track_id(track)
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     if insert == "next":
         tracks = _ordered_tracks(session)
         target_pos = (
@@ -1317,7 +1375,7 @@ def remove_track(
     """The host removes any track; participants remove own (or any upcoming when guests_can_control)."""
 
     def load() -> tuple[PartySession, list[PartyTrack], PartyTrack, PartyTrack | None]:
-        session = _get_session(db, code)
+        session = _music_session(db, code)
         tracks = _ordered_tracks(session)
         current = _current_track(session, tracks)
         removed = next((track for track in tracks if track.id == item_id), None)
@@ -1385,7 +1443,7 @@ def reorder_tracks(
     actor: PartyActor = Depends(get_party_actor),
     db: Session = Depends(get_db),
 ) -> Response:
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     _require_control(session, actor)
     tracks = _ordered_tracks(session)
     current_ids = {track.id for track in tracks}
@@ -1417,7 +1475,7 @@ def set_current(
     db: Session = Depends(get_db),
     defer_auto_dj: bool = False,
 ) -> Response:
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     _require_control(session, actor)
     if body.index < -1 or body.index >= len(session.tracks):
         raise HTTPException(
@@ -1455,7 +1513,7 @@ def set_playback(
     ``playback_updated_at`` to stay in sync. ``playback_changed_by`` and
     ``playback_revision`` let the host apply remote participant changes cleanly.
     """
-    session = _get_session(db, code)
+    session = _music_session(db, code)
     _require_control(session, actor)
     if not math.isfinite(body.position_sec) or body.position_sec < 0:
         raise HTTPException(
@@ -1617,6 +1675,7 @@ def leave_party(
     """Leave the party. A guest's identity ends with it (cookie cleared)."""
     session = _get_session(db, code)
     _touch_session(db, session)
+    karaoke_room.depart(session, actor.key)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     if actor.user is not None:
         db.execute(

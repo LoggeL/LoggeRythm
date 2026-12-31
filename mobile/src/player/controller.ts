@@ -10,6 +10,7 @@ import Player, {
   type PlaybackProgressUpdatedEvent,
 } from './player';
 import type { AudioQualityTier, ConnectPlaybackState, Track, TrackAudioMeta } from '../api/types';
+import { activePartyRouter } from '../party/activeParty';
 import { activeConnectRouter } from '../connect/activeConnect';
 import { activeRemoteTrack, connectRepeatToPlayer } from '../connect/connectModel';
 import {
@@ -194,6 +195,17 @@ function playbackEventDrainer(): PlaybackEventDrainPort {
           ),
         ),
       ]);
+    },
+    onRadioInterrupted: (restored) => {
+      reportPlayerNotice(
+        'bookkeeping',
+        'radio-interrupted',
+        strings.player.radioInterrupted,
+        restored ? strings.player.radioResume : strings.player.radioReopen,
+      );
+    },
+    onFavoriteSyncFailed: (error) => {
+      reportPlayerError(strings.player.favoriteSyncFailed, error);
     },
     onFavoriteFailed: (_track, _requestedLiked, error) => {
       reportPlayerError(strings.player.likeFailed, error);
@@ -429,9 +441,11 @@ async function startProductQueue(
   activeIndex: number,
   generation: number,
   restoreOrder: string[] | null,
+  startAt?: number,
 ): Promise<void> {
   clearPlayerError();
-  await Player.startQueue(items, activeIndex);
+  if (startAt === undefined) await Player.startQueue(items, activeIndex);
+  else await Player.startQueue(items, activeIndex, startAt);
   if (generation !== queueGeneration) return;
   contextShuffleEpoch += 1;
   contextShuffleEnabled = restoreOrder !== null;
@@ -580,6 +594,7 @@ async function replaceQueueAndPlay(
   opts: PlayTracksOptions,
   /** Mark the single queued track as the explicitly chosen seed of a track radio. */
   markRadioSeed = false,
+  startAt?: number,
 ): Promise<number | null> {
   if (tracks.length === 0) throw new Error('playTracks called with an empty track list');
   if (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= tracks.length) {
@@ -631,7 +646,7 @@ async function replaceQueueAndPlay(
     const shuffled = shuffleUpcomingContext(ordered, 0, Math.random);
     await startProductQueue(shuffled, 0, generation, captureUpcomingContextOrder(ordered, 0));
   } else {
-    await startProductQueue(items, selectedIndex, generation, null);
+    await startProductQueue(items, selectedIndex, generation, null, startAt);
   }
   if (sources === null && generation === queueGeneration) {
     reportPlayerNotice('bookkeeping', 'downloads-only', strings.player.downloadsOnlyTitle,
@@ -777,10 +792,21 @@ function trackRadioContext(seed: Track): QueueContext {
  * Rejects with `TrackRadioError` when the radio could not be attached while
  * the seed keeps playing; any other rejection means the seed did not start.
  */
+export function playTrackWithRadio(seed: Track): Promise<'toggled-current' | 'started-radio'>;
+export function playTrackWithRadio(seed: Track, startAt: number): Promise<'sought-current' | 'started-radio'>;
 export async function playTrackWithRadio(
   seed: Track,
-): Promise<'toggled-current' | 'started-radio'> {
+  startAt?: number,
+): Promise<'toggled-current' | 'started-radio' | 'sought-current'> {
   const connect = activeConnectRouter();
+  if (startAt !== undefined) {
+    if (!Number.isFinite(startAt) || startAt < 0 || (seed.duration_sec > 0 && startAt >= seed.duration_sec)) {
+      throw new RangeError('Lyric timestamp is outside the selected track');
+    }
+    if (connect?.isControllingRemote() || activePartyRouter()?.isFollowingParty()) {
+      throw new Error(strings.search.lyricLocal);
+    }
+  }
   if (connect?.isControllingRemote() === true) {
     const remoteTrack = activeRemoteTrack(connect.remotePlayback());
     if (remoteTrack?.id === seed.id) {
@@ -815,12 +841,18 @@ export async function playTrackWithRadio(
   const activeItem = Player.getActiveMediaItem();
   const activeTrack = activeItem === null ? null : mediaItemToTrack(activeItem);
   if (activeTrack?.id === seed.id) {
+    if (startAt !== undefined) {
+      clearPlayerError();
+      Player.seekTo(startAt);
+      if (!Player.isPlaying()) Player.play();
+      return 'sought-current';
+    }
     togglePlay();
     return 'toggled-current';
   }
 
   const context = trackRadioContext(seed);
-  const generation = await replaceQueueAndPlay([seed], 0, { radio: true, context }, true);
+  const generation = await replaceQueueAndPlay([seed], 0, { radio: true, context }, true, startAt);
   if (generation === null || generation !== queueGeneration) return 'started-radio';
   const seedMediaId = `queue:${generation}:0:${seed.id}`;
 
@@ -2046,7 +2078,7 @@ export function installPlaybackListeners(): void {
   });
   Player.addEventListener(Event.RemoteToggleFavorite, () => {
     void drainDurablePlaybackEvents().catch((cause) => {
-      reportPlayerError(strings.player.likeFailed, cause);
+      reportPlayerError(strings.player.bookkeepingFailedTitle, cause);
     });
   });
   Player.addEventListener(Event.PlaybackProgressUpdated, notePlaybackProgress);

@@ -244,13 +244,15 @@ class OpenApiContractTests(unittest.TestCase):
             for method, operation in path_item.items()
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
-        self.assertEqual(len(schemas), 302)
+        self.assertEqual(len(schemas), 309)
         self.assertEqual(
             set(schemas["PlaylistDeduplicatePreview"]["required"]),
             {"expected_revision", "expected_removed_entry_ids"},
         )
-        self.assertEqual(len(schema["paths"]), 197)
-        self.assertEqual(len(operation_ids), 225)
+        self.assertEqual(len(schema["paths"]), 200)
+        self.assertEqual(len(operation_ids), 228)
+        for path in ("/api/search/lyrics", "/api/party/karaoke", "/api/party/{code}/karaoke"):
+            self.assertIn("post", schema["paths"][path])
         settings = schema["paths"]["/api/admin/settings/deezer"]
         self.assertEqual(set(settings), {"put"})
         update = settings["put"]

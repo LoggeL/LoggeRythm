@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { Track } from "@/types";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useStrings } from "@/hooks/useStrings";
@@ -17,9 +18,12 @@ import styles from "./karaoke.module.css";
  * opening a track here pauses the normal audio deck via `karaokeAudioOwned`
  * without altering the music queue, and closing returns directly to `/karaoke`.
  */
-export default function KaraokeFullscreenStage() {
+export default function KaraokeFullscreenStage({ jam }: {
+  jam?: { track: Track; banner: ReactNode; onClose: () => void };
+} = {}) {
   const s = useStrings(stageStrings);
-  const stageTrack = useKaraokeQueueStore((s) => s.stageTrack);
+  const personal = useKaraokeQueueStore((s) => s.stageTrack);
+  const stageTrack = jam?.track ?? personal;
   const stageRef = useRef<KaraokeStageHandle>(null);
   const closeStage = () => {
     if (!stageRef.current) throw new Error("The karaoke stage is no longer available.");
@@ -65,8 +69,9 @@ export default function KaraokeFullscreenStage() {
           </div>
         </div>
 
+        {jam?.banner}
         <div className="flex shrink-0 items-center gap-2.5">
-          <span className="hidden rounded-full border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-accent sm:inline">{s.beta}</span>
+          {!jam && <span className="hidden rounded-full border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-accent sm:inline">{s.beta}</span>}
           <button
             data-dialog-autofocus
             type="button"
@@ -82,7 +87,7 @@ export default function KaraokeFullscreenStage() {
       </header>
 
       <div className={`${styles.stageBody} flex min-h-0 flex-1 flex-col p-2.5 sm:p-4`}>
-        <KaraokeStage key={stageTrack.id} ref={stageRef} track={stageTrack} />
+        <KaraokeStage key={stageTrack.id} ref={stageRef} track={stageTrack} closeJamStage={jam?.onClose} />
       </div>
     </div>
   );

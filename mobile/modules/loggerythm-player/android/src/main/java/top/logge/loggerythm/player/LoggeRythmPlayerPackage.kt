@@ -10,7 +10,7 @@ import com.facebook.react.uimanager.ViewManager
 @UnstableApi
 class LoggeRythmPlayerPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-    listOf(LoggeRythmPlayerModule(reactContext))
+    listOf(LoggeRythmPlayerModule(reactContext), LoggeRythmKaraokeModule(reactContext))
 
   override fun createViewManagers(
     reactContext: ReactApplicationContext,

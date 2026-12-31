@@ -8,6 +8,7 @@ const fixture = {
   me: { id: "user", display_name: "Alex" },
   recent: [],
   requests: [],
+  player: { queue: [], index: -1, playQueue() {} },
   results: {},
   radarEnabled: false,
   radar: [],
@@ -26,8 +27,11 @@ const stubs = {
   ),
   "@/lib/api": moduleUrl("export const api = {};"),
   "@/store/player": moduleUrl(
-    "export const usePlayerStore = (selector) => selector({playQueue() {}});",
+    `export const usePlayerStore = (selector) => selector(usePlayerStore.getState());
+     usePlayerStore.getState = () => globalThis.__homeScreenFixture.player;
+     export function currentTrack(state) { return state.queue[state.index] ?? null; }`,
   ),
+  "@/lib/format": new URL("../src/lib/format.ts", import.meta.url).href,
   "@/lib/accountStorage": new URL("../src/lib/accountStorage.ts", import.meta.url).href,
   "@/hooks/useLocalJson": moduleUrl(
     "export const useLocalJson = () => [globalThis.__homeScreenFixture.recent];",
@@ -42,7 +46,7 @@ const stubs = {
     "export const trackArtistLabel = (track) => track.artist;",
   ),
   "@/components/icons": moduleUrl(
-    "export function PlayIcon() {return null;} export const RadioIcon = PlayIcon; export const CompassIcon = PlayIcon; export const ChevronLeftIcon = PlayIcon; export const ChevronRightIcon = PlayIcon;",
+    "export function PlayIcon() {return null;} export const PauseIcon = PlayIcon; export const RadioIcon = PlayIcon; export const CompassIcon = PlayIcon; export const ChevronLeftIcon = PlayIcon; export const ChevronRightIcon = PlayIcon;",
   ),
   "@/components/CoverPlaceholder": empty,
   "@/components/social/FriendsListeningPanel": empty,
@@ -168,4 +172,50 @@ test("personal shelves show a skeleton while loading and a next step when empty"
   assert.doesNotMatch(loading, /Deine Mixe entstehen beim Hören/);
   fixture.results = {};
   assert.match(screen(), /Deine Mixe entstehen beim Hören/);
+});
+
+test("the active history tile controls the existing occurrence, other tiles start history", async (t) => {
+  const previous = fixture.player;
+  const recent = fixture.recent;
+  t.after(() => { fixture.player = previous; fixture.recent = recent; });
+  const calls = [];
+  const track = { id: "17", title: "Kompass", artist: "Velvet Motor", cover: "" };
+  const manual = { ...track, id: "45", title: "Wunsch" };
+  fixture.player = {
+    queue: [track, { ...track }, manual], index: 1, currentTime: 83.8, isPlaying: false,
+    toggle() { calls.push("toggle"); this.isPlaying = !this.isPlaying; },
+  };
+  const { default: QuickTile } = await import(stubs["@/components/browse/QuickTile"]);
+  fixture.recent = [manual, track];
+  assert.match(screen(), /aria-label="Kompass von Velvet Motor bei 1:23 fortsetzen"/);
+  const tile = () => QuickTile({
+    trackId: track.id, title: track.title, subtitle: track.artist, onPlay: () => calls.push("history"),
+  });
+  assert.match(tile().props["aria-label"], /bei 1:23 fortsetzen/);
+  tile().props.onClick();
+  assert.match(tile().props["aria-label"], /pausieren/);
+  const pause = tile();
+  pause.props.onClick();
+  assert.deepEqual(calls, ["toggle", "toggle"]);
+  assert.equal(fixture.player.index, 1);
+  assert.equal(fixture.player.currentTime, 83.8);
+  assert.equal(fixture.player.queue[2], manual);
+  fixture.player.index = 2;
+  pause.props.onClick();
+  assert.match(tile().props["aria-label"], /abspielen/);
+  assert.deepEqual(calls, ["toggle", "toggle", "history"]);
+});
+
+test("a local history tile leaves party, remote and karaoke playback routing alone", async (t) => {
+  const previous = fixture.player;
+  t.after(() => { fixture.player = previous; });
+  const { default: QuickTile } = await import(stubs["@/components/browse/QuickTile"]);
+  for (const owner of [{ partyBridge: {} }, { remoteBridge: {} }, { karaokeAudioOwned: true }]) {
+    let requested = false;
+    fixture.player = { ...owner, queue: [{ id: "42" }], index: 0, currentTime: 90, isPlaying: true };
+    const tile = QuickTile({ trackId: "42", title: "Kompass", subtitle: "Velvet Motor", onPlay: () => { requested = true; } });
+    assert.match(tile.props["aria-label"], /abspielen/);
+    tile.props.onClick();
+    assert.equal(requested, true);
+  }
 });

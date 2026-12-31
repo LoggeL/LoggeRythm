@@ -166,6 +166,13 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
                   </button>
                 ) : (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => { if (!docked) closeQueue(); router.push("/karaoke/party"); }}
+                      className="action-secondary min-h-9 px-2 text-[13px]"
+                    >
+                      {strings.karaokeJam}
+                    </button>
                     <button type="button" onClick={startParty} disabled={startingParty} className="action-secondary min-h-9 min-w-0 flex-1 gap-1.5 px-2 text-[13px]">
                       <UsersIcon width={15} height={15} className="shrink-0 max-[350px]:hidden" />
                       <span className="truncate">{startingParty ? strings.starting : strings.startJam}</span>

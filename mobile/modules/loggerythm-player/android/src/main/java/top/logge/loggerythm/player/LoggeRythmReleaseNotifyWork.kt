@@ -361,6 +361,8 @@ internal fun postNotifyBatch(context: Context, channel: LoggeRythmNotifyChannel,
       .setContentText(item.text)
       .setAutoCancel(true)
       .setCategory(channel.category)
+      // Replaying the same album after interrupted persistence updates its existing notification quietly.
+      .setOnlyAlertOnce(channel.id == LoggeRythmReleaseNotifier.CHANNEL.id)
       .setContentIntent(notifyOpenIntent(app, item.url, id))
       .apply {
         if (channel.bigText) setStyle(NotificationCompat.BigTextStyle().bigText(item.text))

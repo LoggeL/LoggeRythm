@@ -614,6 +614,7 @@ public object LoggeRythmVoiceBridge : LoggeRythmVoiceCommandExecutor {
 
   internal fun mapCarError(error: LoggeRythmCarError): LoggeRythmVoiceErrorCode = when (error) {
     LoggeRythmCarError.SIGNED_OUT -> LoggeRythmVoiceErrorCode.AUTH_REQUIRED
+    LoggeRythmCarError.RADIO_INTERRUPTED,
     LoggeRythmCarError.RESTORE_FAILED,
     LoggeRythmCarError.LIBRARY_EMPTY,
     LoggeRythmCarError.LIBRARY_REFRESH_REQUIRED,

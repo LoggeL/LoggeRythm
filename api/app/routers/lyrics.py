@@ -26,7 +26,7 @@ from ..schemas.lyrics_translation import (
     TranslatedLyricsLine,
     TranslationLanguage,
 )
-from ..services import lyrics_alignment, lyrics_jobs, lyrics_translation
+from ..services import lyric_search, lyrics_alignment, lyrics_jobs, lyrics_translation
 from ..services.concurrency import ActiveLoads, lyrics_write_lock
 from ..services.karaoke import ASR_SOURCE
 
@@ -38,6 +38,21 @@ _translations = ActiveLoads[LyricsTranslationResponse]()
 
 _UA = {"User-Agent": "SpotiFrei/1.0 (https://github.com/LoggeL/spotifrei)"}
 _LRC_TS = re.compile(r"\[(\d+):(\d{1,2}(?:\.\d+)?)\]")
+
+
+@router.post("/search/lyrics", response_model=list[lyric_search.LineHit])
+def find_lyric_lines(
+    body: lyric_search.LyricSearchBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[lyric_search.LineHit]:
+    """Search existing texts for this account's plays, likes and own playlists.
+
+    No remote lookup, translation or transcription. The query stays out of URLs.
+    """
+    if len(lyric_search.tokens(body.q)) > 24:
+        raise HTTPException(422, "A lyric search accepts at most 24 words")
+    return lyric_search.search(db, user.id, body.q)
 
 
 def _clean_title(title: str) -> str:

@@ -114,5 +114,5 @@ export function useActivePartySelector<T>(
 
 /** True while a Jam is joined and this device follows it (not detached). */
 export function selectPartyFollowing(snapshot: PartySessionSnapshot): boolean {
-  return snapshot.party !== null && !snapshot.detached;
+  return snapshot.party !== null && !snapshot.party.karaoke && !snapshot.detached;
 }

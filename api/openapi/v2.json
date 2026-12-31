@@ -7471,6 +7471,51 @@
         "title": "KaraokeBatchStatusResponse",
         "type": "object"
       },
+      "KaraokeCommand": {
+        "description": "The target is a shared track id for a wish or the exact turn id for a stage action.",
+        "properties": {
+          "action": {
+            "enum": [
+              "request",
+              "remove",
+              "start",
+              "finish"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "target"
+        ],
+        "title": "KaraokeCommand",
+        "type": "object"
+      },
+      "KaraokeCreate": {
+        "properties": {
+          "karaoke_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Karaoke Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "karaoke_ids"
+        ],
+        "title": "KaraokeCreate",
+        "type": "object"
+      },
       "KaraokeLibraryEntry": {
         "description": "Prepared Karaoke track enriched with canonical Track metadata for the Karaoke Hub.",
         "properties": {
@@ -7955,6 +8000,29 @@
         "title": "KaraokeReadyListResponse",
         "type": "object"
       },
+      "KaraokeSong": {
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "title",
+          "artist"
+        ],
+        "title": "KaraokeSong",
+        "type": "object"
+      },
       "KaraokeStatusResponse": {
         "description": "Current preparation state for one track (REST + SSE `status` event).",
         "properties": {
@@ -8208,6 +8276,33 @@
         "title": "KaraokeTimings",
         "type": "object"
       },
+      "KaraokeTurn": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "singer": {
+            "title": "Singer",
+            "type": "string"
+          },
+          "singer_key": {
+            "title": "Singer Key",
+            "type": "string"
+          },
+          "song": {
+            "$ref": "#/components/schemas/KaraokeSong"
+          }
+        },
+        "required": [
+          "id",
+          "singer_key",
+          "singer",
+          "song"
+        ],
+        "title": "KaraokeTurn",
+        "type": "object"
+      },
       "KaraokeWordAlignment": {
         "description": "How many lyric lines carry word-level timings.",
         "properties": {
@@ -8415,6 +8510,44 @@
         "title": "LikesRemove",
         "type": "object"
       },
+      "LineHit": {
+        "properties": {
+          "approximate": {
+            "title": "Approximate",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "highlights": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
+          "times": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Times",
+            "type": "array"
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track"
+          }
+        },
+        "required": [
+          "track",
+          "excerpt",
+          "highlights",
+          "approximate",
+          "times"
+        ],
+        "title": "LineHit",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -8434,6 +8567,21 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "LyricSearchBody": {
+        "properties": {
+          "q": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "title": "LyricSearchBody",
         "type": "object"
       },
       "LyricsTranslationResponse": {
@@ -8651,6 +8799,22 @@
             "title": "Is Playing",
             "type": "boolean"
           },
+          "karaoke_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Karaoke Ids"
+          },
           "name": {
             "anyOf": [
               {
@@ -8706,6 +8870,46 @@
           "member_key"
         ],
         "title": "PartyHostTransferIn",
+        "type": "object"
+      },
+      "PartyKaraoke": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokeTurn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue": {
+            "items": {
+              "$ref": "#/components/schemas/KaraokeTurn"
+            },
+            "title": "Queue",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "songs": {
+            "items": {
+              "$ref": "#/components/schemas/KaraokeSong"
+            },
+            "title": "Songs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "songs",
+          "current",
+          "queue"
+        ],
+        "title": "PartyKaraoke",
         "type": "object"
       },
       "PartyMemberOut": {
@@ -8896,6 +9100,16 @@
             "default": false,
             "title": "Is Playing",
             "type": "boolean"
+          },
+          "karaoke": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartyKaraoke"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "latest_reaction": {
             "anyOf": [
@@ -17662,7 +17876,7 @@
     },
     "/api/home/release-radar": {
       "get": {
-        "description": "Recent songs (last 90 days), at most two per followed/top artist.\n\nFans out per artist over the 24h-cached album lists, then pulls the newest\nrelease's tracks. A few failed artists (transport retries already happened\nin the Deezer client) are left out, logged as an error, named in `missing`\non `/release-radar/state` and never cached. A Deezer quota, an expired\nsession, more than a few failures, a failure of every artist or an empty\nresult caused by failures aborts the response. Signed-out or no artist\nhistory → empty list, frontend hides the section.\n\nEvery track carries `radar_reason`: the watched artist whose release list\nproduced it and why that artist is watched. That source artist can differ\nfrom the track's primary artist (Deezer lists releases an artist merely\ncontributes to), which is what lets a client explain an unfamiliar name.",
+        "description": "Recent songs (last 90 days), at most two per followed/top artist.\n\nFans out per artist over the 24h-cached album lists, then pulls the newest\nrelease's tracks. A few failed sources keep their last good entries,\nare logged as an error and named in `missing` on `/release-radar/state`.\n`notifications` returns the album feed before shelf limits. A Deezer quota, an expired\nsession, more than a few failures, a failure of every artist or an empty\nresult caused by failures aborts the response. Signed-out or no artist\nhistory → empty list, frontend hides the section.\n\nEvery track carries `radar_reason`: the watched artist whose release list\nproduced it and why that artist is watched. That source artist can differ\nfrom the track's primary artist (Deezer lists releases an artist merely\ncontributes to), which is what lets a client explain an unfamiliar name.",
         "operationId": "release_radar_api_home_release_radar_get",
         "parameters": [
           {
@@ -17672,6 +17886,16 @@
             "schema": {
               "default": false,
               "title": "Refresh",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "notifications",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Notifications",
               "type": "boolean"
             }
           },
@@ -22835,6 +23059,72 @@
         ]
       }
     },
+    "/api/party/karaoke": {
+      "post": {
+        "operationId": "create_karaoke_jam_api_party_karaoke_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KaraokeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Create Karaoke Jam",
+        "tags": [
+          "party"
+        ]
+      }
+    },
     "/api/party/{code}": {
       "delete": {
         "description": "Host-only: end the party for everyone, broadcasting a terminal state frame with ended=true before removing the session.",
@@ -23504,6 +23794,87 @@
           }
         ],
         "summary": "Join Party",
+        "tags": [
+          "party"
+        ]
+      }
+    },
+    "/api/party/{code}/karaoke": {
+      "post": {
+        "description": "Guests can wish and withdraw. Only the host can start or end an exact turn.",
+        "operationId": "update_karaoke_api_party__code__karaoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KaraokeCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          },
+          {
+            "sf_party_guest": []
+          }
+        ],
+        "summary": "Update Karaoke",
         "tags": [
           "party"
         ]
@@ -27918,6 +28289,77 @@
         "summary": "Search Artist",
         "tags": [
           "browse"
+        ]
+      }
+    },
+    "/api/search/lyrics": {
+      "post": {
+        "description": "Search existing texts for this account's plays, likes and own playlists.\n\nNo remote lookup, translation or transcription. The query stays out of URLs.",
+        "operationId": "find_lyric_lines_api_search_lyrics_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LyricSearchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LineHit"
+                  },
+                  "title": "Response Find Lyric Lines Api Search Lyrics Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Find Lyric Lines",
+        "tags": [
+          "lyrics"
         ]
       }
     },
