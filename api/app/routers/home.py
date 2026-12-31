@@ -334,15 +334,18 @@ def _radar_artists(
 
     # All follows participate in the rotation. The batch limit is applied
     # only after the last successful check of each source is known.
-    follows = db.scalars(
-        select(FollowedArtist)
-        .where(FollowedArtist.user_id == user.id)
-        .order_by(FollowedArtist.created_at.desc(), FollowedArtist.id.desc())
-    ).all()
-    followed_names = {f.artist_id: f.name.strip() for f in follows if f.artist_id}
+    follows = rotation.followed_sources(user.id)
+    if hidden_artist_ids:
+        follows = follows.where(FollowedArtist.artist_id.not_in(hidden_artist_ids))
+    follows = follows.order_by(FollowedArtist.created_at.desc(), FollowedArtist.id.desc())
+    followed_names: dict[str, str] = {}
+    for aid, name in db.execute(follows):
+        if aid and aid not in hidden_artist_ids:
+            followed_names.setdefault(aid, name.strip())
 
     follow_order = {aid: i for i, aid in enumerate(followed_names)}
     labels = rotation.artist_labels(db, user.id)
+    excluded = rotation.excluded_albums(db, user.id)
 
     def watched(artist_id: str) -> RadarArtist:
         played_name = played_names.get(artist_id)
@@ -357,6 +360,7 @@ def _radar_artists(
             followed=artist_id in followed_names,
             follow_order=follow_order.get(artist_id, 0),
             labels=labels.get(artist_id, frozenset()),
+            excluded_albums=excluded.get(artist_id, frozenset()),
         )
 
     ids: list[str] = [
@@ -368,10 +372,7 @@ def _radar_artists(
     ]
     ids = ids[:rotation.BATCH]
     seen: set[str] = set(ids)
-    for f in follows:
-        if f.artist_id and f.artist_id not in seen and f.artist_id not in hidden_artist_ids:
-            seen.add(f.artist_id)
-            ids.append(f.artist_id)
+    ids.extend(aid for aid in followed_names if aid not in seen)
     return [watched(artist_id) for artist_id in ids[:limit]]
 
 
@@ -432,6 +433,7 @@ def _artist_new_tracks(
     *,
     refresh: bool = False,
     labels: frozenset[str] = frozenset(),
+    excluded_albums: frozenset[str] = frozenset(),
 ) -> list[dict]:
     """Up to `_RADAR_TRACKS_PER_ARTIST` newest tracks from an artist's recent
     releases (cutoff <= release_date <= today), newest release first. Future
@@ -454,6 +456,8 @@ def _artist_new_tracks(
     tracks: list[dict] = []
     collected_descs: list[TrackDescriptor] = []
     for al in recent:
+        if str(al["id"]) in excluded_albums:
+            continue  # Leave both slots available for this artist's own releases.
         # Full albums can have dozens of songs. Only the remaining radar slots
         # need performer-credit lookups, so trim before normalizing metadata.
         detail = _radar_album_detail(
@@ -495,7 +499,7 @@ def _radar_loader(db: Session, user: User, artists: list[RadarArtist], hidden: H
     owner = _personal_cache_owner(user) if store is not None else (uid, getattr(user, "created_at", None))
     # Play counts and their ordering change during ordinary playback. Neither
     # is permission to refresh 60 remote catalogs again.
-    members = tuple(sorted((a.artist_id, a.followed, a.labels) for a in artists))
+    members = tuple(sorted((a.artist_id, a.followed, a.labels, a.excluded_albums) for a in artists))
     key = (*owner, date.today(), members)
 
     def load(progressed=None):
@@ -617,7 +621,7 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
         futures = {
             ex.submit(
                 counter.run, _artist_new_tracks, artist.artist_id, cutoff, refresh=refresh,
-                labels=artist.labels,
+                labels=artist.labels, excluded_albums=artist.excluded_albums,
             ): index
             for index, artist in enumerate(artists)
         }
@@ -662,7 +666,9 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
         else:
             continue
         for t in source:
-            tracks.append({**t, "radar_reason": dict(reason)})
+            # Previously retained sources also feed notifications and preloads.
+            if str(t.get("album_id")) not in artist.excluded_albums:
+                tracks.append({**t, "radar_reason": dict(reason)})
 
     tracks.sort(key=lambda t: t.get("release_date", ""), reverse=True)
     valid_tracks = [t for t in tracks if t.get("id", "")]
@@ -759,7 +765,9 @@ def radar_state(refresh: bool = False, user: User = Depends(get_current_user),
     # Never carry those items over to a reused user ID or a cleared history.
     # Do not show the previous performer's results while a corrected
     # discography is loading, including during an in-flight refresh.
-    scopes = frozenset((a.artist_id, a.labels) for a in artists if a.labels)
+    scopes = frozenset(
+        (a.artist_id, a.labels, a.excluded_albums) for a in artists if a.labels or a.excluded_albums
+    )
     owner = ("radar", *_personal_cache_owner(user), scopes)
     signature, load = _radar_loader(db, user, artists, hidden, refresh)
     state = _snapshots.read(owner, signature, min(len(artists), rotation.BATCH),

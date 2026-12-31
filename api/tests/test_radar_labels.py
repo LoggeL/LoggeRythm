@@ -11,10 +11,10 @@ from unittest.mock import patch
 from sqlalchemy.orm import Session
 
 from support import file_engine
-from app.db.models import FollowedArtist, Play, User
-from app.routers import home
+from app.db.models import FollowedArtist, Play, RadarExcludedAlbum, RadarFollowOverride, User
+from app.routers import follows, home
 from app.services import deezer_client as dc
-from app.services.radar_rotation import RadarStore, SourcesChanged, artist_labels
+from app.services.radar_rotation import RadarStore, SourcesChanged, artist_labels, prune_sources
 from scripts.radar_labels import correct
 
 
@@ -114,6 +114,94 @@ class SharedArtistTests(TestCase):
         self.assertNotIn("labels", rows[0])
         home.discard_release_radar(self.uid)
         self.assertEqual(self.albums(home.release_radar(user=self.user, db=self.db, refresh=True)), right)
+
+    def test_album_exclusion_refills_slots_for_one_listener_and_rejects_late_answers(self):
+        wrong = ["7100501", "7100502"]
+        self.assertEqual(self.albums(self.snapshot()), wrong)
+        before = home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset())
+        self.db.add(RadarExcludedAlbum(user_id=self.uid, artist_id=self.aid, album_id=wrong[0]))
+        self.db.commit()
+        self.get.reset_mock()
+        right = ["7100502", "7100503"]
+        self.assertEqual(self.albums(self.snapshot()), right)
+        self.assertEqual(self.albums(self.preload.call_args.args[0]), right)
+        notices = home.release_radar(user=self.user, db=self.db, notifications=True)
+        self.assertEqual(self.albums(notices), right)
+        rows = home.release_radar(user=self.user, db=self.db, refresh=True)
+        self.assertEqual(self.albums(rows), right)
+        self.assertNotIn("/album/7100501", [call.args[0] for call in self.get.call_args_list])
+        with self.assertRaisesRegex(SourcesChanged, "album exclusions"):
+            self.store.save(before, {self.aid: []}, set(), datetime.now())
+        self.assertEqual(self.albums(self.store.load()[self.aid].tracks), right)
+        self.assertEqual(self.albums(home.release_radar(user=self.other, db=self.db)), wrong)
+
+    def test_exclusion_also_filters_retained_tracks_when_source_has_no_turn(self):
+        self.assertEqual(self.albums(self.snapshot()), ["7100501", "7100502"])
+        self.db.add(RadarExcludedAlbum(user_id=self.uid, artist_id=self.aid, album_id="7100501"))
+        self.db.commit()
+        with patch.object(home.rotation, "choose", return_value=([], [])):
+            for notices in (False, True):
+                rows = home.release_radar(user=self.user, db=self.db, notifications=notices)
+                self.assertEqual(self.albums(rows), ["7100502"])
+
+    def test_empty_selection_accepts_future_albums_and_keeps_label_filter(self):
+        for i in range(1, 5):
+            self.db.add(RadarExcludedAlbum(
+                user_id=self.uid, artist_id=self.aid, album_id=str(7100500 + i),
+            ))
+        self.db.commit()
+        self.assertEqual(home.release_radar(user=self.user, db=self.db), [])
+        with self.assertRaisesRegex(ValueError, "No verifiable"):
+            self.apply()
+        self.db.delete(self.db.get(RadarExcludedAlbum, (self.uid, self.aid, self.wanted)))
+        self.db.commit()
+        self.apply()
+        self.assertEqual(self.albums(self.snapshot()), [self.wanted] * 2)
+
+    def test_follow_override_only_changes_radar_and_follows_source_lifetime(self):
+        other = self.other
+        before = home._radar_artists(self.db, other, hidden_artist_ids=frozenset())
+        store = RadarStore(self.engine, other.id, other.created_at)
+        target = "8299"
+        self.db.add(RadarFollowOverride(user_id=other.id, artist_id=self.aid,
+                                        target_id=target, target_name="Different"))
+        self.db.commit()
+        self.assertEqual([a.id for a in follows.list_following(user=other, db=self.db)], [self.aid])
+        pool = home._radar_artists(self.db, other, hidden_artist_ids=frozenset())
+        self.assertEqual([(a.artist_id, a.name, a.followed) for a in pool],
+                         [(target, "Different", True)])
+        self.assertEqual(home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset())[0].artist_id,
+                         self.aid)
+        for hidden in (target, self.aid):
+            self.assertEqual(home._radar_artists(self.db, other, hidden_artist_ids=frozenset({hidden})), [])
+        store.save(pool, {target: []}, set(), datetime.now())
+        with self.assertRaises(SourcesChanged):
+            store.save(before, {self.aid: []}, set(), datetime.now())
+        prune_sources(self.db, other.id)
+        self.db.commit()
+        self.assertEqual(set(store.load()), {target})
+        follows.unfollow_artist(self.aid, user=other, db=self.db)
+        self.assertEqual(store.load(), {})
+        self.db.add(FollowedArtist(user_id=other.id, artist_id=self.aid, name="Shared"))
+        self.db.commit()
+        self.assertEqual(home._radar_artists(self.db, other, hidden_artist_ids=frozenset()), before)
+
+    def test_duplicate_and_explicit_target_unfollow_do_not_resurrect_alias(self):
+        uid = self.other.id
+        self.db.add_all([FollowedArtist(user_id=uid, artist_id=aid, name="Shared")
+                         for aid in ("8991", "8992")])
+        self.db.commit()
+        self.db.add_all([
+            RadarFollowOverride(user_id=uid, artist_id="8991"),
+            RadarFollowOverride(user_id=uid, artist_id="8992",
+                                target_id=self.aid, target_name="Shared"),
+        ])
+        self.db.commit()
+        pool = home._radar_artists(self.db, self.other, hidden_artist_ids=frozenset())
+        self.assertEqual([a.artist_id for a in pool], [self.aid])
+        follows.unfollow_artist(self.aid, user=self.other, db=self.db)
+        self.assertEqual(home._radar_artists(self.db, self.other, hidden_artist_ids=frozenset()), [])
+        self.assertEqual(len(follows.list_following(user=self.other, db=self.db)), 2)
 
     def test_skip_before_enrichment_and_keep_remaining_slot_for_an_older_release(self):
         rows = home._artist_new_tracks(self.aid, "2000-01-01", labels=frozenset({"second", "earlier"}))

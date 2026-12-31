@@ -41,13 +41,14 @@ def correct(bind: Engine, uid: int, aid: str, labels: list[str], *,
         if user is None:
             raise ValueError("Unknown radar owner")
         previous = rotation.artist_labels(db, uid).get(aid, frozenset())
+        excluded = rotation.excluded_albums(db, uid).get(aid, frozenset())
         db.expunge(user)
 
     # Keep network calls outside the account lock. The preview and the applied
     # selection use the same release window and catalog code as the real shelf.
     started = datetime.now(timezone.utc).replace(tzinfo=None)
     cutoff = (date.today() - rotation.RELEASE_WINDOW).isoformat()
-    tracks = (home._artist_new_tracks(aid, cutoff, refresh=True, labels=selected)
+    tracks = (home._artist_new_tracks(aid, cutoff, refresh=True, labels=selected, excluded_albums=excluded)
               if selected else [])
     checked = [Track.model_validate(t) for t in tracks]
     albums = {str(t.album_id) for t in checked}
@@ -70,6 +71,8 @@ def correct(bind: Engine, uid: int, aid: str, labels: list[str], *,
             raise rotation.SourcesChanged("Radar owner changed during correction")
         if rotation.artist_labels(db, uid).get(aid, frozenset()) != previous:
             raise rotation.SourcesChanged("Radar labels changed during correction")
+        if rotation.excluded_albums(db, uid).get(aid, frozenset()) != excluded:
+            raise rotation.SourcesChanged("Radar album exclusions changed during correction")
         if selected and aid not in db.scalars(rotation.eligible_artists(uid, started)):
             raise rotation.SourcesChanged("This listener no longer watches the artist")
         db.execute(delete(RadarArtistLabel).where(

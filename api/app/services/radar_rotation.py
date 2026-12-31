@@ -9,7 +9,9 @@ from sqlalchemy import delete, func, select, union
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from ..db.models import FollowedArtist, Play, RadarArtistLabel, RadarSource, User
+from ..db.models import (
+    FollowedArtist, Play, RadarArtistLabel, RadarExcludedAlbum, RadarFollowOverride, RadarSource, User,
+)
 from ..db.session import begin_sqlite_write
 
 BATCH = 60
@@ -28,6 +30,7 @@ class RadarArtist:
     followed: bool
     follow_order: int = field(default=0, compare=False)
     labels: frozenset[str] = frozenset()
+    excluded_albums: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,32 @@ def choose(artists: list[RadarArtist], previous: dict[str, Previous],
     return followed[:n] + others[:BATCH - n], waiting
 
 
+def followed_sources(uid: int):
+    """One view of corrected follows for scheduling, pruning and late writes."""
+    override = RadarFollowOverride
+    return (
+        select(
+            func.coalesce(override.target_id, FollowedArtist.artist_id).label("artist_id"),
+            func.coalesce(override.target_name, FollowedArtist.name).label("name"),
+        )
+        .select_from(FollowedArtist).outerjoin(override)
+        .where(
+            FollowedArtist.user_id == uid,
+            override.artist_id.is_(None) | override.target_id.is_not(None),
+        )
+    )
+
+
+def excluded_albums(db: Session, uid: int) -> dict[str, frozenset[str]]:
+    grouped: dict[str, set[str]] = {}
+    rows = select(RadarExcludedAlbum.artist_id, RadarExcludedAlbum.album_id).where(
+        RadarExcludedAlbum.user_id == uid,
+    )
+    for aid, album in db.execute(rows):
+        grouped.setdefault(aid, set()).add(album)
+    return {aid: frozenset(albums) for aid, albums in grouped.items()}
+
+
 def artist_labels(db: Session, uid: int) -> dict[str, frozenset[str]]:
     grouped: dict[str, set[str]] = {}
     for aid, label in db.execute(select(RadarArtistLabel.artist_id, RadarArtistLabel.label)
@@ -71,7 +100,7 @@ class SourcesChanged(RuntimeError):
 
 def eligible_artists(uid: int, now: datetime):
     return union(
-        select(FollowedArtist.artist_id).where(FollowedArtist.user_id == uid),
+        select(followed_sources(uid).subquery().c.artist_id),
         select(Play.artist_id)
         .where(Play.user_id == uid, Play.artist_id != "", Play.played_at >= now - PLAY_WINDOW)
         .group_by(Play.artist_id).having(func.count() >= MIN_PLAYS),
@@ -117,6 +146,9 @@ class RadarStore:
             scope = artist_labels(db, self.user_id)
             if any(a.labels != scope.get(a.artist_id, frozenset()) for a in pool):
                 raise SourcesChanged("Release radar artist labels changed during refresh")
+            excluded = excluded_albums(db, self.user_id)
+            if any(a.excluded_albums != excluded.get(a.artist_id, frozenset()) for a in pool):
+                raise SourcesChanged("Release radar album exclusions changed during refresh")
             active = {a.artist_id for a in pool}
             # A history deletion or unfollow may have finished while the
             # catalog was responding. Do not write a deleted source back.

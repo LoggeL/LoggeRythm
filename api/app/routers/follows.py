@@ -1,10 +1,10 @@
 """Followed artists for the current user."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
-from ..db.models import FollowedArtist, User
+from ..db.models import FollowedArtist, RadarFollowOverride, User
 from ..db.session import get_db
 from ..db.upsert import upsert
 from ..identifiers import is_deezer_id
@@ -81,6 +81,14 @@ def unfollow_artist(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    # Also handle SQLite connections without cascading foreign keys.
+    db.execute(delete(RadarFollowOverride).where(
+        RadarFollowOverride.user_id == user.id, RadarFollowOverride.artist_id == artist_id,
+    ))
+    # A second, older follow must not bring a deliberately unfollowed target back.
+    db.execute(update(RadarFollowOverride).where(
+        RadarFollowOverride.user_id == user.id, RadarFollowOverride.target_id == artist_id,
+    ).values(target_id=None, target_name=None))
     db.execute(
         delete(FollowedArtist).where(
             FollowedArtist.user_id == user.id,

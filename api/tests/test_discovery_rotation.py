@@ -44,7 +44,7 @@ class DiscoveryRotationTests(TestCase):
         self.db.commit()
         calls = []
 
-        def upstream(aid, cutoff, *, refresh, labels):
+        def upstream(aid, cutoff, *, refresh, labels, excluded_albums):
             calls.append(int(aid))
             return [{"id": aid, "artist_id": aid, "title": f"song {aid}", "artist": f"A{aid}",
                      "album_id": str(9999 + int(aid)), "release_date": date.today().isoformat()}]

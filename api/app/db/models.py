@@ -5,9 +5,11 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -601,6 +603,41 @@ class WeeklySelection(Base):
     monday: Mapped[str] = mapped_column(String(10), nullable=False)
     ticket: Mapped[str] = mapped_column(String(32), nullable=False)
     tracks_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class RadarFollowOverride(Base):
+    """Correct an imported follow for radar only. A null target mutes a duplicate.
+
+    The original subscription remains in the library. An explicit unfollow
+    ends its correction, so following that artist again starts clean.
+    """
+    __tablename__ = "radar_follow_overrides"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "artist_id"], ["followed_artists.user_id", "followed_artists.artist_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "(target_id IS NULL AND target_name IS NULL) OR "
+            "(target_id IS NOT NULL AND target_id <> '' AND target_id <> artist_id "
+            "AND target_name IS NOT NULL AND trim(target_name) <> '')",
+            name="ck_radar_follow_target",
+        ),
+    )
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    artist_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    target_id: Mapped[str | None] = mapped_column(String(32))
+    target_name: Mapped[str | None] = mapped_column(String(500))
+
+
+class RadarExcludedAlbum(Base):
+    """An unrelated release on a shared artist page, scoped to one listener and source."""
+    __tablename__ = "radar_excluded_albums"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    artist_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    album_id: Mapped[str] = mapped_column(String(32), primary_key=True)
 
 
 class RadarArtistLabel(Base):

@@ -451,7 +451,7 @@ class HiddenRadarPreloadTests(HiddenApiTestCase):
         }
         looked_up: list[str] = []
 
-        def new_tracks(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
+        def new_tracks(artist_id: str, _cutoff: str, *, refresh: bool, labels, excluded_albums) -> list[dict]:
             looked_up.append(artist_id)
             return [dict(t) for t in produced[artist_id]]
 

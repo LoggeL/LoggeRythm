@@ -16,6 +16,8 @@ from app.db.models import (
     DiagnosticEvent,
     FollowedArtist,
     RadarArtistLabel,
+    RadarExcludedAlbum,
+    RadarFollowOverride,
     InviteCode,
     Like,
     OAuthExchangeCode,
@@ -84,6 +86,7 @@ class AccountDeletionTests(unittest.TestCase):
                 Like(user_id=deleted.id, deezer_id="102", title="Liked track"),
                 FollowedArtist(user_id=deleted.id, artist_id="103", name="Followed"),
                 RadarArtistLabel(user_id=deleted.id, artist_id="103", label="test imprint"),
+                RadarExcludedAlbum(user_id=deleted.id, artist_id="103", album_id="1023"),
                 Play(user_id=deleted.id, deezer_id="104", title="Played track"),
                 WrappedSnapshot(
                     user_id=deleted.id,
@@ -139,6 +142,7 @@ class AccountDeletionTests(unittest.TestCase):
         )
         self.db.add_all([hosted, surviving_party])
         self.db.flush()
+        self.db.add(RadarFollowOverride(user_id=deleted.id, artist_id="103"))
         hosted_track = PartyTrack(
             session_code=hosted.code,
             deezer_id="105",
@@ -202,6 +206,8 @@ class AccountDeletionTests(unittest.TestCase):
         self.assertEqual(self.count(Like), 0)
         self.assertEqual(self.count(FollowedArtist), 0)
         self.assertEqual(self.count(RadarArtistLabel), 0)
+        self.assertEqual(self.count(RadarExcludedAlbum), 0)
+        self.assertEqual(self.count(RadarFollowOverride), 0)
         self.assertEqual(self.count(Play), 0)
         self.assertEqual(self.count(WrappedSnapshot), 0)
         self.assertEqual(self.count(DiagnosticEvent), 0)

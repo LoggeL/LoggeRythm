@@ -154,7 +154,9 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
             )
 
         self.assertEqual(tracks, [])
-        new_tracks.assert_called_once_with("42", ANY, refresh=True, labels=frozenset())
+        new_tracks.assert_called_once_with(
+            "42", ANY, refresh=True, labels=frozenset(), excluded_albums=frozenset(),
+        )
 
     def _radar_with(self, artist_ids: list[str], lookup) -> list[dict]:
         with (
@@ -171,7 +173,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
     def test_one_failing_artist_is_left_out_logged_and_not_cached(self) -> None:
         calls: list[str] = []
 
-        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels, excluded_albums) -> list[dict]:
             calls.append(artist_id)
             if artist_id == "42":
                 raise dc.DeezerClientError("upstream unavailable")
@@ -193,7 +195,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
     def test_a_few_failures_are_tolerated_but_more_abort_early(self) -> None:
         calls: list[str] = []
 
-        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels, excluded_albums) -> list[dict]:
             calls.append(artist_id)
             # A real lookup takes seconds; the abort needs lookups still pending.
             time.sleep(0.01)
@@ -212,7 +214,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         self.assertLess(len(calls), 20, "pending lookups must be cancelled")
 
     def test_an_empty_radar_next_to_a_failure_is_an_error(self) -> None:
-        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels, excluded_albums) -> list[dict]:
             if artist_id == "42":
                 raise dc.DeezerClientError("read timed out")
             return []
@@ -222,7 +224,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         self.assertIn("1 of 2 artists", caught.exception.detail)
 
     def test_radar_fails_when_every_artist_fails(self) -> None:
-        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels, excluded_albums) -> list[dict]:
             raise dc.DeezerClientError("upstream unavailable")
 
         with self.assertRaises(HTTPException) as caught:
@@ -231,7 +233,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         self.assertIn("2 of 2 artists", caught.exception.detail)
 
     def test_incomplete_radar_names_the_missing_artists(self) -> None:
-        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool, labels, excluded_albums) -> list[dict]:
             if artist_id == "42":
                 raise dc.TrackUnavailable("no data")
             return []
@@ -246,7 +248,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         self.assertEqual(result.missing, ("Artist 42",))
 
     def test_radar_quota_failure_keeps_retry_status_and_never_returns_partial_tracks(self) -> None:
-        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
+        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool, labels, excluded_albums) -> list[dict]:
             if artist_id == "42":
                 raise dc.RateLimited("Quota limit exceeded")
             return [{"id": "99", "title": "Partial result"}]
