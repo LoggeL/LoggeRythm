@@ -15,6 +15,7 @@ from support import file_engine, memory_engine
 from app.db.models import (
     DiagnosticEvent,
     FollowedArtist,
+    RadarArtistLabel,
     InviteCode,
     Like,
     OAuthExchangeCode,
@@ -82,6 +83,7 @@ class AccountDeletionTests(unittest.TestCase):
                 playlist_track,
                 Like(user_id=deleted.id, deezer_id="102", title="Liked track"),
                 FollowedArtist(user_id=deleted.id, artist_id="103", name="Followed"),
+                RadarArtistLabel(user_id=deleted.id, artist_id="103", label="test imprint"),
                 Play(user_id=deleted.id, deezer_id="104", title="Played track"),
                 WrappedSnapshot(
                     user_id=deleted.id,
@@ -199,6 +201,7 @@ class AccountDeletionTests(unittest.TestCase):
         self.assertIsNone(self.db.get(PlaylistTrack, playlist_track_id))
         self.assertEqual(self.count(Like), 0)
         self.assertEqual(self.count(FollowedArtist), 0)
+        self.assertEqual(self.count(RadarArtistLabel), 0)
         self.assertEqual(self.count(Play), 0)
         self.assertEqual(self.count(WrappedSnapshot), 0)
         self.assertEqual(self.count(DiagnosticEvent), 0)

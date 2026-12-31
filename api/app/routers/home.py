@@ -342,6 +342,7 @@ def _radar_artists(
     followed_names = {f.artist_id: f.name.strip() for f in follows if f.artist_id}
 
     follow_order = {aid: i for i, aid in enumerate(followed_names)}
+    labels = rotation.artist_labels(db, user.id)
 
     def watched(artist_id: str) -> RadarArtist:
         played_name = played_names.get(artist_id)
@@ -355,6 +356,7 @@ def _radar_artists(
             play_count=play_counts.get(artist_id, 0),
             followed=artist_id in followed_names,
             follow_order=follow_order.get(artist_id, 0),
+            labels=labels.get(artist_id, frozenset()),
         )
 
     ids: list[str] = [
@@ -399,20 +401,26 @@ _RADAR_MIN_TOLERATED_FAILURES = 3
 # listener watching the same artist asks for the same album. Radar-scoped so
 # album pages (full track lists, fresh contributors) never see these entries.
 _RADAR_ALBUM_TTL_SEC = 12 * 3600
-_radar_album_cache = SingleFlightTtlCache[tuple[str, int], dict](
+_radar_album_cache = SingleFlightTtlCache[tuple[str, int, frozenset[str]], dict | None](
     ttl_seconds=_RADAR_ALBUM_TTL_SEC, max_entries=2048, max_inflight=8,
 )
 
 
-def _radar_album_detail(album_id: str, track_limit: int, *, refresh: bool) -> dict:
-    """``dc.album_detail`` for the radar, shared across listeners for 12 h.
+def _radar_album_detail(album_id: str, track_limit: int, *, refresh: bool,
+                        labels: frozenset[str] = frozenset()) -> dict | None:
+    """Share album data only between identical label selections for 12 h.
 
-    Returns a deep copy: the radar tags each track with ``release_date``.
-    Failures propagate and are never cached.
+    A confirmed mismatch is cacheable. Provider failures propagate. Return
+    a copy because the radar annotates each track with its release date.
     """
+    def lookup() -> dict | None:
+        if labels:
+            return dc.album_for_labels(album_id, track_limit, labels)
+        return dc.album_detail(album_id, track_limit=track_limit)
+
     detail = _radar_album_cache.get(
-        (str(album_id), track_limit),
-        lambda: dc.album_detail(album_id, track_limit=track_limit),
+        (str(album_id), track_limit, labels),
+        lookup,
         refresh=refresh,
     )
     return deepcopy(detail)
@@ -423,6 +431,7 @@ def _artist_new_tracks(
     cutoff: str,
     *,
     refresh: bool = False,
+    labels: frozenset[str] = frozenset(),
 ) -> list[dict]:
     """Up to `_RADAR_TRACKS_PER_ARTIST` newest tracks from an artist's recent
     releases (cutoff <= release_date <= today), newest release first. Future
@@ -448,9 +457,17 @@ def _artist_new_tracks(
         # Full albums can have dozens of songs. Only the remaining radar slots
         # need performer-credit lookups, so trim before normalizing metadata.
         detail = _radar_album_detail(
-            al["id"], _RADAR_TRACKS_PER_ARTIST - len(tracks), refresh=refresh,
+            al["id"], _RADAR_TRACKS_PER_ARTIST - len(tracks), refresh=refresh, labels=labels,
         )
+        if detail is None:
+            continue  # Other performer on the same artist page. Neither slot was used.
         for t in detail.get("tracks", []):
+            if labels and str(t.get("artist_id")) != artist_id and not any(
+                str(credit.get("id")) == artist_id for credit in t.get("artists", [])
+            ):
+                # A compilation under the right imprint can also include
+                # tracks that do not credit the selected artist at all.
+                continue
             desc = descriptor_from_mapping(t)
             if any(same_recording(existing, desc) for existing in collected_descs):
                 continue
@@ -478,7 +495,7 @@ def _radar_loader(db: Session, user: User, artists: list[RadarArtist], hidden: H
     owner = _personal_cache_owner(user) if store is not None else (uid, getattr(user, "created_at", None))
     # Play counts and their ordering change during ordinary playback. Neither
     # is permission to refresh 60 remote catalogs again.
-    members = tuple(sorted((a.artist_id, a.followed) for a in artists))
+    members = tuple(sorted((a.artist_id, a.followed, a.labels) for a in artists))
     key = (*owner, date.today(), members)
 
     def load(progressed=None):
@@ -571,7 +588,7 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
             store.save([], {}, set(), started)
         return RadarResult([])
 
-    cutoff = (date.today() - timedelta(days=90)).isoformat()
+    cutoff = (date.today() - rotation.RELEASE_WINDOW).isoformat()
     produced: dict[int, list[dict]] = {}
     failed: dict[int, dc.DeezerClientError] = {}
     tolerated = max(_RADAR_MIN_TOLERATED_FAILURES, len(artists) // 10)
@@ -599,7 +616,8 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
     with ThreadPoolExecutor(max_workers=_RADAR_MAX_WORKERS) as ex:
         futures = {
             ex.submit(
-                counter.run, _artist_new_tracks, artist.artist_id, cutoff, refresh=refresh
+                counter.run, _artist_new_tracks, artist.artist_id, cutoff, refresh=refresh,
+                labels=artist.labels,
             ): index
             for index, artist in enumerate(artists)
         }
@@ -695,7 +713,7 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
             try:
                 store.save(pool, updates, failed_ids, started)
             except rotation.SourcesChanged as exc:
-                raise HTTPException(409, "Abos oder Hörverlauf haben sich geändert. Lade den Radar erneut.") from exc
+                raise HTTPException(409, "Die Quellen für deinen Radar haben sich geändert. Lade ihn erneut.") from exc
         retained = [
             source.checked_at for a in pool if a.artist_id not in updates
             and (source := previous.get(a.artist_id)) is not None and source.checked_at is not None
@@ -739,7 +757,10 @@ def radar_state(refresh: bool = False, user: User = Depends(get_current_user),
     artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
     # A refresh serves the previous items until the new list is ready.
     # Never carry those items over to a reused user ID or a cleared history.
-    owner = ("radar", *_personal_cache_owner(user))
+    # Do not show the previous performer's results while a corrected
+    # discography is loading, including during an in-flight refresh.
+    scopes = frozenset((a.artist_id, a.labels) for a in artists if a.labels)
+    owner = ("radar", *_personal_cache_owner(user), scopes)
     signature, load = _radar_loader(db, user, artists, hidden, refresh)
     state = _snapshots.read(owner, signature, min(len(artists), rotation.BATCH),
                             load, refresh=refresh)

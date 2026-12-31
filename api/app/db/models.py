@@ -603,6 +603,19 @@ class WeeklySelection(Base):
     tracks_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class RadarArtistLabel(Base):
+    """Approved record labels for one listener watching a shared artist ID.
+
+    No rows means the ordinary, unrestricted discography. Independent of
+    RadarSource so rotating out of the watch list does not lose a correction.
+    """
+    __tablename__ = "radar_artist_labels"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    artist_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    label: Mapped[str] = mapped_column(String(255), primary_key=True)
+
+
 class RadarSource(Base):
     """Last successful response for one listener and artist, across server restarts."""
     __tablename__ = "radar_sources"

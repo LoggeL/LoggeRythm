@@ -44,7 +44,7 @@ class DiscoveryRotationTests(TestCase):
         self.db.commit()
         calls = []
 
-        def upstream(aid, cutoff, *, refresh):
+        def upstream(aid, cutoff, *, refresh, labels):
             calls.append(int(aid))
             return [{"id": aid, "artist_id": aid, "title": f"song {aid}", "artist": f"A{aid}",
                      "album_id": str(9999 + int(aid)), "release_date": date.today().isoformat()}]
@@ -73,7 +73,7 @@ class DiscoveryRotationTests(TestCase):
             (home.dc._track_isrc_flights, "8800533"),
             (home.dc._track_detail_meta_flights, "8800533"),
             (home.dc._artist_albums_flights, "8800531"),
-            (home._radar_album_cache, ("8800532", 2)),
+            (home._radar_album_cache, ("8800532", 2, frozenset())),
         ):
             cache.discard(key)
             self.addCleanup(cache.discard, key)

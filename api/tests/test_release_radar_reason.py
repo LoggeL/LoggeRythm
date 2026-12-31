@@ -249,7 +249,7 @@ class RadarReasonTests(unittest.TestCase):
         self.addCleanup(_clear_radar_caches)
 
     def radar(self, artists: list[home.RadarArtist], produced: dict[str, list[dict]]) -> list[dict]:
-        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
             return [dict(track) for track in produced[artist_id]]
 
         with (
@@ -318,7 +318,7 @@ class RadarReasonTests(unittest.TestCase):
         ]
         first_may_finish = threading.Event()
 
-        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
             if artist_id == "10":
                 # Force the second watched artist's lookup to complete first.
                 if not first_may_finish.wait(timeout=5):
@@ -387,7 +387,7 @@ class RadarEndpointContractTests(RadarDatabaseTestCase):
             "20": [_track("2", artist="Artist I Follow", artist_id="20", release_date="2026-02-01")],
         }
 
-        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool, labels: frozenset[str]) -> list[dict]:
             return [dict(track) for track in produced[artist_id]]
 
         with patch.object(home, "_artist_new_tracks", side_effect=artist_tracks):

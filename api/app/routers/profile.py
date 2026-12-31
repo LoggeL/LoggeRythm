@@ -25,6 +25,7 @@ from ..config import STORAGE_DIR
 from ..db.accounts import lock_account
 from ..db.models import (
     FollowedArtist,
+    RadarArtistLabel,
     RadarSource,
     WeeklySelection,
     HiddenRecommendation,
@@ -342,6 +343,7 @@ def purge_user_account(db: Session, user: User) -> None:
         db.delete(session)
 
     db.execute(delete(Play).where(Play.user_id == user_id))
+    db.execute(delete(RadarArtistLabel).where(RadarArtistLabel.user_id == user_id))
     db.execute(delete(RadarSource).where(RadarSource.user_id == user_id))
     db.execute(delete(WeeklySelection).where(WeeklySelection.user_id == user_id))
     db.execute(delete(WrappedSnapshot).where(WrappedSnapshot.user_id == user_id))

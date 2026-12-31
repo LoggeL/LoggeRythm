@@ -9,13 +9,14 @@ from sqlalchemy import delete, func, select, union
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from ..db.models import FollowedArtist, Play, RadarSource, User
+from ..db.models import FollowedArtist, Play, RadarArtistLabel, RadarSource, User
 from ..db.session import begin_sqlite_write
 
 BATCH = 60
 FOLLOW_SLOTS = 45
 MIN_PLAYS = 2
 PLAY_WINDOW = timedelta(days=90)
+RELEASE_WINDOW = timedelta(days=90)
 RETRY = timedelta(minutes=5)
 
 
@@ -26,6 +27,7 @@ class RadarArtist:
     play_count: int
     followed: bool
     follow_order: int = field(default=0, compare=False)
+    labels: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -55,11 +57,19 @@ def choose(artists: list[RadarArtist], previous: dict[str, Previous],
     return followed[:n] + others[:BATCH - n], waiting
 
 
+def artist_labels(db: Session, uid: int) -> dict[str, frozenset[str]]:
+    grouped: dict[str, set[str]] = {}
+    for aid, label in db.execute(select(RadarArtistLabel.artist_id, RadarArtistLabel.label)
+                                 .where(RadarArtistLabel.user_id == uid)):
+        grouped.setdefault(aid, set()).add(label)
+    return {aid: frozenset(labels) for aid, labels in grouped.items()}
+
+
 class SourcesChanged(RuntimeError):
-    """The listener removed the evidence for a source during a remote lookup."""
+    """The watch list or its catalog selection changed during a remote lookup."""
 
 
-def _eligible(uid: int, now: datetime):
+def eligible_artists(uid: int, now: datetime):
     return union(
         select(FollowedArtist.artist_id).where(FollowedArtist.user_id == uid),
         select(Play.artist_id)
@@ -72,7 +82,7 @@ def prune_sources(db: Session, uid: int) -> None:
     """Forget obsolete sources in the same transaction as the play or follow deletion."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     db.execute(delete(RadarSource).where(
-        RadarSource.user_id == uid, RadarSource.artist_id.not_in(_eligible(uid, now)),
+        RadarSource.user_id == uid, RadarSource.artist_id.not_in(eligible_artists(uid, now)),
     ))
 
 
@@ -102,10 +112,15 @@ class RadarStore:
             owner = select(User.id).where(User.id == self.user_id, User.created_at == self.created_at)
             if db.scalar(owner.with_for_update()) is None:
                 raise RuntimeError("Release radar owner changed during refresh")
+            # A correction replaces the cached source under this same lock.
+            # An earlier lookup must not put another performer's tracks back.
+            scope = artist_labels(db, self.user_id)
+            if any(a.labels != scope.get(a.artist_id, frozenset()) for a in pool):
+                raise SourcesChanged("Release radar artist labels changed during refresh")
             active = {a.artist_id for a in pool}
             # A history deletion or unfollow may have finished while the
             # catalog was responding. Do not write a deleted source back.
-            if active and not active.issubset(set(db.scalars(_eligible(self.user_id, now)))):
+            if active and not active.issubset(set(db.scalars(eligible_artists(self.user_id, now)))):
                 raise SourcesChanged("Release radar sources changed during refresh")
             db.execute(delete(RadarSource).where(
                 RadarSource.user_id == self.user_id,

@@ -443,7 +443,7 @@ class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
             patch.object(
                 home,
                 "_artist_new_tracks",
-                side_effect=lambda artist_id, _cutoff, *, refresh: [
+                side_effect=lambda artist_id, _cutoff, *, refresh, labels: [
                     dict(track) for track in produced[artist_id]
                 ],
             )

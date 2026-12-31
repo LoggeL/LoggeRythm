@@ -1809,7 +1809,33 @@ def _album_genres(data: dict, album_id: str) -> list[dict]:
 def album_detail(album_id: str, *, track_limit: int | None = None, enrich: bool = True) -> dict:
     if track_limit is not None and track_limit < 1:
         raise ValueError("Album track_limit must be positive")
+    return _album_detail(_public_get(f"/album/{album_id}"), album_id, track_limit, enrich)
+
+
+def record_label_key(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
+def album_for_labels(album_id: str, track_limit: int, labels: frozenset[str]) -> dict | None:
+    """Check a shared artist's release before spending any slots or fetching credits.
+
+    None means a verified label mismatch. Missing metadata is a provider
+    failure, so the radar can retain the previous successful answer.
+    """
+    if not labels or track_limit < 1:
+        raise ValueError("A label-filtered album needs labels and a positive track limit")
     data = _public_get(f"/album/{album_id}")
+    if str(data.get("id")) != str(album_id):
+        raise DeezerClientError(f"Album {album_id} returned a different catalog ID")
+    label = data.get("label")
+    if not isinstance(label, str) or not label.strip():
+        raise DeezerClientError(f"Album {album_id} has no valid record label")
+    if record_label_key(label) not in labels:
+        return None
+    return _album_detail(data, album_id, track_limit, True)
+
+
+def _album_detail(data: dict, album_id: str, track_limit: int | None, enrich: bool) -> dict:
     if data.get("record_type"):
         _album_record_type_flights.put(
             str(data.get("id") or album_id),
