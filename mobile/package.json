@@ -40,7 +40,8 @@
     "plist": "5.2.2",
     "@expo/fingerprint": {
       "minimatch": "11.0.31"
-    }
+    },
+    "glob": "15.0.20"
   },
   "scripts": {
     "start": "expo start",
